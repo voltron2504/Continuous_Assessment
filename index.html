@@ -1,0 +1,155 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>Continuous Assessment Portal</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@400;600;700&family=Inter:wght@300;400;500;600;700&family=Lexend:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+    <script>
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "charcoal": "#12181b",
+                        "slate-deep": "#1e293b",
+                        "teal-accent": "#0d9488",
+                        "teal-glow": "#14b8a6",
+                        "primary": "#34d399",
+                        "primary-soft": "#a7f3d0",
+                        "glass-teal": "#2dd4bf",
+                        "glass-violet": "#8b5cf6",
+                        "glass-rose": "#f43f5e",
+                        "surface-dark": "#030712"
+                    },
+                    fontFamily: {
+                        "sans": ["Inter", "sans-serif"],
+                        "serif": ["Crimson Pro", "serif"],
+                        "display": ["Lexend", "sans-serif"],
+                        "plus": ["Plus Jakarta Sans", "sans-serif"]
+                    },
+                    borderRadius: {
+                        "glass-lg": "1.25rem",
+                        "glass-xl": "2rem",
+                    }
+                },
+            },
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer base {
+            body {
+                @apply font-sans antialiased text-slate-200 bg-[#0f172a];
+            }
+        }
+        @layer components {
+            .glass-container {
+                background: rgba(30, 41, 59, 0.7);
+                backdrop-filter: blur(25px);
+                -webkit-backdrop-filter: blur(25px);
+                border: 1px solid rgba(20, 184, 166, 0.15);
+                box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            }
+            .glass-sidebar-admin {
+                @apply bg-[#030712]/95 border-r border-white/10 backdrop-blur-3xl;
+            }
+            .glass-morphism {
+                @apply backdrop-blur-[24px] bg-white/[0.08] border border-white/[0.12] shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)];
+            }
+            .glass-card-faculty {
+                @apply bg-white/45 backdrop-blur-xl border border-white/60 shadow-md transition-all duration-300;
+            }
+            .glass-panel-student {
+                @apply bg-white/30 dark:bg-slate-900/40 backdrop-blur-xl border border-white/40 dark:border-slate-700/30 shadow-[0_8px_32px_0_rgba(31,38,135,0.15)];
+            }
+            
+            /* Admin Sidebar Navigation Items - Normal Style */
+            .admin-nav-item {
+                @apply flex items-center gap-4 px-6 py-4 rounded-xl cursor-pointer transition-all duration-300 mb-2 font-bold text-sm;
+            }
+            .admin-nav-item-active {
+                @apply bg-glass-teal text-slate-950 shadow-lg shadow-glass-teal/20;
+            }
+            .admin-nav-item-inactive {
+                @apply text-slate-400 hover:bg-white/5 hover:text-white;
+            }
+
+            .folder-tab {
+                @apply flex items-center justify-center w-12 h-32 rounded-l-2xl cursor-pointer transition-all duration-300 mb-1 relative;
+            }
+            .folder-tab-active {
+                @apply bg-white text-teal-accent z-20 shadow-[-8px_0_15px_rgba(0,0,0,0.1)];
+                width: 3.5rem;
+                margin-right: -1px;
+            }
+            .folder-tab-inactive {
+                @apply bg-charcoal/40 text-white/50 hover:bg-charcoal/60 hover:text-white z-10;
+            }
+            .tab-text {
+                @apply text-[10px] font-black uppercase tracking-[0.2em] rotate-180 whitespace-nowrap;
+                writing-mode: vertical-lr;
+            }
+        }
+        .bg-mesh-dark {
+            background-color: #0f172a;
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(13, 148, 136, 0.15) 0px, transparent 50%),
+                radial-gradient(at 100% 100%, rgba(30, 41, 59, 0.4) 0px, transparent 50%),
+                radial-gradient(at 50% 50%, rgba(15, 23, 42, 1) 0px, transparent 100%);
+        }
+        .geometric-bg {
+            background-color: #12181b;
+            position: relative;
+            overflow: hidden;
+        }
+        .geo-shape {
+            position: absolute;
+            transform: rotate(-45deg);
+        }
+        .shape-1 {
+            width: 150%;
+            height: 100%;
+            background: linear-gradient(135deg, #0d9488 0%, #1e293b 100%);
+            top: -20%;
+            left: -50%;
+            opacity: 0.8;
+            border-radius: 80px;
+        }
+        .shape-2 {
+            width: 120%;
+            height: 80%;
+            background: linear-gradient(135deg, #14b8a6 0%, #0d9488 100%);
+            top: 10%;
+            left: -40%;
+            opacity: 0.4;
+            border-radius: 60px;
+        }
+        .shape-3 {
+            width: 100%;
+            height: 60%;
+            background: #12181b;
+            top: 40%;
+            left: -30%;
+            opacity: 0.6;
+            border-radius: 40px;
+        }
+    </style>
+<script type="importmap">
+{
+  "imports": {
+    "react/": "https://esm.sh/react@^19.2.3/",
+    "react": "https://esm.sh/react@^19.2.3",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.3/"
+  }
+}
+</script>
+<link rel="stylesheet" href="/index.css">
+</head>
+<body class="min-h-screen">
+    <div id="root"></div>
+<script type="module" src="/index.tsx"></script>
+</body>
+</html>
