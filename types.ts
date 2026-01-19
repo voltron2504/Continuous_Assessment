@@ -64,6 +64,7 @@ export interface Student {
   programId: string;
   specialization: string;
   semester: string;
+  year: string; // Academic Session/Year
 }
 
 export type AssessmentType = string;

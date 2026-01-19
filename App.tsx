@@ -10,24 +10,52 @@ import AdminPortal from './views/AdminPortal';
 import FacultyPortal from './views/FacultyPortal';
 import StudentPortal from './views/StudentPortal';
 
+// Helper for local storage persistence
+const getStored = (key: string, fallback: any) => {
+  const data = localStorage.getItem(`ca_portal_${key}`);
+  try {
+    return data ? JSON.parse(data) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const saveStored = (key: string, value: any) => {
+  localStorage.setItem(`ca_portal_${key}`, JSON.stringify(value));
+};
+
 export default function App() {
   const [view, setView] = useState<'gateway' | 'admin' | 'faculty' | 'student'>('gateway');
   const [user, setUser] = useState<any>(null);
   const [isDarkMode, setIsDarkMode] = useState(true);
   
-  // Global Data State
-  const [settings, setSettings] = useState<UniversitySettings>(INITIAL_SETTINGS);
-  const [programs, setPrograms] = useState<Program[]>(INITIAL_PROGRAMS);
-  const [faculty, setFaculty] = useState<Faculty[]>(INITIAL_FACULTY);
-  const [courses, setCourses] = useState<Course[]>(INITIAL_COURSES);
-  const [students, setStudents] = useState<Student[]>(INITIAL_STUDENTS);
-  const [assessmentTemplates, setAssessmentTemplates] = useState<AssessmentTemplate[]>(INITIAL_ASSESSMENT_TEMPLATES);
+  // Global Data State with Persistence
+  const [settings, setSettings] = useState<UniversitySettings>(() => getStored('settings', INITIAL_SETTINGS));
+  const [adminPassword, setAdminPassword] = useState(() => getStored('admin_password', '0000'));
+  const [programs, setPrograms] = useState<Program[]>(() => getStored('programs', INITIAL_PROGRAMS));
+  const [faculty, setFaculty] = useState<Faculty[]>(() => getStored('faculty', INITIAL_FACULTY));
+  const [courses, setCourses] = useState<Course[]>(() => getStored('courses', INITIAL_COURSES));
+  const [students, setStudents] = useState<Student[]>(() => getStored('students', INITIAL_STUDENTS));
+  const [assessmentTemplates, setAssessmentTemplates] = useState<AssessmentTemplate[]>(() => getStored('templates', INITIAL_ASSESSMENT_TEMPLATES));
   
-  // Evaluation State
-  const [assessments, setAssessments] = useState<Assessment[]>([]);
-  const [questions, setQuestions] = useState<Record<string, Question[]>>({});
-  const [submissions, setSubmissions] = useState<Record<string, Submission>>({});
-  const [marks, setMarks] = useState<Record<string, Mark>>({});
+  // Evaluation State with Persistence
+  const [assessments, setAssessments] = useState<Assessment[]>(() => getStored('assessments', []));
+  const [questions, setQuestions] = useState<Record<string, Question[]>>(() => getStored('questions', {}));
+  const [submissions, setSubmissions] = useState<Record<string, Submission>>(() => getStored('submissions', {}));
+  const [marks, setMarks] = useState<Record<string, Mark>>(() => getStored('marks', {}));
+
+  // Sync state to local storage whenever it changes
+  useEffect(() => saveStored('settings', settings), [settings]);
+  useEffect(() => saveStored('admin_password', adminPassword), [adminPassword]);
+  useEffect(() => saveStored('programs', programs), [programs]);
+  useEffect(() => saveStored('faculty', faculty), [faculty]);
+  useEffect(() => saveStored('courses', courses), [courses]);
+  useEffect(() => saveStored('students', students), [students]);
+  useEffect(() => saveStored('templates', assessmentTemplates), [assessmentTemplates]);
+  useEffect(() => saveStored('assessments', assessments), [assessments]);
+  useEffect(() => saveStored('questions', questions), [questions]);
+  useEffect(() => saveStored('submissions', submissions), [submissions]);
+  useEffect(() => saveStored('marks', marks), [marks]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDarkMode);
@@ -35,33 +63,45 @@ export default function App() {
 
   const toggleTheme = () => setIsDarkMode(!isDarkMode);
 
-  // Auth Logic
-  const handleLogin = (role: Role, data: any) => {
+  // Auth Logic - Updated to return error types for UI feedback
+  const handleLogin = (role: Role, data: any): { success: boolean; errorType?: 'prf' | 'password' | 'unauthorized' | 'admin' } => {
     if (role === 'admin') {
-      if (data.password === '0000') {
+      if (data.password === adminPassword) {
         setUser({ name: 'System Admin', role: 'admin' });
         setView('admin');
-      } else alert("Incorrect Admin PIN");
+        return { success: true };
+      } else return { success: false, errorType: 'admin' };
     } else if (role === 'faculty') {
-      const f = faculty.find(fac => fac.email.toLowerCase() === data.email.toLowerCase());
-      if (f) {
-        setUser({ ...f, role: 'faculty' });
+      const authorizedFaculty = faculty.find(fac => fac.email.toLowerCase() === data.email.toLowerCase());
+      if (authorizedFaculty) {
+        setUser({ ...authorizedFaculty, role: 'faculty' });
         setView('faculty');
-      } else alert("Unauthorized: This institutional email is not in our database.");
+        return { success: true };
+      } else {
+        return { success: false, errorType: 'unauthorized' };
+      }
     } else if (role === 'student') {
       const s = students.find(std => std.prfId.toUpperCase() === data.prfId.toUpperCase());
       if (s) {
         if (s.password === data.password) {
           setUser({ ...s, role: 'student' });
           setView('student');
+          return { success: true };
         } else {
-          alert("Incorrect Password.");
+          return { success: false, errorType: 'password' };
         }
-      } else alert("Invalid PRF ID.");
+      } else return { success: false, errorType: 'prf' };
     }
+    return { success: false };
   };
 
-  const handleLogout = () => { setView('gateway'); setUser(null); };
+  const handleLogout = () => { 
+    setView('gateway'); 
+    setUser(null); 
+    if ((window as any).firebase && (window as any).firebase.auth) {
+      (window as any).firebase.auth().signOut().catch(() => {});
+    }
+  };
 
   const handleUpdateStudentPassword = (studentId: string, newPassword: string) => {
     setStudents(prev => prev.map(s => s.id === studentId ? { ...s, password: newPassword } : s));
@@ -71,7 +111,19 @@ export default function App() {
     alert("Password updated successfully.");
   };
 
-  // CIE Logic
+  const handleUpdateStudentAvatar = (studentId: string, avatarUrl: string) => {
+    setStudents(prev => prev.map(s => s.id === studentId ? { ...s, avatar: avatarUrl } : s));
+    if (user && user.id === studentId) {
+      setUser({ ...user, avatar: avatarUrl });
+    }
+    alert("Profile picture updated.");
+  };
+
+  const handleUpdateAdminPassword = (newPass: string) => {
+    setAdminPassword(newPass);
+    alert("Admin Security PIN updated successfully.");
+  };
+
   const handleSaveMarks = (aId: string, sId: string, qMarks: Record<string, number>, total: number) => {
     const key = `${aId}_${sId}`;
     setSubmissions(prev => ({
@@ -87,7 +139,7 @@ export default function App() {
   const handleAttemptExam = (aId: string, sId: string, answers: Record<string, any>) => {
     const key = `${aId}_${sId}`;
     const existing = submissions[key];
-    const newCount = existing ? existing.editCount + 1 : 0;
+    const newCount = existing ? (existing.editCount || 0) + 1 : 0;
 
     setSubmissions(prev => ({
       ...prev,
@@ -95,7 +147,7 @@ export default function App() {
         assessmentId: aId, 
         studentId: sId, 
         answers, 
-        questionMarks: {}, 
+        questionMarks: (existing ? existing.questionMarks : {}), 
         status: 'submitted', 
         editCount: newCount 
       }
@@ -119,6 +171,7 @@ export default function App() {
           onToggleTheme={toggleTheme}
           onLogout={handleLogout}
           onUpdateSettings={setSettings}
+          onUpdateAdminPassword={handleUpdateAdminPassword}
           onAddProgram={(p) => setPrograms([...programs, p])}
           onUpdateProgram={(p) => setPrograms(programs.map(item => item.id === p.id ? p : item))}
           onDeleteProgram={(id) => setPrograms(programs.filter(p => p.id !== id))}
@@ -171,6 +224,7 @@ export default function App() {
           onLogout={handleLogout}
           onAttemptExam={handleAttemptExam}
           onChangePassword={(newPass) => handleUpdateStudentPassword(user.id, newPass)}
+          onChangeAvatar={(avatarUrl) => handleUpdateStudentAvatar(user.id, avatarUrl)}
         />
       )}
     </div>

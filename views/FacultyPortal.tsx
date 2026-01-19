@@ -28,12 +28,12 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<'assessments' | 'students' | 'reports'>('assessments');
   const [showWizard, setShowWizard] = useState(false);
   const [gradingState, setGradingState] = useState<{ aId: string, sId: string } | null>(null);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const activeCourse = courses.find(c => c.id === activeCourseId);
   const courseAssessments = assessments.filter(a => a.courseId === activeCourseId);
   const enrolledStudents = students.filter(s => s.programId === activeCourse?.programId && s.semester === activeCourse?.semester);
 
-  // Determine available templates: Use course-specific scheme if available, otherwise fallback to global templates
   const availableTemplates: AssessmentTemplate[] = (activeCourse?.evaluationScheme && activeCourse.evaluationScheme.length > 0)
     ? activeCourse.evaluationScheme.map(comp => ({
         id: comp.id,
@@ -46,7 +46,6 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
   const handleExportCSV = () => {
     if (!activeCourse) return;
 
-    // Headers
     const headers = [
       'Student Name', 
       'PRF ID', 
@@ -54,7 +53,6 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
       'Total Internal Score'
     ];
 
-    // Rows
     const rows = enrolledStudents.map(s => {
       let cieTotal = 0;
       const studentMarks = courseAssessments.map(a => {
@@ -103,7 +101,14 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
   return (
     <div className={`min-h-screen font-display transition-colors duration-300 ${isDarkMode ? 'dark bg-slate-900 text-slate-100' : 'bg-slate-50 text-slate-700'}`}>
       <div className="flex h-screen overflow-hidden">
-        <aside className={`w-72 border-r transition-colors duration-300 h-full flex flex-col justify-between p-8 z-20 ${isDarkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-white border-slate-200'}`}>
+        
+        {/* Mobile Sidebar Overlay */}
+        <div 
+          className={`fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm lg:hidden transition-opacity duration-300 ${isMobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`} 
+          onClick={() => setIsMobileMenuOpen(false)}
+        />
+
+        <aside className={`fixed lg:sticky top-0 left-0 z-[70] w-72 h-full flex flex-col justify-between p-8 border-r transition-all duration-300 transform ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'} ${isDarkMode ? 'bg-slate-950/95 border-slate-800' : 'bg-white border-slate-200'}`}>
           <div className="flex flex-col gap-10">
             <div className="flex items-center gap-4">
               <div className="bg-primary/20 p-2.5 rounded-2xl border border-primary/20 shadow-sm shadow-primary/20">
@@ -115,7 +120,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
               </div>
             </div>
             <nav className="flex flex-col gap-2">
-              <button onClick={() => setActiveCourseId(null)} className={`flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all ${!activeCourseId ? (isDarkMode ? 'bg-white/10 text-white' : 'bg-slate-900 text-white') : (isDarkMode ? 'text-slate-500 hover:bg-white/5' : 'text-slate-500 hover:bg-slate-100')}`}>
+              <button onClick={() => { setActiveCourseId(null); setIsMobileMenuOpen(false); }} className={`flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all ${!activeCourseId ? (isDarkMode ? 'bg-white/10 text-white' : 'bg-slate-900 text-white') : (isDarkMode ? 'text-slate-500 hover:bg-white/5' : 'text-slate-500 hover:bg-slate-100')}`}>
                 <span className="material-symbols-outlined">grid_view</span>
                 <span className="text-sm font-bold uppercase tracking-widest text-[11px]">Dashboard</span>
               </button>
@@ -147,15 +152,23 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
         </aside>
 
         <main className={`flex-1 overflow-y-auto transition-colors duration-300 ${isDarkMode ? 'bg-slate-900' : 'bg-slate-50'}`}>
-          <header className={`sticky top-0 z-10 px-10 py-6 backdrop-blur-xl border-b flex items-center justify-between transition-colors duration-300 ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white/60 border-slate-200'}`}>
-             <div className="flex flex-col">
-                <h2 className={`text-2xl font-black tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
-                {activeCourse ? activeCourse.title : 'Subject Selection'}
-                </h2>
-                {activeCourse && <p className="text-[10px] font-black text-primary uppercase tracking-[0.3em] mt-1">{activeCourse.code} • CIE Management</p>}
+          <header className={`sticky top-0 z-10 px-6 lg:px-10 py-6 backdrop-blur-xl border-b flex flex-col md:flex-row items-center justify-between transition-colors duration-300 ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white/60 border-slate-200'}`}>
+             <div className="flex items-center gap-4 w-full md:w-auto">
+                <button 
+                  onClick={() => setIsMobileMenuOpen(true)}
+                  className="lg:hidden p-2 rounded-lg hover:bg-white/10 transition-colors"
+                >
+                  <span className="material-symbols-outlined">menu</span>
+                </button>
+                <div className="flex flex-col">
+                   <h2 className={`text-2xl font-black tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
+                   {activeCourse ? activeCourse.title : 'Subject Selection'}
+                   </h2>
+                   {activeCourse && <p className="text-[10px] font-black text-primary uppercase tracking-[0.3em] mt-1">{activeCourse.code} • CIE Management</p>}
+                </div>
              </div>
             {activeCourse && (
-              <div className={`flex p-1.5 rounded-2xl border transition-colors ${isDarkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-slate-200/50 border-slate-200'}`}>
+              <div className={`flex mt-4 md:mt-0 p-1.5 rounded-2xl border transition-colors ${isDarkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-slate-200/50 border-slate-200'}`}>
                 {['assessments', 'students', 'reports'].map(tab => (
                   <button 
                     key={tab} 
@@ -169,7 +182,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
             )}
           </header>
 
-          <div className="max-w-7xl mx-auto px-10 py-10">
+          <div className="max-w-7xl mx-auto px-6 lg:px-10 py-10">
             {!activeCourse ? (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                 {courses.length === 0 ? (
@@ -219,12 +232,12 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
               <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
                 {activeSubTab === 'assessments' && (
                   <div className="space-y-10">
-                    <div className="flex justify-between items-center">
+                    <div className="flex flex-col md:flex-row justify-between items-center gap-4">
                        <div className="flex flex-col">
                           <h3 className={`text-2xl font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>Assessment Components</h3>
                           <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mt-1">Configure tests and evaluation units</p>
                        </div>
-                       <button onClick={() => setShowWizard(true)} className="bg-primary text-slate-900 px-8 py-3.5 rounded-2xl font-black text-[10px] uppercase tracking-[0.2em] shadow-xl hover:scale-[1.02] active:scale-95 transition-all">+ New Component</button>
+                       <button onClick={() => setShowWizard(true)} className="bg-primary text-slate-900 px-8 py-3.5 rounded-2xl font-black text-[10px] uppercase tracking-[0.2em] shadow-xl hover:scale-[1.02] active:scale-95 transition-all w-full md:w-auto">+ New Component</button>
                     </div>
                     {showWizard && <AssessmentWizard assessmentTemplates={availableTemplates} courseId={activeCourseId!} onCancel={() => setShowWizard(false)} onSave={(a, q) => { onAddAssessment(a, q); setShowWizard(false); }} />}
                     

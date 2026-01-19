@@ -8,6 +8,11 @@
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@400;600;700&family=Inter:wght@300;400;500;600;700&family=Lexend:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+    
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+
     <script>
         tailwind.config = {
             darkMode: "class",
@@ -65,18 +70,9 @@
             .glass-panel-student {
                 @apply bg-white/30 dark:bg-slate-900/40 backdrop-blur-xl border border-white/40 dark:border-slate-700/30 shadow-[0_8px_32px_0_rgba(31,38,135,0.15)];
             }
-            
-            /* Admin Sidebar Navigation Items - Normal Style */
             .admin-nav-item {
                 @apply flex items-center gap-4 px-6 py-4 rounded-xl cursor-pointer transition-all duration-300 mb-2 font-bold text-sm;
             }
-            .admin-nav-item-active {
-                @apply bg-glass-teal text-slate-950 shadow-lg shadow-glass-teal/20;
-            }
-            .admin-nav-item-inactive {
-                @apply text-slate-400 hover:bg-white/5 hover:text-white;
-            }
-
             .folder-tab {
                 @apply flex items-center justify-center w-12 h-32 rounded-l-2xl cursor-pointer transition-all duration-300 mb-1 relative;
             }
@@ -92,13 +88,6 @@
                 @apply text-[10px] font-black uppercase tracking-[0.2em] rotate-180 whitespace-nowrap;
                 writing-mode: vertical-lr;
             }
-        }
-        .bg-mesh-dark {
-            background-color: #0f172a;
-            background-image: 
-                radial-gradient(at 0% 0%, rgba(13, 148, 136, 0.15) 0px, transparent 50%),
-                radial-gradient(at 100% 100%, rgba(30, 41, 59, 0.4) 0px, transparent 50%),
-                radial-gradient(at 50% 50%, rgba(15, 23, 42, 1) 0px, transparent 100%);
         }
         .geometric-bg {
             background-color: #12181b;
@@ -150,6 +139,22 @@
 </head>
 <body class="min-h-screen">
     <div id="root"></div>
+    <script>
+      // REPLACE with your Firebase Config from Firebase Console
+      const firebaseConfig = {
+        apiKey: "YOUR_API_KEY",
+        authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+        projectId: "YOUR_PROJECT_ID",
+        storageBucket: "YOUR_PROJECT_ID.appspot.com",
+        messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+        appId: "YOUR_APP_ID"
+      };
+
+      // Initialize Firebase if config is valid
+      if (firebaseConfig.apiKey !== "YOUR_API_KEY") {
+        firebase.initializeApp(firebaseConfig);
+      }
+    </script>
 <script type="module" src="/index.tsx"></script>
 </body>
 </html>

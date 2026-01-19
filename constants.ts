@@ -22,6 +22,7 @@ export const INITIAL_PROGRAMS: Program[] = [
 export const INITIAL_FACULTY: Faculty[] = [
   { id: 'f1', name: "Dr. Robert Chen", email: "robert@niu.edu.in", dept: "Computer Science" },
   { id: 'f2', name: "Dr. Elena Rodriguez", email: "elena@niu.edu.in", dept: "Physics" },
+  { id: 'f3', name: "Naman Soni", email: "naman.soni@niu.edu.in", dept: "Design" },
 ];
 
 export const INITIAL_COURSES: Course[] = [
@@ -62,8 +63,8 @@ export const INITIAL_COURSES: Course[] = [
 ];
 
 export const INITIAL_STUDENTS: Student[] = [
-  { id: 's1', name: "Alex Johnson", prfId: "2025-PRF-101", password: "2025-PRF-101", avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Alex", programId: 'p1', specialization: 'AI & ML', semester: '3' },
-  { id: 's2', name: "Sarah Miller", prfId: "2025-PRF-102", password: "2025-PRF-102", avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Sarah", programId: 'p1', specialization: 'AI & ML', semester: '3' },
+  { id: 's1', name: "Alex Johnson", prfId: "2025-PRF-101", password: "2025-PRF-101", avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Alex", programId: 'p1', specialization: 'AI & ML', semester: '3', year: '2025' },
+  { id: 's2', name: "Sarah Miller", prfId: "2025-PRF-102", password: "2025-PRF-102", avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=Sarah", programId: 'p1', specialization: 'AI & ML', semester: '3', year: '2025' },
 ];
 
 export const INITIAL_SETTINGS: UniversitySettings = {
