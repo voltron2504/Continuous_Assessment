@@ -1,0 +1,49 @@
+{
+  "hash": "f345ef95",
+  "configHash": "84cd28cc",
+  "lockfileHash": "1d3e273c",
+  "browserHash": "2b896fb8",
+  "optimized": {
+    "react/jsx-dev-runtime": {
+      "src": "../../node_modules/react/jsx-dev-runtime.js",
+      "file": "react_jsx-dev-runtime.js",
+      "fileHash": "8a082f0a",
+      "needsInterop": true
+    },
+    "react": {
+      "src": "../../node_modules/react/index.js",
+      "file": "react.js",
+      "fileHash": "0a6891aa",
+      "needsInterop": true
+    },
+    "react-dom/client": {
+      "src": "../../node_modules/react-dom/client.js",
+      "file": "react-dom_client.js",
+      "fileHash": "c36dfbb5",
+      "needsInterop": true
+    },
+    "firebase/firestore": {
+      "src": "../../node_modules/firebase/firestore/dist/esm/index.esm.js",
+      "file": "firebase_firestore.js",
+      "fileHash": "5c3c7d88",
+      "needsInterop": false
+    },
+    "firebase/app": {
+      "src": "../../node_modules/firebase/app/dist/esm/index.esm.js",
+      "file": "firebase_app.js",
+      "fileHash": "6329b22c",
+      "needsInterop": false
+    }
+  },
+  "chunks": {
+    "chunk-DYTD6WF5": {
+      "file": "chunk-DYTD6WF5.js"
+    },
+    "chunk-SEE3C3GW": {
+      "file": "chunk-SEE3C3GW.js"
+    },
+    "chunk-BUSYA2B4": {
+      "file": "chunk-BUSYA2B4.js"
+    }
+  }
+}
