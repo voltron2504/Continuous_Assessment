@@ -1,0 +1,160 @@
+/**
+ * ===================================================================
+ * MOBILE UI DESIGN STYLESHEET
+ * ===================================================================
+ * 
+ * This file contains ONLY mobile-specific styles (max-width: 767px).
+ * Changes here will NOT affect tablet (768px+) or desktop (1024px+) views.
+ * 
+ * Usage: Add mobile-specific overrides and enhancements here.
+ * The styles are scoped with @media (max-width: 767px) to ensure 
+ * complete isolation from tablet and desktop breakpoints.
+ * 
+ * ===================================================================
+ */
+
+/* ============================
+   MOBILE VIEWPORT STYLES ONLY
+   ============================ */
+
+@media (max-width: 767px) {
+  
+  /* ---------------------
+     Base Mobile Resets
+     --------------------- */
+  
+  html, body {
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  /* ---------------------
+     Shared Mobile UI
+     --------------------- */
+  
+  /* Spacer to prevent content from hiding behind the BottomNav */
+  .mobile-bottom-nav-spacer {
+    height: 96px; /* 56px nav + padding */
+    width: 100%;
+    flex-shrink: 0;
+  }
+
+  /* Condensed textareas for mobile exams */
+  textarea.mobile-condensed {
+    min-height: 120px;
+    padding: 1rem;
+    font-size: 14px;
+  }
+
+  /* Compact Cards */
+  .mobile-card {
+    padding: 1.25rem !important;
+    border-radius: 1.5rem !important;
+  }
+
+  /* Hide Desktop Elements */
+  .mobile-hide { 
+    display: none !important; 
+  }
+  
+  /* ---------------------
+     Gateway / Login Page Mobile
+     --------------------- */
+  
+  .gateway-mobile-container {
+    padding: 1rem;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  /* ---------------------
+     Admin Portal Mobile
+     --------------------- */
+  
+  /* Hide sidebar on mobile */
+  .admin-desktop-sidebar {
+    display: none !important;
+  }
+  
+  /* Admin main content needs to take full width and add nav spacer */
+  .admin-main-wrapper {
+    width: 100% !important;
+    padding-bottom: 96px;
+  }
+
+  /* Make forms stack */
+  .admin-form-grid {
+    grid-template-columns: 1fr !important;
+    gap: 1rem !important;
+  }
+
+  /* ---------------------
+     Faculty Portal Mobile
+     --------------------- */
+  
+  /* Course cards stack */
+  .faculty-course-grid {
+    grid-template-columns: 1fr !important;
+  }
+  
+  /* Assessment Wizard Overlay */
+  .faculty-assessment-wizard {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 200;
+    overflow-y: auto;
+    border-radius: 0 !important;
+    padding: 1rem !important;
+    padding-bottom: 96px !important;
+  }
+
+  /* ---------------------
+     Student Portal Mobile
+     --------------------- */
+
+  /* Compact exam headers */
+  .student-exam-header {
+    flex-direction: column;
+    align-items: flex-start !important;
+    gap: 1rem;
+  }
+  
+  /* Full width upload button on mobile */
+  .student-upload-btn-container {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+
+  /* Stack Pending/Completed exams */
+  .student-exams-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* ---------------------
+     Scrollbar Hide for Mobile
+     --------------------- */
+  
+  .mobile-hide-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .mobile-hide-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+}
+
+/* ============================
+   END OF MOBILE STYLES
+   ============================ */

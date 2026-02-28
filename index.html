@@ -1,17 +1,22 @@
-
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-    <meta charset="utf-8"/>
-    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
     <title>Continuous Assessment Portal</title>
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@400;600;700&family=Inter:wght@300;400;500;600;700&family=Lexend:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
-    
-    <!-- Firebase SDKs -->
-    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@400;600;700&family=Inter:wght@300;400;500;600;700&family=Lexend:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+        rel="stylesheet" />
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="https://apis.google.com/js/api.js" async defer></script>
+
+    <!-- Mobile-specific styles (isolated from desktop/tablet) -->
+    <link href="/styles/mobile.css" rel="stylesheet" />
+    <link href="/styles/tablet.css" rel="stylesheet" />
 
     <script>
         tailwind.config = {
@@ -125,36 +130,128 @@
             opacity: 0.6;
             border-radius: 40px;
         }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: transparent;
+            border-radius: 20px;
+        }
+        .custom-scrollbar:hover::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.2);
+        }
+        .dark .custom-scrollbar:hover::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.05);
+        }
     </style>
-<script type="importmap">
-{
-  "imports": {
-    "react/": "https://esm.sh/react@^19.2.3/",
-    "react": "https://esm.sh/react@^19.2.3",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.3/"
-  }
-}
-</script>
-<link rel="stylesheet" href="/index.css">
 </head>
-<body class="min-h-screen">
-    <div id="root"></div>
-    <script>
-      // REPLACE with your Firebase Config from Firebase Console
-      const firebaseConfig = {
-        apiKey: "YOUR_API_KEY",
-        authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-        projectId: "YOUR_PROJECT_ID",
-        storageBucket: "YOUR_PROJECT_ID.appspot.com",
-        messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-        appId: "YOUR_APP_ID"
-      };
 
-      // Initialize Firebase if config is valid
-      if (firebaseConfig.apiKey !== "YOUR_API_KEY") {
-        firebase.initializeApp(firebaseConfig);
-      }
+<body class="min-h-screen">
+    <!-- Pre-load screen shown while fetching data -->
+    <div id="preload-screen" style="
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #030712;
+    ">
+        <div style="
+            width: 48px;
+            height: 48px;
+            border: 3px solid rgba(20, 184, 166, 0.2);
+            border-top-color: #14b8a6;
+            border-radius: 50%;
+            animation: preload-spin 0.8s linear infinite;
+        "></div>
+    </div>
+    <style>
+        @keyframes preload-spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+    </style>
+
+    <div id="root"></div>
+
+    <!-- Pre-load university settings and logo before React starts -->
+    <script type="module">
+        // Firebase config (must match firebase.ts)
+        const firebaseConfig = {
+            apiKey: "AIzaSyDbcmZrSZrdKPhHUXXj0j2DshrzbWZM_QE",
+            authDomain: "continuous-assess-672266-650e7.firebaseapp.com",
+            projectId: "continuous-assess-672266-650e7",
+            storageBucket: "continuous-assess-672266-650e7.firebasestorage.app",
+            messagingSenderId: "671923791802",
+            appId: "1:671923791802:web:109667be1e6dbd78ad9f83"
+        };
+
+        // Pre-fetch settings from Firestore REST API
+        async function preloadSettings() {
+            try {
+                const projectId = firebaseConfig.projectId;
+                const settingsUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/settings/university-settings`;
+
+                const response = await fetch(settingsUrl);
+                if (!response.ok) throw new Error('Settings not found');
+
+                const data = await response.json();
+                const fields = data.fields || {};
+
+                // Extract the logo URL from Firestore document
+                const logoUrl = fields.logoUrl?.stringValue || null;
+                const universityName = fields.name?.stringValue || 'Continuous Assessment Portal';
+
+                // Pre-cache the settings
+                window.__PRELOADED_DATA__ = {
+                    logoUrl,
+                    universityName,
+                    logoReady: false
+                };
+
+                // Pre-load the logo image if URL exists
+                if (logoUrl) {
+                    await new Promise((resolve) => {
+                        const img = new Image();
+                        img.onload = () => {
+                            window.__PRELOADED_DATA__.logoReady = true;
+                            resolve();
+                        };
+                        img.onerror = () => {
+                            window.__PRELOADED_DATA__.logoReady = true;
+                            resolve();
+                        };
+                        img.src = logoUrl;
+                    });
+                } else {
+                    window.__PRELOADED_DATA__.logoReady = true;
+                }
+            } catch (error) {
+                console.warn('Pre-load failed, will load normally:', error);
+                window.__PRELOADED_DATA__ = { logoUrl: null, universityName: null, logoReady: true };
+            }
+        }
+
+        // Run pre-load then start the app
+        preloadSettings().then(() => {
+            // Hide the preload screen
+            const preloadScreen = document.getElementById('preload-screen');
+            if (preloadScreen) {
+                preloadScreen.style.opacity = '0';
+                preloadScreen.style.transition = 'opacity 0.2s ease-out';
+                setTimeout(() => preloadScreen.remove(), 200);
+            }
+
+            // Import and start the React app
+            import('/index.tsx');
+        });
     </script>
-<script type="module" src="/index.tsx"></script>
 </body>
+
 </html>

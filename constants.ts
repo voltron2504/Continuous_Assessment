@@ -2,15 +2,15 @@
 import { AssessmentTemplate, Program, Faculty, Course, Student, UniversitySettings } from './types';
 
 export const INITIAL_ASSESSMENT_TEMPLATES: AssessmentTemplate[] = [
-  { id: 'at1', name: "Class Test", defaultMaxScore: 20, defaultWeightage: 10 },
-  { id: 'at2', name: "Viva Voce", defaultMaxScore: 10, defaultWeightage: 5 },
-  { id: 'at3', name: "Open Book Test", defaultMaxScore: 30, defaultWeightage: 15 },
-  { id: 'at4', name: "Home Written Assignment", defaultMaxScore: 15, defaultWeightage: 5 },
-  { id: 'at5', name: "Quiz", defaultMaxScore: 10, defaultWeightage: 5 },
-  { id: 'at6', name: "Literature Review", defaultMaxScore: 25, defaultWeightage: 10 },
-  { id: 'at7', name: "Student Driven Activity", defaultMaxScore: 20, defaultWeightage: 10 },
-  { id: 'at8', name: "Attendance", defaultMaxScore: 5, defaultWeightage: 5 },
-  { id: 'at9', name: "Field Visit", defaultMaxScore: 20, defaultWeightage: 10 }
+  { id: 'at1', name: "Class Test", defaultMaxScore: 4 },
+  { id: 'at2', name: "Open Book Test", defaultMaxScore: 4 },
+  { id: 'at3', name: "Home Written Assignment", defaultMaxScore: 4 },
+  { id: 'at4', name: "Viva Voce", defaultMaxScore: 4 },
+  { id: 'at5', name: "Attendance", defaultMaxScore: 4 }, // Group B
+  { id: 'at6', name: "Quiz", defaultMaxScore: 4 }, // Group C
+  { id: 'at7', name: "Field Visit", defaultMaxScore: 4 }, // Group D
+  { id: 'at8', name: "Student Driven Activity", defaultMaxScore: 4 }, // Group D
+  { id: 'at9', name: "Literature Review", defaultMaxScore: 4 } // Group D
 ];
 
 export const INITIAL_PROGRAMS: Program[] = [
@@ -26,37 +26,37 @@ export const INITIAL_FACULTY: Faculty[] = [
 ];
 
 export const INITIAL_COURSES: Course[] = [
-  { 
-    id: 'c1', 
-    code: 'CS301', 
-    title: 'Advanced Machine Learning', 
-    semester: '3', 
-    programId: 'p1', 
-    specialization: 'AI & ML', 
-    facultyId: 'f1', 
-    studentCount: 45, 
+  {
+    id: 'c1',
+    code: 'CS301',
+    title: 'Advanced Machine Learning',
+    semester: '3',
+    programId: 'p1',
+    specialization: 'AI & ML',
+    facultyId: 'f1',
+    studentCount: 45,
     progress: 65,
+    ciaMaxMarks: 40,
     evaluationScheme: INITIAL_ASSESSMENT_TEMPLATES.map((t, idx) => ({
       id: `ec1_${idx}`,
       name: t.name,
-      weightage: t.defaultWeightage,
       maxMarks: t.defaultMaxScore
     }))
   },
-  { 
-    id: 'c2', 
-    code: 'CS302', 
-    title: 'Neural Networks', 
-    semester: '3', 
-    programId: 'p1', 
-    specialization: 'AI & ML', 
-    facultyId: 'f1', 
-    studentCount: 42, 
+  {
+    id: 'c2',
+    code: 'CS302',
+    title: 'Neural Networks',
+    semester: '3',
+    programId: 'p1',
+    specialization: 'AI & ML',
+    facultyId: 'f1',
+    studentCount: 42,
     progress: 40,
+    ciaMaxMarks: 40,
     evaluationScheme: INITIAL_ASSESSMENT_TEMPLATES.map((t, idx) => ({
       id: `ec2_${idx}`,
       name: t.name,
-      weightage: t.defaultWeightage,
       maxMarks: t.defaultMaxScore
     }))
   },
@@ -68,8 +68,11 @@ export const INITIAL_STUDENTS: Student[] = [
 ];
 
 export const INITIAL_SETTINGS: UniversitySettings = {
+  id: 'university-settings',
   name: "Noida International University",
   school: "School of Engineering & Technology",
   logoUrl: "https://api.dicebear.com/7.x/identicon/svg?seed=NIU",
-  supportEmail: "support@niu.edu.in"
+  supportEmail: "support@niu.edu.in",
+  adminPassword: "0000", // Default plain text, will be hashed on specific update
+  minAppVersion: 2026022001
 };

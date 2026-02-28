@@ -1,188 +1,776 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Assessment, Question, AssessmentTemplate } from '../types';
-import { INITIAL_COURSES } from '../constants'; // Import to find the course, or preferably pass course object. 
-// However, since we only passed courseId props, let's assume we need to look it up or rely on templates passed.
-// Better approach: In a real app, we'd pass the full course object or the scheme.
-// For now, I will modify the props to accept the course's scheme or search for it.
-// To keep it simple without changing all parent props drilling too much, I'll rely on global constants for lookup or assume passed templates might be relevant.
-// WAIT - I can modify the parent to pass the active course's scheme.
 
-// Let's modify the props to accept optional 'evaluationScheme'
 interface AssessmentWizardProps {
   courseId: string;
   onCancel: () => void;
   onSave: (a: Assessment, q: Question[]) => void;
   assessmentTemplates: AssessmentTemplate[];
+  assessmentToEdit?: Assessment | null;
+  questionsForAssessment?: Question[];
+  defaultSubjectMaxScore?: number;
 }
 
-// Helper to find course (in a real app this comes from context or props)
-import { INITIAL_COURSES as MOCK_COURSES } from '../constants';
+const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel, onSave, assessmentTemplates, assessmentToEdit, questionsForAssessment, defaultSubjectMaxScore = 40 }) => {
+  const initialTemplate = assessmentTemplates[0] || { name: 'Custom', defaultMaxScore: 4 };
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [subjectMaxScore, setSubjectMaxScore] = useState(defaultSubjectMaxScore);
 
-const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel, onSave, assessmentTemplates }) => {
-  // Try to find the course from mock data to check for specific scheme
-  // In a production app, the 'course' object should be passed down.
-  // We can hack this lookup because we have access to INITIAL_COURSES here, 
-  // BUT the state in App.tsx might have changed. 
-  // Ideally, the parent component (FacultyPortal) has the 'courses' state and should pass the relevant info.
-  // For this specific turn, I will just stick to the passed assessmentTemplates, 
-  // BUT, I'll also try to infer if I can get the scheme.
-  // Actually, let's just make the "Evaluation Type" dropdown include items from the course scheme if they match the ID.
-  
-  // Since I cannot easily change the props interface in `FacultyPortal` without re-writing it (which I did not include in the changes block for FacultyPortal),
-  // I will assume `assessmentTemplates` is the primary source, 
-  // OR I will assume the parent passes relevant templates.
-  
-  // Wait, I CAN change FacultyPortal. I chose not to in the plan.
-  // Let's refine: The prompt asks for "component weightage setup would be subject wise".
-  // This means when Faculty creates an assessment for a subject, they should see THAT subject's components.
-  // I should probably update FacultyPortal to pass the correct 'assessmentTemplates' based on the active course's scheme.
-  
-  // Let's assume the `assessmentTemplates` prop passed here IS the list we want to show.
-  // But wait, `assessmentTemplates` in App.tsx is the global list.
-  // The correct fix is to find the course in `MOCK_COURSES` (or better, make `FacultyPortal` logic smarter).
-  // Given I am not modifying `FacultyPortal` logic deeply in this turn (to avoid huge file dumps), 
-  // I will perform a lookup here using the imported constants as a fallback, 
-  // but really `FacultyPortal` *should* pass the right data.
-  
-  // Correction: I WILL update `FacultyPortal` to pass the merged list or specific list.
-  // Re-reading my plan: "Update FacultyPortal ... to use course-specific scheme".
-  // Okay, I will add FacultyPortal to the changes list to pass the correct data.
-  
-  // Just for this file:
-  // It receives `assessmentTemplates`. I will initialize state based on that.
-  
-  const initialTemplate = assessmentTemplates[0] || { name: 'Custom', defaultMaxScore: 20, defaultWeightage: 10 };
-  
-  const [meta, setMeta] = useState({ 
-    type: initialTemplate.name, 
-    maxScore: initialTemplate.defaultMaxScore, 
-    weightage: initialTemplate.defaultWeightage,
-    date: new Date().toISOString().split('T')[0]
-  });
-  
-  const [questions, setQuestions] = useState<Question[]>([
-    { id: 1, text: '', type: 'short', marks: 5 }
-  ]);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [showSmartFillInfo, setShowSmartFillInfo] = useState(false);
+  const [validationErrors, setValidationErrors] = useState<string[]>([]);
 
-  const addQuestion = () => setQuestions([...questions, { id: Date.now(), text: '', type: 'short', marks: 5 }]);
-  const updateQuestion = (idx: number, field: string, value: any) => {
-    const newQs = [...questions];
-    (newQs[idx] as any)[field] = value;
-    setQuestions(newQs);
+  // Helper to determine group
+  const getGroup = (type: string) => {
+    const t = type.toLowerCase();
+    if (t.includes('viva') || t.includes('attendance')) return 'B';
+    if (t.includes('quiz')) return 'C';
+    if (t.includes('field') || t.includes('student') || t.includes('literature')) return 'D';
+    return 'A'; // Default Group A
   };
 
-  const handleTypeChange = (typeName: string) => {
-    const template = assessmentTemplates.find(t => t.name === typeName);
-    if (template) {
-       setMeta({ 
-          ...meta, 
-          type: typeName, 
-          maxScore: template.defaultMaxScore, 
-          weightage: template.defaultWeightage 
-       });
+  const [meta, setMeta] = useState({
+    type: assessmentToEdit?.title || initialTemplate.name,
+    maxScore: assessmentToEdit?.maxScore || (initialTemplate.name.toLowerCase().includes('attendance') ? (defaultSubjectMaxScore / 10) * 2 : defaultSubjectMaxScore / 10),
+    date: assessmentToEdit?.date || new Date().toISOString().split('T')[0],
+    timeLimit: assessmentToEdit?.timeLimit || 30,
+    deadline: assessmentToEdit?.deadline || '',
+    allowNotesUpload: assessmentToEdit ? (assessmentToEdit.allowNotesUpload ?? false) : true
+  });
+
+  const group = getGroup(meta.type);
+
+  // Calculate scores whenever subjectMaxScore changes
+  useEffect(() => {
+    if (!assessmentToEdit) {
+      const lowerType = meta.type.toLowerCase();
+      let newMax = 4;
+      if (lowerType.includes('attendance')) {
+        newMax = (subjectMaxScore / 10) * 2;
+      } else {
+        newMax = subjectMaxScore / 10;
+      }
+      // Round to 1 decimal if needed, but usually these are integers (4, 8)
+      setMeta(prev => ({ ...prev, maxScore: newMax }));
+    }
+  }, [subjectMaxScore, meta.type, assessmentToEdit]);
+
+  // Initialize questions - properly handle editing case
+  const getInitialQuestions = (): Question[] => {
+    if (questionsForAssessment && questionsForAssessment.length > 0) {
+      return questionsForAssessment;
+    }
+
+    // Default Questions based on Group
+    const g = getGroup(meta.type);
+    if (g === 'B') return []; // No questions for Group B
+    if (g === 'C') return [{ id: `q_${Date.now()}`, text: 'Question 1', type: 'mcq', marks: meta.maxScore, options: ['', '', '', ''], correctAnswer: '' }];
+    return [{ id: `q_${Date.now()}`, text: '', type: 'long', marks: meta.maxScore }];
+  };
+
+  const [questions, setQuestions] = useState<Question[]>(getInitialQuestions);
+
+  // Sync questions when questionsForAssessment changes (for editing)
+  useEffect(() => {
+    if (assessmentToEdit && questionsForAssessment && questionsForAssessment.length > 0) {
+      setQuestions(questionsForAssessment);
+    }
+  }, [assessmentToEdit?.id, questionsForAssessment]);
+
+  // Sync meta when assessmentToEdit changes
+  useEffect(() => {
+    if (assessmentToEdit) {
+      setMeta({
+        type: assessmentToEdit.title,
+        maxScore: assessmentToEdit.maxScore,
+        date: assessmentToEdit.date,
+        timeLimit: assessmentToEdit.timeLimit || 30,
+        deadline: assessmentToEdit.deadline || '',
+        allowNotesUpload: assessmentToEdit.allowNotesUpload ?? false
+      });
+    }
+  }, [assessmentToEdit]);
+
+  const addQuestion = () => {
+    const g = getGroup(meta.type);
+    // Initialize with 'long' as a safe default which we override immediately
+    const newQ: Question = {
+      id: `q_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      text: '',
+      marks: 5,
+      type: 'long'
+    };
+
+    if (g === 'C') {
+      newQ.type = 'mcq';
+      newQ.options = ['', '', '', ''];
+      newQ.correctAnswer = '';
+    } else if (g === 'D') {
+      newQ.type = 'long'; // Default to long, user can toggle to file
     } else {
-       setMeta({ ...meta, type: typeName });
+      newQ.type = 'long'; // Group A enforced
+    }
+
+    setQuestions([...questions, newQ]);
+  };
+
+  const removeQuestion = (idx: number) => {
+    if (questions.length > 1) {
+      setQuestions(questions.filter((_, i) => i !== idx));
     }
   };
 
+  const updateQuestion = (idx: number, field: string, value: any) => {
+    setQuestions(prevQuestions =>
+      prevQuestions.map((q, i) =>
+        i === idx ? { ...q, [field]: value } : q
+      )
+    );
+  };
+
+  const handleTypeChange = (typeName: string) => {
+    const lowerType = typeName.toLowerCase();
+
+    // Auto-Calculate Max Score based on Subject Total
+    // Rule: Attendance = 2x unit, Others = 1x unit. Unit = Total / 10.
+    const unitMark = subjectMaxScore / 10;
+    const newMaxScore = lowerType.includes('attendance') ? unitMark * 2 : unitMark;
+    const newGroup = getGroup(typeName);
+
+    setMeta({
+      ...meta,
+      type: typeName,
+      maxScore: newMaxScore,
+    });
+
+    // Reset questions based on new group
+    if (newGroup === 'B') {
+      setQuestions([]);
+    } else if (newGroup === 'C') {
+      setQuestions([{
+        id: `q_${Date.now()}_quiz`,
+        text: 'Question 1',
+        type: 'mcq',
+        marks: newMaxScore / 4,
+        options: ['', '', '', ''],
+        correctAnswer: ''
+      }]);
+    } else {
+      // Group A and D defaults
+      setQuestions([{
+        id: `q_${Date.now()}_default`,
+        text: '',
+        type: 'long',
+        marks: newMaxScore
+      }]);
+    }
+  };
+
+  // Smart Fill - Parse questions from document text
+  const parseQuestionsFromText = (text: string): Question[] => {
+    const extractedQuestions: Question[] = [];
+
+    // Split by common patterns: numbered questions, Q1, Question 1, etc.
+    const patterns = [
+      /(?:^|\n)\s*(?:Q\.?\s*)?(\d+)[.\)]\s*(.+?)(?=(?:\n\s*(?:Q\.?\s*)?\d+[.\)]|\n\n|\$))/gis,
+      /(?:^|\n)\s*Question\s*(\d+)[:\.\)]\s*(.+?)(?=(?:\nQuestion\s*\d+|\n\n|\$))/gis,
+      /(?:^|\n)\s*(\d+)[.\)]\s*(.+?)(?:\[(\d+)\s*(?:marks?|pts?|points?)?\])?/gim,
+    ];
+
+    let matches: Question[] = [];
+
+    // Try pattern matching first
+    const lines = text.split('\n');
+    let currentQuestion = '';
+    let questionNumber = 0;
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+
+      // Check if line starts a new question
+      const questionMatch = trimmed.match(/^(?:Q\.?\s*)?(\d+)[.\)]\s*(.+)/i) ||
+        trimmed.match(/^Question\s*(\d+)[:\.\)]\s*(.+)/i);
+
+      if (questionMatch) {
+        // Save previous question if exists
+        if (currentQuestion) {
+          const marksMatch = currentQuestion.match(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/i);
+          const marks = marksMatch ? parseInt(marksMatch[1]) : 5;
+          const cleanText = currentQuestion.replace(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/gi, '').trim();
+
+          if (cleanText.length > 3) {
+            extractedQuestions.push({
+              id: Date.now() + questionNumber,
+              text: cleanText,
+              type: cleanText.length > 200 ? 'long' : 'short', // Will be overridden by group logic later
+              marks: marks
+            });
+          }
+        }
+
+        questionNumber++;
+        currentQuestion = questionMatch[2];
+      } else if (currentQuestion) {
+        // Continuation of previous question
+        currentQuestion += ' ' + trimmed;
+      } else {
+        // Lines before any question pattern - might be standalone questions
+        if (trimmed.length > 10 && trimmed.endsWith('?')) {
+          extractedQuestions.push({
+            id: Date.now() + extractedQuestions.length,
+            text: trimmed,
+            type: 'short', // Will be overridden by group logic later
+            marks: 5
+          });
+        }
+      }
+    }
+
+    // Don't forget the last question
+    if (currentQuestion) {
+      const marksMatch = currentQuestion.match(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/i);
+      const marks = marksMatch ? parseInt(marksMatch[1]) : 5;
+      const cleanText = currentQuestion.replace(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/gi, '').trim();
+
+      if (cleanText.length > 3) {
+        extractedQuestions.push({
+          id: Date.now() + questionNumber,
+          text: cleanText,
+          type: cleanText.length > 200 ? 'long' : 'short', // Will be overridden by group logic later
+          marks: marks
+        });
+      }
+    }
+
+    // If no patterns matched, try splitting by line and filtering valid questions
+    if (extractedQuestions.length === 0) {
+      const sentences = text.split(/[.\n]+/).filter(s => s.trim().length > 10);
+      sentences.slice(0, 10).forEach((sentence, idx) => {
+        const trimmed = sentence.trim();
+        if (trimmed.endsWith('?') || /^(what|why|how|explain|describe|define|discuss|compare|list|state|write)/i.test(trimmed)) {
+          extractedQuestions.push({
+            id: Date.now() + idx,
+            text: trimmed,
+            type: 'short', // Will be overridden by group logic later
+            marks: 5
+          });
+        }
+      });
+    }
+
+    return extractedQuestions;
+  };
+
+  // Handle file upload for Smart Fill
+  const handleSmartFill = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setIsProcessing(true);
+
+    try {
+      const text = await file.text();
+      const extracted = parseQuestionsFromText(text);
+
+      if (extracted.length > 0) {
+        const g = getGroup(meta.type);
+        // Enforce types based on group
+        const typedExtracted = extracted.map(q => {
+          const baseQ = { ...q };
+          if (g === 'C') {
+            baseQ.type = 'mcq';
+            baseQ.options = ['', '', '', ''];
+            baseQ.correctAnswer = '';
+          } else { // Group A or D
+            baseQ.type = 'long';
+          }
+          return baseQ;
+        });
+
+        // Merge with existing questions or replace empty ones
+        const hasOnlyEmptyQuestions = questions.every(q => !q.text.trim());
+
+        if (hasOnlyEmptyQuestions) {
+          setQuestions(typedExtracted);
+        } else {
+          setQuestions([...questions, ...typedExtracted]);
+        }
+
+        alert(`✓ Smart Fill extracted ${typedExtracted.length} questions from the document!`);
+      } else {
+        alert('Could not extract questions. Please ensure your document has numbered questions (e.g., "1. Question text" or "Q1. Question text")');
+      }
+    } catch (error) {
+      console.error('Error reading file:', error);
+      alert('Error reading file. Please try a different format.');
+    } finally {
+      setIsProcessing(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  // Validate questions before save
+  const validateQuestions = (): boolean => {
+    const errors: string[] = [];
+
+    // Group B: No validation needed for questions
+    if (group === 'B') return true;
+
+    // Check if at least one question has text
+    const questionsWithText = questions.filter(q => q.text.trim().length > 0);
+    if (questionsWithText.length === 0) {
+      errors.push('At least one question is required with text content.');
+    }
+
+    // Check each question for empty text and marks validation
+    questions.forEach((q, i) => {
+      if (!q.text.trim()) {
+        errors.push(`Question #${i + 1} is empty. Please fill in all question fields.`);
+      }
+      if (!q.marks || q.marks <= 0) {
+        errors.push(`Question #${i + 1} must have marks greater than 0.`);
+      }
+      if (q.marks > meta.maxScore) {
+        errors.push(`Question #${i + 1} marks (${q.marks}) exceed component max marks (${meta.maxScore}).`);
+      }
+    });
+
+    // Check total marks don't exceed max score
+    const total = questions.reduce((sum, q) => sum + (q.marks || 0), 0);
+    if (total > meta.maxScore) {
+      errors.push(`Total question marks (${total}) exceed component max marks (${meta.maxScore}).`);
+    }
+
+    setValidationErrors(errors);
+    return errors.length === 0;
+  };
+
   const handleSave = () => {
+    // Clear previous errors
+    setValidationErrors([]);
+
+    // Validate
+    if (!validateQuestions()) {
+      return; // Don't save if validation fails
+    }
+
+    // Filter out empty questions before saving, unless it's Group B (where questions are not expected)
+    const validQuestions = questions.filter(q => q.text.trim().length > 0 || group === 'B');
+
     const a: Assessment = {
-      id: `ass_${Date.now()}`,
+      id: assessmentToEdit?.id || `ass_${Date.now()}`,
       courseId,
       title: meta.type,
       type: meta.type,
       date: meta.date,
       maxScore: meta.maxScore,
-      weightage: meta.weightage,
-      status: 'completed'
-    };
-    onSave(a, questions);
+      status: 'completed',
+      timeLimit: group === 'B' ? 0 : meta.timeLimit,
+      deadline: group === 'B' ? null : (meta.deadline || null),
+      allowNotesUpload: meta.allowNotesUpload
+    } as any;
+
+    onSave(a, validQuestions);
   };
 
+  // Calculate total marks
+  const totalMarks = questions.reduce((sum, q) => sum + (q.marks || 0), 0);
+
   return (
-    <div className="bg-white/80 backdrop-blur-md rounded-3xl p-8 border border-white/60 shadow-xl animate-in zoom-in duration-300">
-      <div className="flex justify-between items-center mb-8">
-        <h3 className="text-xl font-extrabold text-slate-800">Create New Assessment</h3>
-        <button onClick={onCancel} className="text-slate-400 hover:text-slate-600">
-          <span className="material-symbols-outlined">close</span>
+    <div className="bg-white dark:bg-slate-800 backdrop-blur-md rounded-3xl p-8 border border-white/60 dark:border-slate-700 shadow-xl animate-in zoom-in duration-300 w-full">
+      <div className="flex justify-between items-center mb-8 border-b border-slate-100 dark:border-slate-700 pb-4">
+        <h3 className="text-2xl font-black text-slate-800 dark:text-white uppercase tracking-tight">
+          {assessmentToEdit ? 'Edit Assessment Unit' : 'Configure New Assessment'}
+        </h3>
+        <button onClick={onCancel} className="size-10 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center transition-colors">
+          <span className="material-symbols-outlined text-slate-400">close</span>
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-        <div className="col-span-2">
-          <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Component Type</label>
-          <select 
-            className="w-full bg-white/50 border-2 border-slate-100 rounded-2xl px-5 py-4 font-bold text-slate-800 outline-none focus:border-primary"
-            value={meta.type}
-            onChange={(e) => handleTypeChange(e.target.value)}
-          >
-            {assessmentTemplates.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Max Marks</label>
-          <input 
-            type="number"
-            className="w-full bg-white/50 border-2 border-slate-100 rounded-2xl px-5 py-4 font-bold text-slate-800 outline-none focus:border-primary"
-            value={meta.maxScore}
-            onChange={(e) => setMeta({ ...meta, maxScore: parseInt(e.target.value) })}
-          />
-        </div>
-        <div>
-          <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Weightage (%)</label>
-          <input 
-            type="number"
-            className="w-full bg-white/50 border-2 border-slate-100 rounded-2xl px-5 py-4 font-bold text-slate-800 outline-none focus:border-primary"
-            value={meta.weightage}
-            onChange={(e) => setMeta({ ...meta, weightage: parseInt(e.target.value) })}
-          />
-        </div>
-      </div>
-
-      <div className="space-y-6">
-        <div className="flex justify-between items-center border-b border-slate-100 pb-4">
-          <h4 className="font-bold text-slate-800">Question Set</h4>
-          <button onClick={addQuestion} className="text-primary font-bold text-sm">+ Add Question</button>
-        </div>
-        {questions.map((q, i) => (
-          <div key={q.id} className="p-6 bg-slate-50/50 rounded-2xl border-2 border-slate-100 space-y-4">
-            <div className="flex gap-4 items-start">
-              <span className="bg-white px-3 py-1 rounded-lg font-bold text-slate-400">#{i + 1}</span>
-              <textarea 
-                className="flex-1 bg-white border-2 border-slate-100 rounded-xl p-3 text-sm font-medium outline-none focus:border-primary"
-                placeholder="Type question content..."
-                value={q.text}
-                onChange={(e) => updateQuestion(i, 'text', e.target.value)}
-              />
-              <input 
-                type="number"
-                className="w-20 bg-white border-2 border-slate-100 rounded-xl p-3 text-sm font-bold text-center outline-none focus:border-primary"
-                value={q.marks}
-                onChange={(e) => updateQuestion(i, 'marks', parseInt(e.target.value))}
-              />
+      {validationErrors.length > 0 && (
+        <div className="mb-8 p-5 bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 rounded-xl shadow-sm">
+          <div className="flex items-start gap-4">
+            <span className="material-symbols-outlined text-red-500 mt-0.5">warning</span>
+            <div className="flex-1">
+              <h4 className="font-black text-red-800 dark:text-red-300 text-sm uppercase tracking-wider mb-2">Attention Required</h4>
+              <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1">
+                {validationErrors.map((error, idx) => (
+                  <li key={idx} className="text-xs font-bold text-red-700 dark:text-red-400 flex items-center gap-2">
+                    <span className="size-1 bg-red-400 rounded-full shrink-0"></span>
+                    {error}
+                  </li>
+                ))}
+              </ul>
             </div>
-            <select 
-              className="bg-white border-2 border-slate-100 rounded-xl px-4 py-2 text-xs font-bold text-slate-500 outline-none"
-              value={q.type}
-              onChange={(e) => updateQuestion(i, 'type', e.target.value)}
-            >
-              <option value="short">Short Answer</option>
-              <option value="long">Long Answer</option>
-              <option value="mcq">Multiple Choice</option>
-              <option value="file_upload">File Upload</option>
-            </select>
           </div>
-        ))}
-      </div>
+        </div>
+      )}
 
-      <div className="mt-10 flex gap-4">
-        <button onClick={handleSave} className="flex-1 bg-slate-800 text-white font-bold py-4 rounded-2xl hover:scale-105 transition-all shadow-lg">
-          Save Assessment
-        </button>
-        <button onClick={onCancel} className="px-8 bg-white border-2 border-slate-100 text-slate-500 font-bold rounded-2xl hover:bg-slate-50">
-          Cancel
-        </button>
+      <div className="flex flex-col lg:flex-row gap-8 items-start">
+        {/* Left Side: Assessment Configuration */}
+        <div className="w-full lg:w-2/5 space-y-6 lg:sticky lg:top-0">
+          <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-[2rem] border border-slate-100 dark:border-slate-800 space-y-6 shadow-sm">
+            <div>
+              <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-primary mb-3">Subject Total Max Marks</label>
+              <div className="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700">
+                <div className="flex items-center gap-4">
+                  <input
+                    type="number"
+                    className="w-24 bg-primary/5 border-2 border-primary/20 rounded-xl px-4 py-3 font-black text-2xl text-primary outline-none focus:border-primary transition-all text-center"
+                    value={subjectMaxScore}
+                    onChange={(e) => setSubjectMaxScore(parseInt(e.target.value) || 0)}
+                  />
+                  <p className="text-[10px] text-slate-500 font-bold leading-relaxed uppercase">
+                    Auto-calculates Component Score: <br />
+                    <span className="text-primary">Attendance: {(subjectMaxScore / 10) * 2} • Others: {(subjectMaxScore / 10)}</span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="col-span-1">
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Unit Type</label>
+                <select
+                  className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3.5 font-bold text-slate-800 dark:text-white outline-none focus:border-primary transition-all text-sm appearance-none"
+                  value={meta.type}
+                  onChange={(e) => handleTypeChange(e.target.value)}
+                  autoComplete="off"
+                >
+                  {assessmentTemplates.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                </select>
+              </div>
+
+              <div className="col-span-1">
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Unit Max Score</label>
+                <div className="relative">
+                  <input
+                    type="number"
+                    className="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3.5 font-bold text-slate-500 dark:text-slate-400 outline-none cursor-not-allowed text-sm"
+                    value={meta.maxScore}
+                    readOnly
+                  />
+                  <div className="absolute right-4 top-1/2 -translate-y-1/2">
+                    <span className="material-symbols-outlined text-slate-300 text-sm">lock</span>
+                  </div>
+                </div>
+              </div>
+
+              {group !== 'B' && (
+                <div className="col-span-1">
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Duration (Mins)</label>
+                  <input
+                    type="number"
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3.5 font-bold text-slate-800 dark:text-white outline-none focus:border-primary transition-all text-sm"
+                    value={meta.timeLimit}
+                    onChange={(e) => setMeta({ ...meta, timeLimit: parseInt(e.target.value) })}
+                    autoComplete="off"
+                  />
+                </div>
+              )}
+
+              <div className="col-span-1 sm:col-span-2">
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Unit Date</label>
+                <input
+                  type="date"
+                  className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3.5 font-bold text-slate-800 dark:text-white outline-none focus:border-primary transition-all text-sm [color-scheme:light] dark:[color-scheme:dark]"
+                  value={meta.date}
+                  onChange={(e) => setMeta({ ...meta, date: e.target.value })}
+                />
+              </div>
+
+              {group !== 'B' && (
+                <div className="col-span-1 sm:col-span-2 space-y-4 pt-2">
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400">Submission Deadline</label>
+                      <button
+                        onClick={() => setMeta({ ...meta, deadline: '' })}
+                        className="text-red-500 hover:text-red-700 font-black text-[9px] uppercase tracking-widest transition-all"
+                        title="Reset Deadline"
+                      >
+                        Reset
+                      </button>
+                    </div>
+                    <input
+                      type="datetime-local"
+                      className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3.5 font-bold text-slate-800 dark:text-white outline-none focus:border-primary transition-all text-sm [color-scheme:light] dark:[color-scheme:dark] cursor-pointer"
+                      value={meta.deadline}
+                      onChange={(e) => setMeta({ ...meta, deadline: e.target.value })}
+                      onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
+                      autoComplete="off"
+                    />
+                  </div>
+
+                  {(group === 'A' || group === 'D') && (
+                    <label className="flex items-center gap-3 cursor-pointer p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-primary/50 transition-all group">
+                      <div className="relative flex items-center justify-center">
+                        <input
+                          type="checkbox"
+                          className="peer appearance-none size-6 rounded-lg border-2 border-slate-200 dark:border-slate-700 checked:bg-primary checked:border-primary transition-all cursor-pointer"
+                          checked={meta.allowNotesUpload || false}
+                          onChange={e => setMeta({ ...meta, allowNotesUpload: e.target.checked })}
+                        />
+                        <span className="material-symbols-outlined absolute text-white text-xs opacity-0 peer-checked:opacity-100 pointer-events-none">check</span>
+                      </div>
+                      <div className="flex flex-col">
+                        <p className="font-black text-xs text-slate-700 dark:text-slate-200 uppercase tracking-wide">Allow Notes Upload</p>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase mt-0.5">Handwritten PDF Support</p>
+                      </div>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="pt-6 border-t border-slate-100 dark:border-slate-800 flex gap-3">
+              <button onClick={handleSave} className="flex-1 bg-slate-900 dark:bg-primary text-white dark:text-slate-900 font-black text-[11px] uppercase tracking-widest py-4 rounded-xl hover:shadow-xl hover:translate-y-[-2px] transition-all flex items-center justify-center gap-2">
+                <span className="material-symbols-outlined text-sm">save</span>
+                Save Assessment
+              </button>
+              <button onClick={onCancel} className="px-6 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 font-black text-[11px] uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
+                Exit
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Side: Questions & Smart Fill */}
+        <div className="w-full lg:w-3/5 space-y-6">
+          {group !== 'B' ? (
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-50 dark:bg-slate-900/50 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800">
+                <div className="flex flex-col gap-1">
+                  <h4 className="font-black text-slate-800 dark:text-white uppercase tracking-tight">Question Set ({group})</h4>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-md uppercase tracking-widest ${totalMarks === meta.maxScore ? 'bg-emerald-100 text-emerald-600' : 'bg-amber-100 text-amber-600'}`}>
+                      {totalMarks} / {meta.maxScore} marks
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <div className="relative flex-1 sm:flex-none">
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      accept=".txt,.doc,.docx,.md,.csv"
+                      onChange={handleSmartFill}
+                      className="hidden"
+                    />
+                    <div className="relative group/sf">
+                      <button
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={isProcessing}
+                        className="pr-10 flex items-center justify-center gap-2 w-full sm:w-auto px-4 py-2.5 bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-black text-[10px] uppercase tracking-widest rounded-xl shadow-lg shadow-violet-500/20 hover:scale-105 transition-all disabled:opacity-50"
+                      >
+                        <span className="material-symbols-outlined text-sm">{isProcessing ? 'sync' : 'auto_awesome'}</span>
+                        {isProcessing ? 'Processing' : 'Smart Fill'}
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setShowSmartFillInfo(v => !v); }}
+                        className={`absolute right-1.5 top-1/2 -translate-y-1/2 size-7 rounded-lg flex items-center justify-center transition-all ${showSmartFillInfo
+                          ? 'bg-white/20 text-white'
+                          : 'bg-white/10 text-white/60 hover:bg-white/30 hover:text-white'
+                          }`}
+                        title="Smart Fill Guide"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">info</span>
+                      </button>
+                    </div>
+                  </div>
+                  <button onClick={addQuestion} className="flex items-center justify-center gap-2 px-4 py-2.5 bg-primary/10 text-primary border border-primary/20 font-black text-[10px] uppercase tracking-widest rounded-xl hover:bg-primary hover:text-slate-900 transition-all">
+                    <span className="material-symbols-outlined text-sm">add</span>
+                    Question
+                  </button>
+                </div>
+              </div>
+
+              {/* Smart Fill Info Panel */}
+              {showSmartFillInfo && (
+                <div className="p-6 bg-violet-50 dark:bg-violet-900/10 border border-violet-100 dark:border-violet-900/30 rounded-3xl animate-in fade-in slide-in-from-top-4 duration-300">
+                  <div className="flex justify-between items-start mb-4">
+                    <div className="flex items-center gap-2 text-violet-700 dark:text-violet-400">
+                      <span className="material-symbols-outlined">info</span>
+                      <h5 className="font-black text-xs uppercase tracking-widest">Smart Fill Guide</h5>
+                    </div>
+                    <button onClick={() => setShowSmartFillInfo(false)} className="text-violet-300 hover:text-violet-500">
+                      <span className="material-symbols-outlined text-sm">close</span>
+                    </button>
+                  </div>
+                  <p className="text-xs font-bold text-violet-600 dark:text-violet-400/70 uppercase leading-relaxed mb-4 tracking-wide">
+                    The Smart Fill engine uses AI pattern matching to extract questions from your documents.
+                    <br /><span className="text-violet-400 opacity-60">Ideal for: Word, Text, Markdown and Aiken formats.</span>
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="p-4 bg-white dark:bg-slate-800 rounded-2xl border border-violet-100 dark:border-violet-900/30">
+                      <p className="text-[10px] font-black text-violet-500 uppercase mb-2">Pasted Questions</p>
+                      <textarea
+                        className="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-xl p-3 text-xs font-bold text-slate-700 dark:text-slate-300 h-24 outline-none focus:ring-1 ring-violet-400"
+                        placeholder="Paste Q1. Question... here"
+                        onBlur={(e) => {
+                          if (e.target.value.trim()) {
+                            const qs = parseQuestionsFromText(e.target.value);
+                            if (qs.length > 0) {
+                              const g = getGroup(meta.type);
+                              const typed = qs.map(q => ({ ...q, type: g === 'C' ? 'mcq' : 'long', options: g === 'C' ? ['', '', '', ''] : undefined, correctAnswer: g === 'C' ? '' : undefined }));
+                              setQuestions([...questions, ...typed]);
+                              e.target.value = '';
+                            }
+                          }
+                        }}
+                      />
+                      <div className="flex gap-2 mt-3 overflow-x-auto pb-1 custom-scrollbar">
+                        {[
+                          { label: 'PDF', icon: 'picture_as_pdf' },
+                          { label: 'Word', icon: 'description' },
+                          { label: 'Text', icon: 'article' }
+                        ].map(fileType => (
+                          <button
+                            key={fileType.label}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 dark:bg-slate-900 hover:bg-violet-50 dark:hover:bg-violet-900/20 border border-slate-100 dark:border-slate-800 rounded-lg transition-all shrink-0"
+                          >
+                            <span className="material-symbols-outlined text-[14px] text-violet-500">{fileType.icon}</span>
+                            <span className="text-[9px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-wide">Upload {fileType.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="p-4 bg-white dark:bg-slate-800 rounded-2xl border border-violet-100 dark:border-violet-900/30">
+                      <p className="text-[10px] font-black text-violet-500 uppercase mb-2">AI Prompt Copy</p>
+                      <button
+                        onClick={() => navigator.clipboard.writeText(`Act as an expert academic examiner. Based on the provided content, generate a structured assessment unit with clear questions. Each question must include mark weightage in brackets, e.g., [5]. Total marks must equal ${meta.maxScore}. ${group === 'C' ? 'Use Aiken format for MCQs.' : ''}`)}
+                        className="w-full py-3 bg-violet-600/5 hover:bg-violet-600/10 text-violet-600 font-black text-[9px] uppercase tracking-[0.2em] rounded-xl flex items-center justify-center gap-2 border border-violet-200"
+                      >
+                        <span className="material-symbols-outlined text-xs">content_copy</span>
+                        Copy Prompt
+                      </button>
+                      <p className="text-[8px] text-slate-400 mt-2 text-center uppercase font-bold tracking-tight">Use with ChatGPT/Gemini</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-2 custom-scrollbar">
+                {questions.map((q, i) => (
+                  <div key={q.id} className="p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4 hover:border-primary/40 transition-all shadow-sm">
+                    <div className="flex gap-4 items-start">
+                      <div className="size-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-black text-[10px] text-slate-400 shrink-0">{i + 1}</div>
+                      <div className="flex-1 space-y-3">
+                        <textarea
+                          className="w-full bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 rounded-xl p-4 text-sm font-bold text-slate-800 dark:text-slate-200 placeholder:text-slate-300 outline-none focus:border-primary transition-all resize-none"
+                          placeholder="Type your question text... (Hyperlinks allowed)"
+                          rows={2}
+                          value={q.text}
+                          onChange={(e) => updateQuestion(i, 'text', e.target.value)}
+                        />
+
+                        <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 rounded-xl px-4 py-2">
+                          <span className="material-symbols-outlined text-sm text-slate-400">image</span>
+                          <input
+                            type="text"
+                            className="flex-1 bg-transparent border-none text-[10px] font-bold text-slate-600 dark:text-slate-400 outline-none placeholder:text-slate-300"
+                            placeholder="Optional Image URL (Publicly accessible)"
+                            value={q.imageUrl || ''}
+                            onChange={(e) => updateQuestion(i, 'imageUrl', e.target.value)}
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between gap-4">
+                          {/* Left: Question number label */}
+                          <span className="text-[9px] font-black text-slate-300 uppercase tracking-widest">Q{i + 1}</span>
+
+                          {/* Right: Weightage, Format, Delete */}
+                          <div className="flex items-center gap-3 ml-auto">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Marks</span>
+                              <input
+                                type="number"
+                                className="w-16 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-black text-center text-primary outline-none focus:border-primary"
+                                value={q.marks}
+                                onChange={(e) => updateQuestion(i, 'marks', parseFloat(e.target.value) || 0)}
+                                step={group === 'A' ? "0.5" : "1"}
+                              />
+                            </div>
+
+                            <div className="h-4 w-px bg-slate-100 dark:bg-slate-800"></div>
+
+                            {group === 'C' ? (
+                              <span className="text-[9px] font-black text-indigo-500 uppercase tracking-widest">MCQ</span>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Format</span>
+                                <select
+                                  className="bg-transparent text-[9px] font-black uppercase text-slate-500 outline-none"
+                                  value={q.type}
+                                  onChange={(e) => updateQuestion(i, 'type', e.target.value)}
+                                >
+                                  <option value="short">Short</option>
+                                  <option value="long">Long</option>
+                                  <option value="file_upload">File</option>
+                                </select>
+                              </div>
+                            )}
+
+                            <div className="h-4 w-px bg-slate-100 dark:bg-slate-800"></div>
+
+                            <button
+                              onClick={() => removeQuestion(i)}
+                              className="size-8 rounded-lg text-red-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all flex items-center justify-center"
+                              title="Remove question"
+                            >
+                              <span className="material-symbols-outlined text-sm">delete</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {group === 'C' && (
+                      <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 pl-12">
+                        {['A', 'B', 'C', 'D'].map((lbl, idx) => (
+                          <div key={idx} className="flex items-center gap-2 group/opt">
+                            <button
+                              onClick={() => updateQuestion(i, 'correctAnswer', q.options?.[idx] || '')}
+                              className={`size-6 rounded-lg border-2 flex items-center justify-center transition-all ${q.correctAnswer === q.options?.[idx] && q.options?.[idx] !== '' ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-slate-200 dark:border-slate-800 text-transparent'}`}
+                            >
+                              <span className="material-symbols-outlined text-[10px]">check</span>
+                            </button>
+                            <input
+                              className="flex-1 bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-indigo-400"
+                              placeholder={`Option ${lbl}`}
+                              value={q.options?.[idx] || ''}
+                              onChange={(e) => {
+                                const newOpts = [...(q.options || ['', '', '', ''])];
+                                newOpts[idx] = e.target.value;
+                                updateQuestion(i, 'options', newOpts);
+                                if (q.correctAnswer === q.options?.[idx]) updateQuestion(i, 'correctAnswer', e.target.value);
+                              }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="h-full flex flex-col items-center justify-center py-20 px-10 text-center bg-slate-50 dark:bg-slate-900/50 border border-dashed border-slate-200 dark:border-slate-800 rounded-[3rem]">
+              <div className="size-20 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-6">
+                <span className="material-symbols-outlined text-4xl">edit_document</span>
+              </div>
+              <h4 className="text-2xl font-black text-slate-800 dark:text-white uppercase tracking-tight">Observer Grade Mode</h4>
+              <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-4 leading-relaxed">
+                Direct marks entry enabled for Attendance/Viva.
+                <br />Question Entry is disabled for this unit type.
+              </p>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
