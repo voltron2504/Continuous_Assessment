@@ -1,33 +1,27 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import { Course, Faculty, Assessment, Question, Submission, Mark, Student, UniversitySettings, AssessmentTemplate, Program } from '../types';
 import AssessmentWizard from '../components/AssessmentWizard';
 import DocumentGrader from '../components/DocumentGrader';
 import { generateStudentEvaluationReport } from '../utils/excelGenerator';
+import { useAppContext } from '../context/AppContext';
+import { toastError } from '../utils/toast';
 
 interface FacultyPortalProps {
-  user: Faculty;
-  courses: Course[];
-  assessments: Assessment[];
-  questions: Record<string, Question[]>;
-  students: Student[];
-  marks: Record<string, Mark>;
-  submissions: Record<string, Submission>;
-  assessmentTemplates: AssessmentTemplate[];
-  programs: Program[];
   isDarkMode: boolean;
   onToggleTheme: () => void;
-  onLogout: () => void;
-  onAddAssessment: (a: Assessment, q: Question[]) => void;
-  onUpdateAssessment: (a: Assessment, q: Question[]) => void;
-  onDeleteAssessment: (aId: string) => void;
-  onDeleteSubmission: (submissionId: string) => void;
-  onSaveMarks: (aId: string, sId: string, qMarks: Record<string, number>, total: number, isFinalized: boolean, answers?: Record<string, any>) => void;
-  settings: UniversitySettings;
 }
 
 const FacultyPortal: React.FC<FacultyPortalProps> = ({
-  user, courses, assessments, questions, students, marks, submissions, assessmentTemplates, programs, isDarkMode, onToggleTheme, onLogout, onAddAssessment, onUpdateAssessment, onDeleteAssessment, onDeleteSubmission, onSaveMarks, settings
+  isDarkMode, onToggleTheme
 }) => {
+  const {
+    user, courses, assessments, questionsMap: questions, students, 
+    marksMap: marks, submissionsMap: submissions, assessmentTemplates, 
+    programs, settings, logout: onLogout, 
+    saveAssessment: onAddAssessment, editAssessment: onUpdateAssessment, 
+    deleteAssessment: onDeleteAssessment, deleteSubmission: onDeleteSubmission, 
+    saveMarks: onSaveMarks
+  } = useAppContext();
 
   const [activeCourseId, setActiveCourseId] = useState<string | null>(null);
   const [activeSubTab, setActiveSubTab] = useState<'assessments' | 'students' | 'reports'>('assessments');
@@ -36,10 +30,15 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
   const [gradingState, setGradingState] = useState<{ aId: string, sId: string } | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
+  // Only show courses assigned to this faculty member in the selection grid
+  const myCourses = courses.filter(c => c.facultyId === user.id);
+
+  // Use full courses list to resolve the active course — prevents losing the course view
+  // if there's any facultyId data inconsistency after the user has already navigated in
   const activeCourse = courses.find(c => c.id === activeCourseId);
   const courseAssessments = assessments.filter(a => a.courseId === activeCourseId);
   const enrolledStudents = students.filter(s => s.programId === activeCourse?.programId && s.semester === activeCourse?.semester);
-
+  
   // Find Program Name
   const programName = activeCourse
     ? (programs.find(p => p.id === activeCourse.programId)?.name || activeCourse.programId)
@@ -76,7 +75,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
     );
 
     if (isDuplicate) {
-      alert(`Error: A ${a.type} component already exists for this subject. Please edit the existing one or choose a different type.`);
+      toastError(`A ${a.type} component already exists for this subject. Please edit the existing one or choose a different type.`);
       return;
     }
 
@@ -122,7 +121,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
 
   return (
     <div className={`min-h-screen font-display transition-colors duration-300 ${isDarkMode ? 'dark bg-slate-900 text-slate-100' : 'bg-slate-50 text-slate-700'}`}>
-
+      
       {/* Hidden Export Table */}
 
 
@@ -147,7 +146,6 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
                 title="Dashboard"
               >
                 <span className="material-symbols-outlined text-2xl">grid_view</span>
-
               </button>
 
               <button
@@ -178,21 +176,21 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
               <button
                 onClick={() => setIsMobileMenuOpen(true)}
                 className="lg:hidden p-2 rounded-lg hover:bg-white/10 transition-colors"
-              >
+                >
                 <span className="material-symbols-outlined">menu</span>
               </button>
               {activeCourse && (
                 <button
                   onClick={() => setActiveCourseId(null)}
                   className={`hidden lg:flex items-center gap-2 mr-4 ${isDarkMode ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'} transition-colors`}>
-                  <span className="material-symbols-outlined">arrow_back</span>
+                  <span className="material-symbols-outlined">arrow_back</span> 
                 </button>
               )}
               <div className="flex flex-col">
                 <h2 className={`text-2xl font-black tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
                   {activeCourse ? activeCourse.title : 'Subject Selection'}
                 </h2>
-                {activeCourse && <p className="text-[10px] font-black text-primary uppercase tracking-[0.3em] mt-1">{activeCourse.code} • CIE Management</p>}
+                {activeCourse && <p className="text-[10px] font-black text-primary uppercase tracking-[0.3em] mt-1">{activeCourse.code} � CIE Management</p>}
               </div>
             </div>
             {activeCourse && (
@@ -202,7 +200,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
                     key={tab}
                     onClick={() => setActiveSubTab(tab as any)}
                     className={`px-5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeSubTab === tab ? (isDarkMode ? 'bg-white text-slate-900' : 'bg-white text-slate-900 shadow-md') : 'text-slate-500 hover:text-primary'}`}
-                  >
+                    >
                     {tab}
                   </button>
                 ))}
@@ -226,13 +224,13 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 gap-4 md:gap-6">
-                  {courses.length === 0 ? (
+                  {myCourses.length === 0 ? (
                     <div className={`col-span-full py-32 flex flex-col items-center border-4 border-dashed rounded-[3rem] transition-colors ${isDarkMode ? 'bg-slate-950/20 border-slate-800' : 'bg-white border-slate-200'}`}>
                       <span className="material-symbols-outlined text-6xl text-slate-300 mb-6">assignment_late</span>
                       <p className="text-slate-400 font-black uppercase text-xs tracking-[0.4em] text-center">Awaiting Assessment Assignments<br /><span className="text-[10px] lowercase tracking-normal text-slate-500">Coordinate with administration for subject mapping.</span></p>
                     </div>
                   ) : (
-                    courses.map(course => {
+                    myCourses.map(course => {
                       const courseEnrolledStudents = students.filter(s => s.programId === course.programId && s.semester === course.semester);
                       const course_assessments = assessments.filter(a => a.courseId === course.id);
                       const totalExpectedMarks = course_assessments.length * courseEnrolledStudents.length;
@@ -243,13 +241,13 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
                         });
                       });
                       const dynamicProgress = totalExpectedMarks > 0 ? Math.round((gradedCount / totalExpectedMarks) * 100) : 0;
-
+                      
                       return (
                         <div
                           key={course.id}
                           onClick={() => setActiveCourseId(course.id)}
                           className={`cursor-pointer rounded-3xl p-6 flex flex-col justify-between hover:translate-y-[-2px] hover:shadow-xl transition-all border group relative overflow-hidden ${isDarkMode ? 'bg-slate-950/40 border-slate-800 hover:border-primary/40' : 'bg-white border-slate-200 hover:border-primary/40 shadow-sm'}`}
-                        >
+                          >
                           <div className="relative z-10">
                             <div className="flex justify-between items-start mb-6">
                               <div className="flex flex-col gap-1.5 flex-1 pr-4">
@@ -301,59 +299,96 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
                       <button onClick={() => { setEditingAssessment(null); setShowWizard(true); }} className="bg-primary text-slate-900 px-8 py-3.5 rounded-2xl font-black text-[10px] uppercase tracking-[0.2em] shadow-xl hover:scale-[1.02] active:scale-95 transition-all w-full md:w-auto">+ New Component</button>
                     </div>
                     {showWizard && (
-                      <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-300">
+                      <div className="fixed inset-0 z-[110] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-300">
                         <div className="w-full max-w-[1700px] max-h-[90vh] overflow-y-auto custom-scrollbar rounded-[2.5rem]">
                           <AssessmentWizard assessmentTemplates={availableTemplates} courseId={activeCourseId!} onCancel={handleCancelWizard} onSave={handleSaveAssessment} assessmentToEdit={editingAssessment} questionsForAssessment={editingAssessment ? questions[editingAssessment.id] : undefined} defaultSubjectMaxScore={activeCourse?.ciaMaxMarks || 40} />
                         </div>
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6">
+                    <div className={`rounded-[2rem] overflow-hidden border transition-all ${isDarkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
                       {courseAssessments.length === 0 ? (
-                        <div className={`col-span-2 py-32 flex flex-col items-center border-4 border-dashed rounded-[3rem] ${isDarkMode ? 'bg-slate-950/20 border-slate-800' : 'bg-white border-slate-200'}`}>
+                        <div className="py-32 flex flex-col items-center">
                           <span className="material-symbols-outlined text-6xl text-slate-300 mb-6">analytics</span>
                           <p className="text-slate-400 font-black uppercase text-[10px] tracking-[0.3em]">Ready for Assessment Setup</p>
                         </div>
                       ) : (
-                        courseAssessments.map(a => (
-                          <div key={a.id} className={`p-8 rounded-[2rem] border transition-all ${isDarkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
-                            <div className="flex justify-between items-start mb-8">
-                              <div>
-                                <h4 className={`font-black text-2xl ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{a.title}</h4>
-                                <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mt-2">Max {a.maxScore} Marks • {a.type}</p>
-                                {a.deadline && (
-                                  <p className={`text-[10px] font-bold mt-2 flex items-center gap-1 ${new Date(a.deadline) < new Date() ? 'text-red-500' : 'text-amber-500'
-                                    }`}>
-                                    <span className="material-symbols-outlined text-sm">{new Date(a.deadline) < new Date() ? 'event_busy' : 'schedule'}</span>
-                                    {new Date(a.deadline) < new Date() ? 'Deadline Passed: ' : 'Deadline: '}
-                                    {new Date(a.deadline).toLocaleDateString()} {new Date(a.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                  </p>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  onClick={() => setGradingState({ aId: a.id, sId: enrolledStudents[0]?.id })}
-                                  className={`px-4 h-14 rounded-2xl flex items-center justify-center font-black text-[10px] uppercase tracking-widest transition-colors ${isDarkMode ? 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'}`}
-                                >
-                                  Open Evaluator
-                                </button>
-                                <button onClick={() => handleEdit(a)} className={`size-14 rounded-2xl flex items-center justify-center transition-colors ${isDarkMode ? 'bg-slate-800 text-slate-500 hover:bg-slate-700' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'}`}>
-                                  <span className="material-symbols-outlined text-2xl">edit</span>
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    if (window.confirm("Are you sure you want to delete this assessment? This action cannot be undone and will delete all associated submissions and marks.")) {
-                                      onDeleteAssessment(a.id);
-                                    }
-                                  }}
-                                  className={`size-14 rounded-2xl flex items-center justify-center transition-colors ${isDarkMode ? 'bg-red-500/10 text-red-500 hover:bg-red-500/20' : 'bg-red-100 text-red-500 hover:bg-red-200'}`}
-                                >
-                                  <span className="material-symbols-outlined text-2xl">delete</span>
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        ))
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left">
+                            <thead>
+                              <tr className={`text-[10px] font-black uppercase tracking-[0.3em] border-b ${isDarkMode ? 'bg-slate-900/80 text-slate-500 border-slate-800' : 'bg-slate-50 text-slate-400 border-slate-100'}`}>
+                                <th className="px-6 py-5 w-8">#</th>
+                                <th className="px-6 py-5">Component</th>
+                                <th className="px-6 py-5 text-center">Max Marks</th>
+                                <th className="px-6 py-5 text-center">Questions</th>
+                                <th className="px-6 py-5">Deadline</th>
+                                <th className="px-6 py-5 text-right">Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody className={`divide-y ${isDarkMode ? 'divide-slate-800' : 'divide-slate-100'}`}>
+                              {courseAssessments.map((a, idx) => {
+                                const qCount = (questions[a.id] || []).length;
+                                const isPast = a.deadline && new Date(a.deadline) < new Date();
+                                return (
+                                  <tr key={a.id} className={`transition-colors ${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/60'}`}>
+                                    <td className={`px-6 py-5 text-sm font-black ${isDarkMode ? 'text-slate-600' : 'text-slate-300'}`}>{idx + 1}</td>
+                                    <td className="px-6 py-5">
+                                      <p className={`font-black text-sm ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{a.title}</p>
+                                      <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mt-0.5">{a.type}</p>
+                                    </td>
+                                    <td className="px-6 py-5 text-center">
+                                      <span className="inline-block px-3 py-1 rounded-lg text-xs font-black bg-primary/10 text-primary">{a.maxScore}</span>
+                                    </td>
+                                    <td className="px-6 py-5 text-center">
+                                      <span className={`text-sm font-black ${qCount > 0 ? (isDarkMode ? 'text-emerald-400' : 'text-emerald-600') : 'text-slate-400'}`}>
+                                        {qCount > 0 ? qCount : '—'}
+                                      </span>
+                                    </td>
+                                    <td className="px-6 py-5">
+                                      {a.deadline ? (
+                                        <span className={`flex items-center gap-1.5 text-[10px] font-bold ${isPast ? 'text-red-500' : 'text-amber-500'}`}>
+                                          <span className="material-symbols-outlined text-sm">{isPast ? 'event_busy' : 'schedule'}</span>
+                                          {new Date(a.deadline).toLocaleDateString()} {new Date(a.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                        </span>
+                                      ) : (
+                                        <span className="text-[10px] font-bold text-slate-400">—</span>
+                                      )}
+                                    </td>
+                                    <td className="px-6 py-5">
+                                      <div className="flex items-center justify-end gap-2">
+                                        <button
+                                          onClick={() => setGradingState({ aId: a.id, sId: enrolledStudents[0]?.id })}
+                                          className={`px-12 h-9 rounded-xl flex items-center justify-center gap-1.5 font-black text-[9px] uppercase tracking-widest transition-colors shadow-sm ${isDarkMode ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400' : 'bg-emerald-500 text-white hover:bg-emerald-600'}`}
+                                        >
+                                          <span className="material-symbols-outlined text-sm">rate_review</span>
+                                          Evaluate
+                                        </button>
+                                        <button
+                                          onClick={() => handleEdit(a)}
+                                          className={`size-9 rounded-xl flex items-center justify-center transition-colors ${isDarkMode ? 'bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-white' : 'bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-700'}`}
+                                          title="Edit"
+                                        >
+                                          <span className="material-symbols-outlined text-[18px]">edit</span>
+                                        </button>
+                                        <button
+                                          onClick={() => {
+                                            if (window.confirm("Delete this assessment? All associated submissions and marks will also be removed.")) {
+                                              onDeleteAssessment(a.id);
+                                            }
+                                          }}
+                                          className={`size-9 rounded-xl flex items-center justify-center transition-colors ${isDarkMode ? 'bg-red-500/10 text-red-500 hover:bg-red-500/20' : 'bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-600'}`}
+                                          title="Delete"
+                                        >
+                                          <span className="material-symbols-outlined text-[18px]">delete</span>
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -419,7 +454,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
                       <button
                         onClick={handleExportXLS}
                         className="flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-100 transition-colors"
-                      >
+                        >
                         <span className="material-symbols-outlined text-lg">grid_on</span>
                         <span className="text-sm font-bold">Export XLS</span>
                       </button>

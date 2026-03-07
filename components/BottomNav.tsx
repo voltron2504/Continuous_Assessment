@@ -5,6 +5,7 @@ export interface NavItem {
     label: string;
     icon: string;
     onClick?: () => void;
+    color?: string;
 }
 
 interface BottomNavProps {
@@ -57,11 +58,10 @@ const BottomNav: React.FC<BottomNavProps> = ({ items, activeItemId, onItemSelect
                                     <span
                                         className={`material-symbols-outlined text-[22px] transition-all duration-300
                       ${isActive
-                                                ? 'text-primary'
-                                                : (isDarkMode ? 'text-slate-400 group-hover:text-slate-300' : 'text-slate-500 group-hover:text-slate-600')
+                                                ? (item.color || 'text-primary')
+                                                : isDarkMode ? (item.color || 'text-slate-400 group-hover:text-slate-200') : (item.color || 'text-slate-500 group-hover:text-slate-700')
                                             }
-                      ${isActive && !item.icon.includes('-') && !item.icon.includes('_') ? 'font-bold' : ''}
-                    `}
+                      ${isActive ? 'font-black scale-110 drop-shadow-[0_2px_4px_rgba(0,0,0,0.1)]' : 'font-normal hover:scale-105'}`}
                                         style={{ fontVariationSettings: isActive ? "'FILL' 1" : "'FILL' 0" }}
                                     >
                                         {item.icon}
@@ -71,8 +71,8 @@ const BottomNav: React.FC<BottomNavProps> = ({ items, activeItemId, onItemSelect
                                     <span
                                         className={`text-[9px] font-black uppercase tracking-widest transition-all duration-300
                       ${isActive
-                                                ? 'opacity-100 translate-y-0 text-primary'
-                                                : 'opacity-0 translate-y-2 ' + (isDarkMode ? 'text-slate-400' : 'text-slate-500')
+                                                ? 'opacity-100 translate-y-0 ' + (item.color || 'text-primary')
+                                                : 'opacity-0 translate-y-2 ' + (item.color || (isDarkMode ? 'text-slate-400' : 'text-slate-500'))
                                             }
                     `}
                                         style={{ position: isActive ? 'relative' : 'absolute', bottom: isActive ? 'auto' : '4px' }}

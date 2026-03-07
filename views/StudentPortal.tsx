@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
 import { Course, Student, Assessment, Mark, Submission, Question, UniversitySettings, Faculty } from '../types';
 import { syncFile, getFileContent } from '../googleDriveService';
+import { useDeviceType } from '../hooks/useDeviceType';
+import BottomNav from '../components/BottomNav';
 
 interface StudentPortalProps {
   user: Student;
@@ -26,6 +28,10 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   const [examState, setExamState] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [activeTab, setActiveTab] = useState<'tracks' | 'settings'>('tracks');
+  const [activeSubjectFilter, setActiveSubjectFilter] = useState<string>('All');
+  const deviceType = useDeviceType();
+  const isMobile = deviceType === 'mobile';
+  const isTablet = deviceType === 'tablet';
   const [newPassword, setNewPassword] = useState('');
   const [newAvatarFile, setNewAvatarFile] = useState<File | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -578,10 +584,11 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
             </div>
 
             {/* Top Center Upload Button - Always visible, conditionally active */}
-            <div className="w-full md:flex-1 flex justify-center">
+            <div className="w-full md:flex-1 flex md:justify-center order-3 md:order-2 mt-2 md:mt-0">
               {(['field', 'student', 'literature', 'book'].some(t => activeAssessment.type.toLowerCase().includes(t)) || !['viva', 'attendance', 'quiz'].some(t => activeAssessment.type.toLowerCase().includes(t))) && (
-                <div className="flex flex-col items-center gap-1 group relative">
-                  <label className={`flex items-center gap-3 px-6 py-2.5 rounded-2xl border-2 transition-all h-[52px] shadow-lg
+                <div className="flex flex-col md:items-center gap-1 group relative w-full md:w-auto">
+                  <label className={`flex items-center justify-center gap-3 border-2 transition-all shadow-lg 
+                    ${isMobile ? 'w-full py-4 rounded-2xl' : 'px-6 py-2.5 rounded-2xl h-[52px]'} 
                     ${!activeAssessment.allowNotesUpload ? 'border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 opacity-50 grayscale cursor-not-allowed text-slate-400' :
                       isUploadingNotes ? 'border-amber-300 bg-amber-50 text-amber-700 animate-pulse cursor-wait' :
                         uploadedNotesDriveId ? 'border-emerald-500 bg-emerald-500 text-white cursor-default' :
@@ -592,9 +599,9 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                     </span>
                     <div className="flex flex-col">
                       <span className="text-[11px] font-black uppercase tracking-widest leading-none">
-                        {isUploadingNotes ? 'Uploading...' : uploadedNotesDriveId ? 'Handwritten Notes Attached' : 'Upload Handwritten Notes'}
+                        {isUploadingNotes ? 'Uploading...' : uploadedNotesDriveId ? 'Handwritten Notes Attached' : (isMobile ? 'Upload Notes via Camera/Files' : 'Upload Handwritten Notes')}
                       </span>
-                      {!isUploadingNotes && !uploadedNotesDriveId && !notesUploadError && (
+                      {!isUploadingNotes && !uploadedNotesDriveId && !notesUploadError && !isMobile && (
                         <span className="text-[8px] font-bold opacity-80 uppercase mt-0.5">PDF or IMAGES • Multi-Select OK</span>
                       )}
                       {uploadedNotesName && (
@@ -605,7 +612,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                       )}
                     </div>
                     {activeAssessment.allowNotesUpload && (
-                      <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg" className="hidden" disabled={isUploadingNotes} onChange={handleNotesUpload} />
+                      <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,capture=camera" className="hidden" disabled={isUploadingNotes} onChange={handleNotesUpload} />
                     )}
                   </label>
 
@@ -619,13 +626,16 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
               )}
             </div>
 
-            <div className="w-full md:w-1/4 flex justify-end">
+            <div className="w-full md:w-1/4 flex justify-between md:justify-end order-2 md:order-3">
               {timeLeft !== null && (
-                <div className={`text-2xl font-black p-4 rounded-2xl h-[52px] flex items-center shadow-xl ${isDarkMode ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-primary/20 text-primary border border-primary/30'}`}>
+                <div className={`text-xl md:text-2xl font-black px-4 py-2 md:p-4 rounded-xl md:rounded-2xl md:h-[52px] flex items-center shadow-xl ${isDarkMode ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-primary/20 text-primary border border-primary/30'}`}>
                   <span className="material-symbols-outlined mr-2 text-primary/60">timer</span>
                   {formatTime(timeLeft)}
                 </div>
               )}
+              {isMobile && <div className="text-right flex flex-col justify-center">
+                <span className={`text-[10px] font-black uppercase text-primary bg-primary/10 px-3 py-1.5 rounded-full tracking-widest inline-block border ${isDarkMode ? 'border-primary/20' : 'border-primary/10'}`}>Unit Check</span>
+              </div>}
             </div>
           </div>
 
@@ -691,8 +701,8 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                       </div>
                     ) : (
                       <textarea
-                        className={`w-full p-6 md:p-10 rounded-[1.5rem] md:rounded-[2rem] border-2 outline-none font-bold text-sm md:text-lg transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-200 focus:border-primary' : 'bg-slate-50 border-slate-200 text-slate-800 focus:border-primary'}`}
-                        rows={6}
+                        className={`w-full p-5 md:p-10 rounded-[1.5rem] md:rounded-[2rem] border-2 outline-none font-bold text-sm md:text-lg transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-200 focus:border-primary' : 'bg-slate-50 border-slate-200 text-slate-800 focus:border-primary'}`}
+                        rows={isMobile || isTablet ? 4 : 6}
                         placeholder="Draft your academic response here..."
                         value={answers[q.id] || ''}
                         onChange={(e) => {
@@ -709,7 +719,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
             </div>
           )}
 
-          <div className={`mt-16 md:mt-20 pt-10 border-t flex justify-center ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
+          <div className={`mt-12 md:mt-20 pt-8 pb-4 border-t flex justify-center sticky bottom-4 z-20 ${isDarkMode ? 'border-slate-800 bg-slate-950/90 md:bg-transparent backdrop-blur-3xl md:backdrop-filter-none' : 'border-slate-200 bg-slate-100/90 md:bg-transparent backdrop-blur-3xl md:backdrop-filter-none'}`}>
             <button
               onClick={() => setShowSubmitConfirm(true)}
               disabled={isUploadingNotes}
@@ -790,13 +800,15 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
             </div>
           )}
 
-          <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="lg:hidden p-2 rounded-xl hover:bg-slate-200 transition-all flex items-center justify-center">
-            <span className="material-symbols-outlined text-3xl">{isMobileMenuOpen ? 'close' : 'menu'}</span>
-          </button>
+          {!(isMobile || isTablet) && (
+            <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="lg:hidden p-2 rounded-xl hover:bg-slate-200 transition-all flex items-center justify-center">
+              <span className="material-symbols-outlined text-3xl">{isMobileMenuOpen ? 'close' : 'menu'}</span>
+            </button>
+          )}
         </div>
       </header>
 
-      {isMobileMenuOpen && (
+      {isMobileMenuOpen && !(isMobile || isTablet) && (
         <div className={`lg:hidden fixed inset-0 z-[100] p-6 pt-24 ${isDarkMode ? 'bg-slate-950' : 'bg-white'} animate-in fade-in zoom-in duration-300`}>
           <div className="flex flex-col gap-3">
             <button onClick={() => { setActiveTab('tracks'); setIsMobileMenuOpen(false); }} className={`p-5 rounded-2xl text-left font-black uppercase tracking-widest text-[11px] flex items-center gap-4 transition-all ${activeTab === 'tracks' ? 'bg-primary text-slate-900 shadow-xl' : (isDarkMode ? 'bg-slate-900 text-slate-400' : 'bg-slate-100 text-slate-500')}`}>
@@ -815,17 +827,32 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
 
       <main className="w-full px-5 md:px-12 py-8 md:py-12 space-y-10 md:space-y-12">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-8">
-          <div className="flex items-center gap-6">
-            {user.avatar ? (
-              <div className="size-20 rounded-[1.5rem] border-4 border-primary/20 bg-cover bg-center shadow-lg" style={{ backgroundImage: `url('${user.avatar}')` }}></div>
-            ) : (
-              <div className={`size-20 rounded-[1.5rem] border-4 border-primary/20 shadow-lg flex items-center justify-center font-bold text-2xl ${isDarkMode ? 'bg-primary/20 text-primary' : 'bg-primary/10 text-primary'}`}>
-                {getInitials(user.name)}
-              </div>
-            )}
-            <div className="text-left">
-              <h1 className="text-2xl font-black tracking-tight leading-none">Hello, {user.name.split(' ')[0]}</h1>
-              <p className={`text-[10px] font-black uppercase tracking-[0.2em] mt-2 ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>{user.prfId} • SEM {user.semester}</p>
+          <div className="w-full relative">
+            <div className="flex gap-3 overflow-x-auto pb-2 custom-scrollbar items-center">
+              <button
+                onClick={() => setActiveSubjectFilter('All')}
+                className={`shrink-0 px-6 py-3 rounded-full font-black text-xs uppercase tracking-widest transition-all ${activeSubjectFilter === 'All' ? 'bg-primary text-slate-900 shadow-md' : (isDarkMode ? 'bg-slate-800 text-slate-400 hover:bg-slate-700' : 'bg-white text-slate-500 hover:bg-slate-200 border border-slate-200')}`}
+              >
+                All Subjects
+              </button>
+              {allStudentCourses.map((course: any) => {
+                const hasPending = pendingAssessmentsUnfiltered.some((a: any) => a.courseId === course.id);
+                return (
+                  <button
+                    key={course.id}
+                    onClick={() => setActiveSubjectFilter(course.id)}
+                    className={`relative shrink-0 px-6 py-3 rounded-full font-bold text-xs transition-all flex items-center gap-2 ${activeSubjectFilter === course.id ? 'bg-primary text-slate-900 shadow-md' : (isDarkMode ? 'bg-slate-800 text-slate-400 hover:bg-slate-700' : 'bg-white text-slate-500 hover:bg-slate-200 border border-slate-200')}`}
+                  >
+                    {hasPending && (
+                      <span className="absolute top-0 right-0 -mt-1 -mr-1 flex h-3 w-3">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
+                      </span>
+                    )}
+                    {course.title}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -853,206 +880,246 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
           </div>
         </div>
 
-        {activeTab === 'tracks' ? (
-          <div className="space-y-8">
-            {/* Side by side cards for Pending and Completed exams */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-              {/* Pending Exams Card */}
-              <div className={`p-6 md:p-8 rounded-[2rem] border transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
-                <div className="flex items-center gap-3 mb-6">
-                  <div className={`size-10 rounded-xl flex items-center justify-center ${isDarkMode ? 'bg-amber-500/20 text-amber-400' : 'bg-amber-100 text-amber-600'}`}>
-                    <span className="material-symbols-outlined">pending_actions</span>
+        {activeTab === 'tracks' ? (() => {
+          const allStudentCourses = courses.filter(c => c.programId === user.programId && c.semester === user.semester);
+
+          const pendingAssessmentsUnfiltered = assessments.filter(a => {
+            const course = courses.find(c => c.id === a.courseId);
+            if (!course || isDirectMarkingComponent(a.type)) return false;
+            const sub = submissions[`${a.id}_${user.id}`];
+            const mark = marks[`${a.id}_${user.id}`];
+            const isAttemptLocked = sub && sub.attempts >= 1;
+            const isPastDeadline = a.deadline ? new Date(a.deadline) < new Date() : false;
+            return !mark && !isAttemptLocked && (!isPastDeadline || !sub);
+          });
+
+          const completedAssessmentsUnfiltered = assessments.filter(a => {
+            const course = courses.find(c => c.id === a.courseId);
+            if (!course || isDirectMarkingComponent(a.type)) return false;
+            const sub = submissions[`${a.id}_${user.id}`];
+            const mark = marks[`${a.id}_${user.id}`];
+            const isAttemptLocked = sub && sub.attempts >= 1;
+            return mark || (sub && isAttemptLocked);
+          });
+
+          const pendingAssessments = pendingAssessmentsUnfiltered.filter(a => activeSubjectFilter === 'All' || a.courseId === activeSubjectFilter);
+          const completedAssessments = completedAssessmentsUnfiltered.filter(a => activeSubjectFilter === 'All' || a.courseId === activeSubjectFilter);
+
+          return (
+            <div className="space-y-8">
+              {/* Side by side cards for Pending and Completed exams */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                {/* Pending Exams Card */}
+                <div className={`p-6 md:p-8 rounded-[2rem] border transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+                  <div className="flex items-center gap-3 mb-6">
+                    <div className={`size-10 rounded-xl flex items-center justify-center ${isDarkMode ? 'bg-amber-500/20 text-amber-400' : 'bg-amber-100 text-amber-600'}`}>
+                      <span className="material-symbols-outlined">pending_actions</span>
+                    </div>
+                    <div>
+                      <h3 className={`text-lg font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>Pending Exams</h3>
+                      <p className={`text-[10px] font-bold uppercase tracking-widest ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Awaiting Submission</p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className={`text-lg font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>Pending Exams</h3>
-                    <p className={`text-[10px] font-bold uppercase tracking-widest ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Awaiting Submission</p>
-                  </div>
-                </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left">
-                    <thead>
-                      <tr className={`text-[9px] font-black uppercase tracking-widest border-b ${isDarkMode ? 'border-slate-800 text-slate-500' : 'border-slate-200 text-slate-400'}`}>
-                        <th className="pb-3 pr-4">Sr.</th>
-                        <th className="pb-3 pr-4">Assessment</th>
-                        <th className="pb-3 pr-4">Course</th>
-                        <th className="pb-3 pr-4">Deadline</th>
-                        <th className="pb-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className={`divide-y ${isDarkMode ? 'divide-slate-800' : 'divide-slate-100'}`}>
-                      {(() => {
-                        const pendingAssessments = assessments.filter(a => {
-                          const course = courses.find(c => c.id === a.courseId);
-                          if (!course) return false;
-                          // Hide direct marking components (Viva, Attendance) from students
-                          if (isDirectMarkingComponent(a.type)) return false;
-                          const sub = submissions[`${a.id}_${user.id}`];
-                          const mark = marks[`${a.id}_${user.id}`];
-                          const isAttemptLocked = sub && sub.attempts >= 1;
-                          const isPastDeadline = a.deadline ? new Date(a.deadline) < new Date() : false;
-                          // Pending = not graded yet AND (can still attempt OR missed deadline without submission)
-                          return !mark && !isAttemptLocked && (!isPastDeadline || !sub);
-                        });
-
-                        if (pendingAssessments.length === 0) {
-                          return (
-                            <tr>
-                              <td colSpan={5} className={`py-8 text-center ${isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}>
-                                <span className="material-symbols-outlined text-3xl mb-2 block opacity-50">check_circle</span>
-                                <p className="text-xs font-bold">No pending exams</p>
-                              </td>
-                            </tr>
-                          );
-                        }
-
-                        return pendingAssessments.map((ass, idx) => {
+                  {isMobile || isTablet ? (
+                    <div className="flex flex-col gap-4">
+                      {pendingAssessments.length === 0 ? (
+                        <div className={`py-8 text-center rounded-[1.5rem] border ${isDarkMode ? 'border-slate-800 text-slate-600 bg-slate-900/50' : 'border-slate-100 text-slate-400 bg-slate-50'}`}>
+                          <span className="material-symbols-outlined text-3xl mb-2 block opacity-50">check_circle</span>
+                          <p className="text-xs font-bold">No pending exams</p>
+                        </div>
+                      ) : (
+                        pendingAssessments.map(ass => {
                           const course = courses.find(c => c.id === ass.courseId);
                           const sub = submissions[`${ass.id}_${user.id}`];
                           const isPastDeadline = ass.deadline ? new Date(ass.deadline) < new Date() : false;
                           const missedDeadline = isPastDeadline && !sub;
 
                           return (
-                            <tr key={ass.id} className={`${isDarkMode ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}>
-                              <td className={`py-4 pr-4 font-bold ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>{idx + 1}</td>
-                              <td className="py-4 pr-4">
-                                <p className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{ass.title}</p>
-                                <p className={`text-[9px] font-bold uppercase tracking-widest ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>{ass.type}</p>
-                              </td>
-                              <td
-                                className={`py-4 pr-4 text-xs font-bold truncate max-w-[150px] cursor-help ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
-                                title={`Course Code: ${course?.code || 'N/A'}`}
+                            <div key={ass.id} className={`p-4 rounded-[1.5rem] border flex flex-col gap-4 ${isDarkMode ? 'bg-slate-800/50 border-slate-700/50' : 'bg-slate-50 border-slate-100'}`}>
+                              <div className="flex justify-between items-start gap-3">
+                                <div>
+                                  <h4 className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{ass.title}</h4>
+                                  <p className={`text-[10px] font-bold uppercase tracking-widest ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>{ass.type} • {course?.code}</p>
+                                </div>
+                                <span className={`text-[10px] font-bold px-2 py-1 rounded-md ${isPastDeadline ? (isDarkMode ? 'bg-red-500/20 text-red-400' : 'bg-red-100 text-red-600') : (isDarkMode ? 'bg-amber-500/20 text-amber-400' : 'bg-amber-100 text-amber-600')}`}>
+                                  {ass.deadline ? new Date(ass.deadline).toLocaleDateString() : 'No Deadline'}
+                                </span>
+                              </div>
+                              <button
+                                onClick={() => {
+                                  if (!missedDeadline) {
+                                    if (sub && sub.attempts >= 1) return;
+                                    if (!sub) setShowInstructions(ass.id);
+                                  }
+                                }}
+                                disabled={missedDeadline}
+                                className={`w-full py-3 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${missedDeadline ? 'bg-red-500/10 text-red-500 border border-red-500/20' : 'bg-primary text-slate-950 shadow-sm hover:brightness-110'}`}
                               >
-                                {course?.title || 'N/A'}
-                              </td>
-                              <td className="py-4 pr-4">
-                                {ass.deadline ? (
-                                  <span className={`text-[10px] font-bold ${isPastDeadline ? 'text-red-500' : 'text-amber-500'}`}>
-                                    {new Date(ass.deadline).toLocaleDateString()}
-                                  </span>
-                                ) : (
-                                  <span className={`text-[10px] font-bold ${isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}>No deadline</span>
-                                )}
-                              </td>
-                              <td className="py-4 text-right">
-                                <button
-                                  onClick={async () => {
-                                    if (!missedDeadline) {
-                                      // If sub exists (attempts >= 1), it is locked (shouldn't be in pending list due to filter above, but safe guard)
-                                      if (sub && sub.attempts >= 1) {
-                                        // This case should be handled by the filter, but acts as fallback or if logic changes
-                                        return;
-                                      }
-
-                                      if (sub) {
-                                        // This block handles 'Resuming' an incomplete attempt if we supported < 2 locks. 
-                                        // With 1 attempt lock, this might only be reachable if attempts started but didn't finish/save fully?
-                                        // But our logic saves 'submitted' status immediately. 
-                                        // IF the user crashes before 'Finalize', we don't have a sub record?
-                                        // If we have a sub record, it means they submitted.
-                                        // So 'Resume' logic effectively becomes moot if 1 attempt = lock.
-                                        // Unless we want to allow resuming if 'status' is 'draft' (which we don't use yet).
-                                        // For now, if sub exists, it's locked.
-                                        // So we just show Instructions/Star logic.
-                                      } else {
-                                        setShowInstructions(ass.id);
-                                      }
-                                    }
-                                  }}
-                                  disabled={missedDeadline}
-                                  className={`px-4 py-2 rounded-lg font-black text-[9px] uppercase tracking-widest transition-all ${missedDeadline
-                                    ? 'bg-red-500/10 text-red-500 border border-red-500/20'
-                                    : 'bg-primary text-slate-950 shadow-sm hover:brightness-110'
-                                    }`}
-                                >
-                                  {missedDeadline ? 'Missed' : 'Start'}
-                                </button>
+                                {missedDeadline ? 'Missed Deadline' : 'Start Exam'}
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left">
+                        <thead>
+                          <tr className={`text-[9px] font-black uppercase tracking-widest border-b ${isDarkMode ? 'border-slate-800 text-slate-500' : 'border-slate-200 text-slate-400'}`}>
+                            <th className="pb-3 pr-4">Sr.</th>
+                            <th className="pb-3 pr-4">Assessment</th>
+                            <th className="pb-3 pr-4">Course</th>
+                            <th className="pb-3 pr-4">Deadline</th>
+                            <th className="pb-3 text-right">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className={`divide-y ${isDarkMode ? 'divide-slate-800' : 'divide-slate-100'}`}>
+                          {pendingAssessments.length === 0 ? (
+                            <tr>
+                              <td colSpan={5} className={`py-8 text-center ${isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}>
+                                <span className="material-symbols-outlined text-3xl mb-2 block opacity-50">check_circle</span>
+                                <p className="text-xs font-bold">No pending exams</p>
                               </td>
                             </tr>
-                          );
-                        });
-                      })()}
-                    </tbody>
-                  </table>
+                          ) : pendingAssessments.map((ass, idx) => {
+                            const course = courses.find(c => c.id === ass.courseId);
+                            const sub = submissions[`${ass.id}_${user.id}`];
+                            const isPastDeadline = ass.deadline ? new Date(ass.deadline) < new Date() : false;
+                            const missedDeadline = isPastDeadline && !sub;
+
+                            return (
+                              <tr key={ass.id} className={`${isDarkMode ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}>
+                                <td className={`py-4 pr-4 font-bold ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>{idx + 1}</td>
+                                <td className="py-4 pr-4">
+                                  <p className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{ass.title}</p>
+                                  <p className={`text-[9px] font-bold uppercase tracking-widest ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>{ass.type}</p>
+                                </td>
+                                <td
+                                  className={`py-4 pr-4 text-xs font-bold truncate max-w-[150px] cursor-help ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
+                                  title={`Course Code: ${course?.code || 'N/A'}`}
+                                >
+                                  {course?.title || 'N/A'}
+                                </td>
+                                <td className="py-4 pr-4">
+                                  {ass.deadline ? (
+                                    <span className={`text-[10px] font-bold ${isPastDeadline ? 'text-red-500' : 'text-amber-500'}`}>
+                                      {new Date(ass.deadline).toLocaleDateString()}
+                                    </span>
+                                  ) : (
+                                    <span className={`text-[10px] font-bold ${isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}>No deadline</span>
+                                  )}
+                                </td>
+                                <td className="py-4 text-right">
+                                  <button
+                                    onClick={() => {
+                                      if (!missedDeadline) {
+                                        if (sub && sub.attempts >= 1) return;
+                                        if (!sub) setShowInstructions(ass.id);
+                                      }
+                                    }}
+                                    disabled={missedDeadline}
+                                    className={`px-4 py-2 rounded-lg font-black text-[9px] uppercase tracking-widest transition-all ${missedDeadline
+                                      ? 'bg-red-500/10 text-red-500 border border-red-500/20'
+                                      : 'bg-primary text-slate-950 shadow-sm hover:brightness-110'
+                                      }`}
+                                  >
+                                    {missedDeadline ? 'Missed' : 'Start'}
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
-              </div>
 
-              {/* Completed Exams Card */}
-              <div className={`p-6 md:p-8 rounded-[2rem] border transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
-                <div className="flex items-center gap-3 mb-6">
-                  <div className={`size-10 rounded-xl flex items-center justify-center ${isDarkMode ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-100 text-emerald-600'}`}>
-                    <span className="material-symbols-outlined">task_alt</span>
+                {/* Completed Exams Card */}
+                <div className={`p-6 md:p-8 rounded-[2rem] border transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+                  <div className="flex items-center gap-3 mb-6">
+                    <div className={`size-10 rounded-xl flex items-center justify-center ${isDarkMode ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-100 text-emerald-600'}`}>
+                      <span className="material-symbols-outlined">task_alt</span>
+                    </div>
+                    <div>
+                      <h3 className={`text-lg font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>Completed Exams</h3>
+                      <p className={`text-[10px] font-bold uppercase tracking-widest ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Submitted & Evaluated</p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className={`text-lg font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>Completed Exams</h3>
-                    <p className={`text-[10px] font-bold uppercase tracking-widest ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Submitted & Evaluated</p>
-                  </div>
-                </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left">
-                    <thead>
-                      <tr className={`text-[9px] font-black uppercase tracking-widest border-b ${isDarkMode ? 'border-slate-800 text-slate-500' : 'border-slate-200 text-slate-400'}`}>
-                        <th className="pb-3 pr-4">Sr.</th>
-                        <th className="pb-3 pr-4">Assessment</th>
-                        <th className="pb-3 pr-4">Course</th>
-                      </tr>
-                    </thead>
-                    <tbody className={`divide-y ${isDarkMode ? 'divide-slate-800' : 'divide-slate-100'}`}>
-                      {(() => {
-                        const completedAssessments = assessments.filter(a => {
-                          const course = courses.find(c => c.id === a.courseId);
-                          if (!course) return false;
-                          // Hide direct marking components (Viva, Attendance) from students
-                          if (isDirectMarkingComponent(a.type)) return false;
-                          const sub = submissions[`${a.id}_${user.id}`];
-                          const mark = marks[`${a.id}_${user.id}`];
-                          const isAttemptLocked = sub && sub.attempts >= 1;
-                          // Completed = graded OR submitted and locked
-                          return mark || (sub && isAttemptLocked);
-                        });
+                  {isMobile || isTablet ? (
+                    <div className="flex flex-col gap-4">
+                      {completedAssessments.length === 0 ? (
+                        <div className={`py-8 text-center rounded-[1.5rem] border ${isDarkMode ? 'border-slate-800 text-slate-600 bg-slate-900/50' : 'border-slate-100 text-slate-400 bg-slate-50'}`}>
+                          <span className="material-symbols-outlined text-3xl mb-2 block opacity-50">quiz</span>
+                          <p className="text-xs font-bold">No completed exams yet</p>
+                        </div>
+                      ) : (
+                        completedAssessments.map(ass => {
+                          const course = courses.find(c => c.id === ass.courseId);
 
-                        if (completedAssessments.length === 0) {
                           return (
+                            <div key={ass.id} className={`p-4 rounded-[1.5rem] border flex items-center justify-between gap-3 ${isDarkMode ? 'bg-slate-800/50 border-slate-700/50' : 'bg-slate-50 border-slate-100'}`}>
+                              <div>
+                                <h4 className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{ass.title}</h4>
+                                <p className={`text-[10px] font-bold uppercase tracking-widest mt-1 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>{ass.type} • {course?.code || 'N/A'}</p>
+                              </div>
+                              <div className={`size-8 rounded-full flex items-center justify-center shrink-0 ${isDarkMode ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-100 text-emerald-600'}`}>
+                                <span className="material-symbols-outlined text-[16px]">check</span>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left">
+                        <thead>
+                          <tr className={`text-[9px] font-black uppercase tracking-widest border-b ${isDarkMode ? 'border-slate-800 text-slate-500' : 'border-slate-200 text-slate-400'}`}>
+                            <th className="pb-3 pr-4">Sr.</th>
+                            <th className="pb-3 pr-4">Assessment</th>
+                            <th className="pb-3 pr-4">Course</th>
+                          </tr>
+                        </thead>
+                        <tbody className={`divide-y ${isDarkMode ? 'divide-slate-800' : 'divide-slate-100'}`}>
+                          {completedAssessments.length === 0 ? (
                             <tr>
                               <td colSpan={3} className={`py-8 text-center ${isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}>
                                 <span className="material-symbols-outlined text-3xl mb-2 block opacity-50">quiz</span>
                                 <p className="text-xs font-bold">No completed exams yet</p>
                               </td>
                             </tr>
-                          );
-                        }
+                          ) : completedAssessments.map((ass, idx) => {
+                            const course = courses.find(c => c.id === ass.courseId);
 
-                        return completedAssessments.map((ass, idx) => {
-                          const course = courses.find(c => c.id === ass.courseId);
-                          const sub = submissions[`${ass.id}_${user.id}`];
-                          const mark = marks[`${ass.id}_${user.id}`];
-                          const isGraded = !!mark;
-
-                          return (
-                            <tr key={ass.id} className={`${isDarkMode ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}>
-                              <td className={`py-4 pr-4 font-bold ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>{idx + 1}</td>
-                              <td className="py-4 pr-4">
-                                <p className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{ass.title}</p>
-                                <p className={`text-[9px] font-bold uppercase tracking-widest ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>{ass.type}</p>
-                              </td>
-                              <td
-                                className={`py-4 pr-4 text-xs font-bold truncate max-w-[150px] cursor-help ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
-                                title={`Course Code: ${course?.code || 'N/A'}`}
-                              >
-                                {course?.title || 'N/A'}
-                              </td>
-                            </tr>
-                          );
-                        });
-                      })()}
-                    </tbody>
-                  </table>
+                            return (
+                              <tr key={ass.id} className={`${isDarkMode ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}>
+                                <td className={`py-4 pr-4 font-bold ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>{idx + 1}</td>
+                                <td className="py-4 pr-4">
+                                  <p className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{ass.title}</p>
+                                  <p className={`text-[9px] font-bold uppercase tracking-widest ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>{ass.type}</p>
+                                </td>
+                                <td
+                                  className={`py-4 pr-4 text-xs font-bold truncate max-w-[150px] cursor-help ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
+                                  title={`Course Code: ${course?.code || 'N/A'}`}
+                                >
+                                  {course?.title || 'N/A'}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
-          </div>
-        ) : (
+          );
+        })() : (
           <div className="max-w-2xl mx-auto space-y-10 animate-in slide-in-from-bottom-6 duration-500">
             <div className={`p-8 md:p-12 rounded-[2.5rem] md:rounded-[3.5rem] border shadow-2xl space-y-10 md:space-y-12 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
               <div className="space-y-8">
@@ -1113,16 +1180,40 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
             </div>
           </div>
         )}
+
+        {/* Add space at the bottom to prevent content being hidden by nav */}
+        {(isMobile || isTablet) && (
+          <div className={isMobile ? 'mobile-bottom-nav-spacer' : 'tablet-bottom-nav-spacer'}></div>
+        )}
       </main>
 
-      <button
-        onClick={onToggleTheme}
-        className={`fixed bottom-8 right-8 z-[100] size-16 rounded-full flex items-center justify-center shadow-2xl transition-all duration-300 ${isDarkMode ? 'bg-white text-slate-900' : 'bg-slate-900 text-white'}`}
-      >
-        <span className="material-symbols-outlined text-2xl animate-in fade-in zoom-in">
-          {isDarkMode ? 'light_mode' : 'dark_mode'}
-        </span>
-      </button>
+      {/* Floating Bottom Navigation for Mobile & Tablet */}
+      {(isMobile || isTablet) && (
+        <BottomNav
+          isDarkMode={isDarkMode}
+          activeItemId={activeTab}
+          onItemSelect={(id) => {
+            if (id !== 'logout') setActiveTab(id as 'tracks' | 'settings');
+          }}
+          items={[
+            { id: 'tracks', label: 'Dashboard', icon: 'space_dashboard' },
+            { id: 'settings', label: 'Profile', icon: 'person' },
+            { id: 'logout', label: 'Sign Out', icon: 'logout', onClick: onLogout },
+          ]}
+        />
+      )}
+
+      {/* Floating Theme Toggle (Desktop only) */}
+      {!isMobile && (
+        <button
+          onClick={onToggleTheme}
+          className={`fixed bottom-8 right-8 z-[100] size-16 rounded-full flex items-center justify-center shadow-2xl transition-all duration-300 ${isDarkMode ? 'bg-white text-slate-900' : 'bg-slate-900 text-white'}`}
+        >
+          <span className="material-symbols-outlined text-2xl animate-in fade-in zoom-in">
+            {isDarkMode ? 'light_mode' : 'dark_mode'}
+          </span>
+        </button>
+      )}
     </div>
   );
 };

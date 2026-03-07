@@ -1,7 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Assessment, Student, Course, Submission, Question, UniversitySettings, Mark } from '../types';
 import html2pdf from 'html2pdf.js';
-import { getFileContent, syncFile } from '../googleDriveService';
+import { getFileContent, syncFileWithRetry } from '../googleDriveService';
+import { useDeviceType } from '../hooks/useDeviceType';
+import { toastError, toastSuccess, toastInfo } from '../utils/toast';
 
 interface DocumentGraderProps {
   assessment: Assessment;
@@ -37,6 +39,11 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
   // Notes Score Feature
   const [notesScore, setNotesScore] = useState<number>(mark?.notesScore || 0);
   const [useNotesScore, setUseNotesScore] = useState<boolean>(mark?.useNotesScore || false);
+
+  const [isRosterOpen, setIsRosterOpen] = useState(false);
+  const deviceType = useDeviceType();
+  const isMobile = deviceType === 'mobile';
+  const isTablet = deviceType === 'tablet';
 
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -118,16 +125,22 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
 
     setLoadingContent(true);
     try {
-      const fileId = await syncFile(file, fileName, path, settings.googleAppsScriptUrl, submission?.driveFileId);
+      const fileId = await syncFileWithRetry(file, fileName, path, settings.googleAppsScriptUrl, submission?.driveFileId, {
+        maxAttempts: 3,
+        baseDelayMs: 1000,
+        onRetry: (attempt, maxAttempts) => {
+          toastInfo(`Upload interrupted. Retrying (${attempt}/${maxAttempts})...`);
+        }
+      });
       // Update submission with new file ID 
 
       // Store locally to be saved on 'Save Draft'
       // Note: We need to ensure we save this fileId to the submission record!
       setAnswers({ ...answers, uploadedFileId: fileId, uploadedFileName: fileName });
-      alert("File uploaded successfully! Click 'Save Draft' to persist.");
+      toastSuccess("File uploaded successfully! Click 'Save Draft' to persist.");
       setIsDirty(true);
     } catch (err) {
-      alert("Upload failed.");
+      toastError('File upload failed. Please try again.');
     } finally {
       setLoadingContent(false);
     }
@@ -156,14 +169,18 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
 
   return (
     <div className="fixed inset-0 bg-slate-100 z-50 overflow-y-auto selection:bg-primary/20">
-      {/* Header */}
-      <div className="bg-white border-b-2 border-slate-100 sticky top-0 px-6 py-4 flex flex-wrap justify-between items-center gap-4 shadow-md z-30">
-        <div className="flex items-center gap-4">
-          <button onClick={onExit} className="size-10 rounded-full flex items-center justify-center hover:bg-slate-100 transition-colors">
+      <div className="bg-white border-b-2 border-slate-100 sticky top-0 px-4 md:px-6 py-4 flex flex-wrap justify-between items-center gap-4 shadow-md z-[60]">
+        <div className="flex items-center gap-2 md:gap-4">
+          <button onClick={onExit} className="size-10 shrink-0 rounded-full flex items-center justify-center hover:bg-slate-100 transition-colors">
             <span className="material-symbols-outlined text-slate-400">arrow_back</span>
           </button>
+          {(isMobile || isTablet) && (
+            <button onClick={() => setIsRosterOpen(!isRosterOpen)} className="size-10 shrink-0 rounded-full flex items-center justify-center hover:bg-slate-100 transition-colors">
+              <span className="material-symbols-outlined text-slate-400">group</span>
+            </button>
+          )}
           <div className="flex flex-col">
-            <h2 className="font-black text-lg text-slate-800 tracking-tight">{assessment.title}</h2>
+            <h2 className="font-black text-sm md:text-lg text-slate-800 tracking-tight truncate max-w-[150px] md:max-w-max">{assessment.title}</h2>
             <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{course.code}</p>
           </div>
         </div>
@@ -196,12 +213,13 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
               <div className="flex items-center gap-2 ml-2 pl-3 border-l border-blue-200">
                 <input
                   type="number"
+                  step="0.5"
                   min={0}
                   max={assessment.maxScore}
                   disabled={isFinalized}
                   className="w-16 border-2 border-blue-300 bg-white rounded-xl p-2 text-center font-black text-lg text-blue-700 outline-none focus:border-blue-500 transition-all"
                   value={notesScore}
-                  onChange={(e) => { setNotesScore(Math.min(parseInt(e.target.value) || 0, assessment.maxScore)); setIsDirty(true); }}
+                  onChange={(e) => { setNotesScore(Math.max(0, Math.min(parseFloat(e.target.value) || 0, assessment.maxScore))); setIsDirty(true); }}
                 />
                 <span className="text-[10px] font-black text-blue-400">/ {assessment.maxScore}</span>
               </div>
@@ -234,50 +252,101 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
       {/* Body Layout */}
       <div className="flex min-h-[calc(100vh-80px)]">
         {/* Left Sidebar Roster */}
-        <div className="w-80 bg-white border-r-2 border-slate-100 flex flex-col sticky top-[81px] h-[calc(100vh-81px)] overflow-hidden">
-          <div className="p-6 border-b border-slate-50">
-            <h3 className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">Submission Roster</h3>
-            <p className="text-[10px] text-slate-400 mt-1 uppercase font-bold">{students.length} Students Enrolled</p>
-          </div>
-          <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-1">
-            {students.map((s, i) => {
-              const hasSub = !!submissions[`${assessment.id}_${s.id}`];
-              const isGraded = marks[`${assessment.id}_${s.id}`]?.status === 'graded';
-              const isActive = currentIndex === i;
+        {(isMobile || isTablet) ? (
+          <>
+            <div className={`fixed inset-0 z-[40] bg-black/50 backdrop-blur-sm transition-opacity duration-300 ${isRosterOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`} onClick={() => setIsRosterOpen(false)} />
+            <div className={`fixed top-[73px] left-0 bottom-0 z-[50] w-80 bg-white shadow-2xl transition-transform duration-300 ${isRosterOpen ? 'translate-x-0' : '-translate-x-full'} flex flex-col`}>
+              <div className="p-6 border-b border-slate-50">
+                <h3 className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">Submission Roster</h3>
+                <p className="text-[10px] text-slate-400 mt-1 uppercase font-bold">{students.length} Students Enrolled</p>
+              </div>
+              <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-1">
+                {students.map((s, i) => {
+                  const hasSub = !!submissions[`${assessment.id}_${s.id}`];
+                  const isGraded = marks[`${assessment.id}_${s.id}`]?.status === 'graded';
+                  const isActive = currentIndex === i;
 
-              return (
-                <button
-                  key={s.id}
-                  onClick={() => {
-                    if (isDirty && !window.confirm("You have unsaved changes. Discard them?")) return;
-                    setCurrentIndex(i);
-                  }}
-                  className={`w-full flex items-center gap-4 p-4 rounded-2xl transition-all group ${isActive ? 'bg-primary/10 text-primary border border-primary/20 shadow-sm' : 'hover:bg-slate-50 border border-transparent text-slate-600'}`}
-                >
-                  <div className="relative">
-                    <div className={`size-10 rounded-full flex items-center justify-center font-bold text-xs ring-2 ring-offset-2 transition-all ${isActive ? 'ring-primary' : 'ring-transparent'}`}>
-                      <img src={`https://api.dicebear.com/7.x/initials/svg?seed=${s.name}`} alt={s.name} className="rounded-full" />
+                  return (
+                    <button
+                      key={s.id}
+                      onClick={() => {
+                        if (isDirty && !window.confirm("You have unsaved changes. Discard them?")) return;
+                        setCurrentIndex(i);
+                        setIsRosterOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-4 p-4 rounded-2xl transition-all group ${isActive ? 'bg-primary/10 text-primary border border-primary/20 shadow-sm' : 'hover:bg-slate-50 border border-transparent text-slate-600'}`}
+                    >
+                      <div className="relative">
+                        <div className={`size-10 rounded-full flex items-center justify-center font-bold text-xs ring-2 ring-offset-2 transition-all ${isActive ? 'ring-primary' : 'ring-transparent'}`}>
+                          <img src={`https://api.dicebear.com/7.x/initials/svg?seed=${s.name}`} alt={s.name} className="rounded-full" />
+                        </div>
+                        {hasSub && <span className="absolute -bottom-1 -right-1 block h-3.5 w-3.5 rounded-full bg-green-500 border-2 border-white"></span>}
+                      </div>
+                      <div className="flex flex-col items-start min-w-0">
+                        <span className="text-xs font-black truncate w-full flex-1 text-left overflow-hidden">{s.name}</span>
+                        <span className={`text-[9px] font-bold uppercase tracking-wider ${isActive ? 'text-primary/60' : 'text-slate-400'}`}>{s.prfId}</span>
+                      </div>
+                      {isGraded && <span className="material-symbols-outlined text-green-500 text-sm ml-auto">verified</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="p-4 bg-slate-50 border-t border-slate-100 grid grid-cols-2 gap-2">
+                <div className="flex items-center gap-2 text-[8px] font-black uppercase tracking-widest text-slate-400">
+                  <span className="size-2 rounded-full bg-green-500"></span> Submitted
+                </div>
+                <div className="flex items-center gap-2 text-[8px] font-black uppercase tracking-widest text-slate-400">
+                  <span className="size-2 rounded-full bg-slate-200"></span> Pending
+                </div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="w-80 shrink-0 bg-white border-r-2 border-slate-100 flex flex-col sticky top-[81px] h-[calc(100vh-81px)] overflow-hidden">
+            <div className="p-6 border-b border-slate-50">
+              <h3 className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">Submission Roster</h3>
+              <p className="text-[10px] text-slate-400 mt-1 uppercase font-bold">{students.length} Students Enrolled</p>
+            </div>
+            <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-1">
+              {students.map((s, i) => {
+                const hasSub = !!submissions[`${assessment.id}_${s.id}`];
+                const isGraded = marks[`${assessment.id}_${s.id}`]?.status === 'graded';
+                const isActive = currentIndex === i;
+
+                return (
+                  <button
+                    key={s.id}
+                    onClick={() => {
+                      if (isDirty && !window.confirm("You have unsaved changes. Discard them?")) return;
+                      setCurrentIndex(i);
+                    }}
+                    className={`w-full flex items-center gap-4 p-4 rounded-2xl transition-all group ${isActive ? 'bg-primary/10 text-primary border border-primary/20 shadow-sm' : 'hover:bg-slate-50 border border-transparent text-slate-600'}`}
+                  >
+                    <div className="relative">
+                      <div className={`size-10 rounded-full flex items-center justify-center font-bold text-xs ring-2 ring-offset-2 transition-all ${isActive ? 'ring-primary' : 'ring-transparent'}`}>
+                        <img src={`https://api.dicebear.com/7.x/initials/svg?seed=${s.name}`} alt={s.name} className="rounded-full" />
+                      </div>
+                      {hasSub && <span className="absolute -bottom-1 -right-1 block h-3.5 w-3.5 rounded-full bg-green-500 border-2 border-white"></span>}
                     </div>
-                    {hasSub && <span className="absolute -bottom-1 -right-1 block h-3.5 w-3.5 rounded-full bg-green-500 border-2 border-white"></span>}
-                  </div>
-                  <div className="flex flex-col items-start min-w-0">
-                    <span className="text-xs font-black truncate w-full">{s.name}</span>
-                    <span className={`text-[9px] font-bold uppercase tracking-wider ${isActive ? 'text-primary/60' : 'text-slate-400'}`}>{s.prfId}</span>
-                  </div>
-                  {isGraded && <span className="material-symbols-outlined text-green-500 text-sm ml-auto">verified</span>}
-                </button>
-              );
-            })}
-          </div>
-          <div className="p-4 bg-slate-50 border-t border-slate-100 grid grid-cols-2 gap-2">
-            <div className="flex items-center gap-2 text-[8px] font-black uppercase tracking-widest text-slate-400">
-              <span className="size-2 rounded-full bg-green-500"></span> Submitted
+                    <div className="flex flex-col items-start min-w-0 max-w-[150px]">
+                      <span className="text-xs font-black truncate w-full flex-1 text-left">{s.name}</span>
+                      <span className={`text-[9px] font-bold uppercase tracking-wider ${isActive ? 'text-primary/60' : 'text-slate-400'}`}>{s.prfId}</span>
+                    </div>
+                    {isGraded && <span className="material-symbols-outlined text-green-500 text-sm ml-auto">verified</span>}
+                  </button>
+                );
+              })}
             </div>
-            <div className="flex items-center gap-2 text-[8px] font-black uppercase tracking-widest text-slate-400">
-              <span className="size-2 rounded-full bg-slate-200"></span> Pending
+            <div className="p-4 bg-slate-50 border-t border-slate-100 grid grid-cols-2 gap-2">
+              <div className="flex items-center gap-2 text-[8px] font-black uppercase tracking-widest text-slate-400">
+                <span className="size-2 rounded-full bg-green-500"></span> Submitted
+              </div>
+              <div className="flex items-center gap-2 text-[8px] font-black uppercase tracking-widest text-slate-400">
+                <span className="size-2 rounded-full bg-slate-200"></span> Pending
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Main Content Area */}
         <div className="flex-1 bg-slate-50/50">
@@ -371,11 +440,13 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                       <strong>Score:</strong>
                       <input
                         type="number"
+                        step="0.5"
+                        min="0"
                         max={assessment.maxScore}
                         disabled={isFinalized}
                         className="w-24 border-2 border-slate-300 p-2 text-center font-bold text-xl rounded-lg"
                         value={localMarks['total'] || ''}
-                        onChange={(e) => { setLocalMarks({ ...localMarks, 'total': parseInt(e.target.value) || 0 }); setIsDirty(true); }}
+                        onChange={(e) => { setLocalMarks({ ...localMarks, 'total': Math.max(0, parseFloat(e.target.value) || 0) }); setIsDirty(true); }}
                       />
                       <span className="text-slate-400">/ {assessment.maxScore}</span>
                     </div>
@@ -424,11 +495,13 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                         <span className="text-[9pt] font-black uppercase tracking-widest text-slate-400">Marks:</span>
                         <input
                           type="number"
+                          step="0.5"
+                          min="0"
                           max={q.marks}
                           disabled={isFinalized || assessment.type.toLowerCase().includes('quiz')}
                           className={`w-16 border rounded-lg p-1 text-center font-bold ${assessment.type.toLowerCase().includes('quiz') ? 'bg-slate-100 text-slate-500 cursor-not-allowed border-slate-200' : 'border-slate-300 text-slate-800'}`}
                           value={localMarks[q.id] || 0}
-                          onChange={(e) => { setLocalMarks({ ...localMarks, [q.id]: parseInt(e.target.value) || 0 }); setIsDirty(true); }}
+                          onChange={(e) => { setLocalMarks({ ...localMarks, [q.id]: Math.max(0, parseFloat(e.target.value) || 0) }); setIsDirty(true); }}
                         />
                         <span className="text-slate-400 text-sm">/ {q.marks}</span>
                       </div>

@@ -28,6 +28,7 @@ export interface UniversitySettings {
   googleAppsScriptUrl?: string;
   adminPassword?: string; // Stored admin PIN
   minAppVersion?: number; // Minimum required version to force refresh
+  devModeEnabled?: boolean; // Enable bypass logic
 }
 
 export const APP_VERSION = 2026022001; // Current build version (YYYYMMDDNN)
@@ -118,7 +119,7 @@ export interface Submission {
   studentId: string;
   answers: Record<string, any>;
   questionMarks: Record<string, number>;
-  status: 'submitted' | 'graded';
+  status: 'in_progress' | 'submitted' | 'graded';
   attempts: number; // Number of submission attempts by the student
   driveLinks?: Record<string, string>; // Maps Question ID to Drive File URL
   driveFolderId?: string; // Folder where student's files are stored for this submission
@@ -127,6 +128,18 @@ export interface Submission {
   driveFileId?: string; // ID of the PDF Question Paper containing the answers (generated on submit)
   notesDriveFileId?: string; // ID of the uploaded handwritten notes PDF
   remainingTime?: number; // Seconds remaining when the submission was saved
+  violations?: { timestamp: number; type: 'blur' | 'paste'; detail?: string }[];
+}
+
+export interface ActiveAttempt {
+  id: string; // Composite Key: assessmentId_studentId
+  assessmentId: string;
+  studentId: string;
+  status: 'active';
+  startedAt: number;
+  lastSavedAt: number;
+  remainingTime?: number;
+  draftAnswers?: Record<string, any>;
 }
 
 export interface Mark {

@@ -1,7 +1,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { Role, UniversitySettings } from '../types';
+import { DevGatewayUI } from '../dev_mode/DevUI';
 import { signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
+import { toastError } from '../utils/toast';
 import { auth } from '../firebase';
 
 interface GatewayProps {
@@ -50,12 +52,12 @@ const Gateway: React.FC<GatewayProps> = ({ onLogin, settings, onToggleTheme, isD
       const res = await onLogin('faculty', { email });
       if (!res.success) {
         setErrorType(res.errorType || 'unauthorized');
-        alert("Institutional access denied for this account.");
+        toastError('Institutional access denied for this account.');
       }
     } catch (error: any) {
       console.error("Auth Error:", error);
       if (error.code !== 'auth/popup-closed-by-user') {
-        alert("Authentication failed: " + error.message);
+        toastError('Authentication failed. Please try again.');
       }
     } finally {
       setIsLoading(false);
@@ -157,10 +159,10 @@ const Gateway: React.FC<GatewayProps> = ({ onLogin, settings, onToggleTheme, isD
           </div>
 
           {/* Login Form Area - reduced blur */}
-          <div className="w-full md:w-7/12 bg-gradient-to-br from-white/[0.95] via-white/[0.9] to-slate-50/[0.95] md:bg-gradient-to-br md:from-white/95 md:via-white/90 md:to-slate-50/95 flex flex-col items-center justify-between py-6 px-8 md:p-16 lg:p-20 relative h-full">
+          <div className="w-full md:w-7/12 bg-gradient-to-br from-white/[0.95] via-white/[0.9] to-slate-50/[0.95] md:bg-gradient-to-br md:from-white/95 md:via-white/90 md:to-slate-50/95 flex flex-col items-center justify-center gap-8 py-10 px-6 md:p-16 lg:p-20 relative h-full overflow-y-auto">
 
             {/* Header with Logo - simplified animation */}
-            <div className={`w-full flex flex-col items-center mb-4 md:mb-12 relative z-10 transition-opacity duration-300 ${isVisible ? 'opacity-100' : 'opacity-0'}`}>
+            <div className={`w-full flex flex-col items-center mb-0 md:mb-12 relative z-10 transition-opacity duration-300 ${isVisible ? 'opacity-100' : 'opacity-0'}`}>
               <div className="w-14 h-14 md:w-[72px] md:h-[72px] rounded-2xl flex items-center justify-center mb-3 md:mb-4 overflow-hidden bg-gradient-to-br from-white to-slate-50 shadow-lg shadow-teal-500/10 p-1 border border-slate-100/80">
                 {settings.logoUrl ? (
                   <img src={settings.logoUrl} alt="University Logo" className="w-full h-full object-contain" />
@@ -270,6 +272,8 @@ const Gateway: React.FC<GatewayProps> = ({ onLogin, settings, onToggleTheme, isD
                       <span className="relative z-10">Enter Portal</span>
                       <div className="absolute inset-0 bg-gradient-to-r from-teal-600 to-cyan-600 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
                     </button>
+
+                    <DevGatewayUI settings={settings} onLogin={onLogin} />
                   </div>
                 )}
               </div>

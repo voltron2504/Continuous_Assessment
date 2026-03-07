@@ -18,6 +18,17 @@ export default defineConfig(({ mode }) => {
         alias: {
           '@': path.resolve(__dirname, '.'),
         }
-      }
+      },
+      build: {
+        rollupOptions: {
+          output: {
+            manualChunks: {
+              firebase: ['firebase/app', 'firebase/firestore', 'firebase/auth'],
+              xlsx: ['xlsx', 'xlsx-js-style'],
+              pdf: ['pdf-lib', 'html2pdf.js'],
+            },
+          },
+        },
+      },
     };
 });

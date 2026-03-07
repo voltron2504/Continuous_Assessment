@@ -1,19 +1,21 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Assessment, Question, AssessmentTemplate } from '../types';
+import { useAppContext } from '../context/AppContext';
+import { toastError, toastInfo, toastSuccess } from '../utils/toast';
 
 interface AssessmentWizardProps {
   courseId: string;
   onCancel: () => void;
-  onSave: (a: Assessment, q: Question[]) => void;
-  assessmentTemplates: AssessmentTemplate[];
+  onSave?: (a: Assessment, q: Question[]) => void;
   assessmentToEdit?: Assessment | null;
   questionsForAssessment?: Question[];
   defaultSubjectMaxScore?: number;
 }
 
-const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel, onSave, assessmentTemplates, assessmentToEdit, questionsForAssessment, defaultSubjectMaxScore = 40 }) => {
-  const initialTemplate = assessmentTemplates[0] || { name: 'Custom', defaultMaxScore: 4 };
+const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel, onSave, assessmentToEdit, questionsForAssessment, defaultSubjectMaxScore = 40 }) => {
+  const { assessmentTemplates, addAssessment, updateAssessment, addQuestions, updateQuestions } = useAppContext();
+  const initialTemplate = assessmentTemplates[0] || { id: 'custom', name: 'Custom', defaultMaxScore: 4 };
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [subjectMaxScore, setSubjectMaxScore] = useState(defaultSubjectMaxScore);
 
@@ -66,7 +68,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
     const g = getGroup(meta.type);
     if (g === 'B') return []; // No questions for Group B
     if (g === 'C') return [{ id: `q_${Date.now()}`, text: 'Question 1', type: 'mcq', marks: meta.maxScore, options: ['', '', '', ''], correctAnswer: '' }];
-    return [{ id: `q_${Date.now()}`, text: '', type: 'long', marks: meta.maxScore }];
+    return [{ id: `q_${Date.now()}`, text: 'Question 1', type: 'long', marks: meta.maxScore }];
   };
 
   const [questions, setQuestions] = useState<Question[]>(getInitialQuestions);
@@ -160,7 +162,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
       // Group A and D defaults
       setQuestions([{
         id: `q_${Date.now()}_default`,
-        text: '',
+        text: 'Question 1',
         type: 'long',
         marks: newMaxScore
       }]);
@@ -298,13 +300,13 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
           setQuestions([...questions, ...typedExtracted]);
         }
 
-        alert(`✓ Smart Fill extracted ${typedExtracted.length} questions from the document!`);
+        toastSuccess(`Smart Fill extracted ${typedExtracted.length} questions from the document.`);
       } else {
-        alert('Could not extract questions. Please ensure your document has numbered questions (e.g., "1. Question text" or "Q1. Question text")');
+        toastInfo('Could not extract questions. Ensure your document has numbered questions like "1. Question" or "Q1. Question".');
       }
     } catch (error) {
       console.error('Error reading file:', error);
-      alert('Error reading file. Please try a different format.');
+      toastError('Error reading file. Please try a different format.');
     } finally {
       setIsProcessing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -372,7 +374,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
       allowNotesUpload: meta.allowNotesUpload
     } as any;
 
-    onSave(a, validQuestions);
+    onSave?.(a, validQuestions);
   };
 
   // Calculate total marks
@@ -380,11 +382,14 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
 
   return (
     <div className="bg-white dark:bg-slate-800 backdrop-blur-md rounded-3xl p-8 border border-white/60 dark:border-slate-700 shadow-xl animate-in zoom-in duration-300 w-full">
-      <div className="flex justify-between items-center mb-8 border-b border-slate-100 dark:border-slate-700 pb-4">
-        <h3 className="text-2xl font-black text-slate-800 dark:text-white uppercase tracking-tight">
+      <div className="flex justify-between items-center mb-6 lg:mb-8 border-b border-slate-100 dark:border-slate-700 pb-4">
+        <button onClick={onCancel} className="lg:hidden size-10 rounded-xl bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 flex items-center justify-center transition-colors mr-3 shrink-0">
+          <span className="material-symbols-outlined text-slate-600 dark:text-slate-300">arrow_back</span>
+        </button>
+        <h3 className="text-xl lg:text-2xl font-black text-slate-800 dark:text-white uppercase tracking-tight flex-1 truncate">
           {assessmentToEdit ? 'Edit Assessment Unit' : 'Configure New Assessment'}
         </h3>
-        <button onClick={onCancel} className="size-10 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center transition-colors">
+        <button onClick={onCancel} className="hidden lg:flex size-10 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 items-center justify-center transition-colors">
           <span className="material-symbols-outlined text-slate-400">close</span>
         </button>
       </div>
@@ -485,21 +490,24 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                 <div className="col-span-1 sm:col-span-2 space-y-4 pt-2">
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400">Submission Deadline</label>
-                      <button
-                        onClick={() => setMeta({ ...meta, deadline: '' })}
-                        className="text-red-500 hover:text-red-700 font-black text-[9px] uppercase tracking-widest transition-all"
-                        title="Reset Deadline"
-                      >
-                        Reset
-                      </button>
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400">
+                        Submission Deadline <span className="text-slate-400 font-medium normal-case tracking-normal ml-1">(optional)</span>
+                      </label>
+                      {meta.deadline && (
+                        <button
+                          type="button"
+                          onClick={() => setMeta({ ...meta, deadline: '' })}
+                          className="text-red-500 hover:text-red-700 font-black text-[9px] uppercase tracking-widest transition-all"
+                        >
+                          Clear
+                        </button>
+                      )}
                     </div>
                     <input
                       type="datetime-local"
                       className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3.5 font-bold text-slate-800 dark:text-white outline-none focus:border-primary transition-all text-sm [color-scheme:light] dark:[color-scheme:dark] cursor-pointer"
                       value={meta.deadline}
                       onChange={(e) => setMeta({ ...meta, deadline: e.target.value })}
-                      onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
                       autoComplete="off"
                     />
                   </div>
@@ -525,7 +533,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
               )}
             </div>
 
-            <div className="pt-6 border-t border-slate-100 dark:border-slate-800 flex gap-3">
+            <div className="hidden lg:flex pt-6 border-t border-slate-100 dark:border-slate-800 gap-3">
               <button onClick={handleSave} className="flex-1 bg-slate-900 dark:bg-primary text-white dark:text-slate-900 font-black text-[11px] uppercase tracking-widest py-4 rounded-xl hover:shadow-xl hover:translate-y-[-2px] transition-all flex items-center justify-center gap-2">
                 <span className="material-symbols-outlined text-sm">save</span>
                 Save Assessment
@@ -654,72 +662,104 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                 </div>
               )}
 
-              <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-2 custom-scrollbar">
+              <div className="space-y-4 lg:max-h-[70vh] overflow-y-auto pr-0 lg:pr-2 custom-scrollbar pb-6 lg:pb-0">
                 {questions.map((q, i) => (
-                  <div key={q.id} className="p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4 hover:border-primary/40 transition-all shadow-sm">
-                    <div className="flex gap-4 items-start">
-                      <div className="size-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-black text-[10px] text-slate-400 shrink-0">{i + 1}</div>
-                      <div className="flex-1 space-y-3">
+                  <div key={q.id} className="p-4 lg:p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4 hover:border-primary/40 transition-all shadow-sm">
+                    <div className="flex flex-col lg:flex-row gap-4 items-start">
+                      <div className="hidden lg:flex size-8 rounded-lg bg-slate-100 dark:bg-slate-800 items-center justify-center font-black text-[10px] text-slate-400 shrink-0">{i + 1}</div>
+
+                      {/* Mobile Top Header */}
+                      <div className="flex lg:hidden items-center justify-between w-full">
+                        <span className="text-[10px] font-black text-slate-400 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-md uppercase tracking-widest">Question {i + 1}</span>
+                        <button onClick={() => removeQuestion(i)} className="size-8 rounded-lg text-red-400 bg-red-50 dark:bg-red-900/20 flex items-center justify-center">
+                          <span className="material-symbols-outlined text-sm">delete</span>
+                        </button>
+                      </div>
+
+                      <div className="flex-1 space-y-3 w-full">
                         <textarea
-                          className="w-full bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 rounded-xl p-4 text-sm font-bold text-slate-800 dark:text-slate-200 placeholder:text-slate-300 outline-none focus:border-primary transition-all resize-none"
+                          className="w-full bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 rounded-xl p-3 lg:p-4 text-xs lg:text-sm font-bold text-slate-800 dark:text-slate-200 placeholder:text-slate-300 outline-none focus:border-primary transition-all resize-none"
                           placeholder="Type your question text... (Hyperlinks allowed)"
-                          rows={2}
+                          rows={3}
                           value={q.text}
                           onChange={(e) => updateQuestion(i, 'text', e.target.value)}
                         />
 
-                        <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 rounded-xl px-4 py-2">
-                          <span className="material-symbols-outlined text-sm text-slate-400">image</span>
-                          <input
-                            type="text"
-                            className="flex-1 bg-transparent border-none text-[10px] font-bold text-slate-600 dark:text-slate-400 outline-none placeholder:text-slate-300"
-                            placeholder="Optional Image URL (Publicly accessible)"
-                            value={q.imageUrl || ''}
-                            onChange={(e) => updateQuestion(i, 'imageUrl', e.target.value)}
-                          />
+                        <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 rounded-xl px-3 lg:px-4 py-2 w-full max-w-full overflow-hidden">
+                          <span className="material-symbols-outlined text-[10px] lg:text-sm text-slate-400 shrink-0">image</span>
+                          {q.imageUrl ? (
+                            <div className="flex items-center gap-2 flex-1 min-w-0">
+                              <img src={q.imageUrl} alt="preview" className="h-6 w-auto object-contain rounded shrink-0 bg-white" />
+                              <span className="text-[9px] text-slate-500 font-bold uppercase flex-1 truncate">Image Attached</span>
+                              <button onClick={() => updateQuestion(i, 'imageUrl', '')} className="text-red-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 size-6 rounded-md flex justify-center items-center shrink-0 transition-colors">
+                                <span className="material-symbols-outlined text-[14px]">close</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <label className="flex items-center gap-2 flex-1 cursor-pointer min-w-0 group">
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) {
+                                    if (file.size > 2 * 1024 * 1024) return toastError('Image size should be less than 2MB.');
+                                    const reader = new FileReader();
+                                    reader.onloadend = () => updateQuestion(i, 'imageUrl', reader.result as string);
+                                    reader.readAsDataURL(file);
+                                  }
+                                }}
+                              />
+                              <span className="flex-1 truncate text-[9px] lg:text-[10px] font-bold text-slate-400 group-hover:text-primary transition-colors">
+                                Upload Optional Image (Max 2MB)
+                              </span>
+                              <span className="material-symbols-outlined text-[12px] text-slate-400 group-hover:text-primary bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded-md shrink-0 transition-colors">upload</span>
+                            </label>
+                          )}
                         </div>
 
-                        <div className="flex items-center justify-between gap-4">
-                          {/* Left: Question number label */}
-                          <span className="text-[9px] font-black text-slate-300 uppercase tracking-widest">Q{i + 1}</span>
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 bg-slate-50/50 dark:bg-slate-800/20 p-2 lg:p-0 rounded-xl lg:rounded-none lg:bg-transparent">
+                          {/* Left: Question number label (desktop) */}
+                          <span className="hidden lg:block text-[9px] font-black text-slate-300 uppercase tracking-widest">Q{i + 1}</span>
 
                           {/* Right: Weightage, Format, Delete */}
-                          <div className="flex items-center gap-3 ml-auto">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Marks</span>
+                          <div className="flex items-center flex-wrap gap-3 lg:ml-auto w-full lg:w-auto">
+                            <div className="flex items-center gap-2 bg-white dark:bg-slate-800 p-1.5 lg:p-0 rounded-lg lg:rounded-none shadow-sm lg:shadow-none border lg:border-none border-slate-200 dark:border-slate-700 w-full sm:w-auto">
+                              <span className="text-[9px] font-black text-slate-500 lg:text-slate-400 uppercase tracking-widest px-1">Marks</span>
                               <input
                                 type="number"
-                                className="w-16 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-black text-center text-primary outline-none focus:border-primary"
+                                className="flex-1 lg:w-16 bg-white dark:bg-slate-800 lg:border border-slate-200 dark:border-slate-700 lg:rounded-lg px-2 py-1 lg:py-1.5 text-xs font-black text-center text-primary outline-none focus:border-primary"
                                 value={q.marks}
                                 onChange={(e) => updateQuestion(i, 'marks', parseFloat(e.target.value) || 0)}
                                 step={group === 'A' ? "0.5" : "1"}
                               />
                             </div>
 
-                            <div className="h-4 w-px bg-slate-100 dark:bg-slate-800"></div>
+                            <div className="hidden lg:block h-4 w-px bg-slate-100 dark:bg-slate-800"></div>
 
                             {group === 'C' ? (
-                              <span className="text-[9px] font-black text-indigo-500 uppercase tracking-widest">MCQ</span>
+                              <span className="bg-indigo-50 dark:bg-indigo-900/20 px-3 py-1.5 rounded-lg text-[9px] font-black text-indigo-500 uppercase tracking-widest w-full sm:w-auto text-center border border-indigo-100 dark:border-indigo-800">MCQ</span>
                             ) : (
-                              <div className="flex items-center gap-2">
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Format</span>
+                              <div className="flex flex-1 sm:flex-none justify-between items-center gap-2 bg-white dark:bg-slate-800 p-2 lg:p-0 rounded-lg lg:rounded-none shadow-sm lg:shadow-none border lg:border-none border-slate-200 dark:border-slate-700">
+                                <span className="text-[9px] font-black text-slate-500 lg:text-slate-400 uppercase tracking-widest pl-1 lg:pl-0">Format</span>
                                 <select
-                                  className="bg-transparent text-[9px] font-black uppercase text-slate-500 outline-none"
+                                  className="bg-transparent text-[10px] lg:text-[9px] font-black uppercase text-slate-700 lg:text-slate-500 outline-none text-right lg:text-left"
                                   value={q.type}
                                   onChange={(e) => updateQuestion(i, 'type', e.target.value)}
                                 >
                                   <option value="short">Short</option>
                                   <option value="long">Long</option>
-                                  <option value="file_upload">File</option>
+                                  <option value="file_upload">File Upload</option>
                                 </select>
                               </div>
                             )}
 
-                            <div className="h-4 w-px bg-slate-100 dark:bg-slate-800"></div>
+                            <div className="hidden lg:block h-4 w-px bg-slate-100 dark:bg-slate-800"></div>
 
                             <button
                               onClick={() => removeQuestion(i)}
-                              className="size-8 rounded-lg text-red-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all flex items-center justify-center"
+                              className="hidden lg:flex size-8 rounded-lg text-red-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all items-center justify-center shrink-0"
                               title="Remove question"
                             >
                               <span className="material-symbols-outlined text-sm">delete</span>
@@ -771,6 +811,14 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
             </div>
           )}
         </div>
+      </div>
+
+      {/* Mobile-only bottom Save button */}
+      <div className="flex lg:hidden flex-col gap-3 mt-8 border-t border-slate-100 dark:border-slate-800 pt-6 pb-6">
+        <button onClick={handleSave} className="w-full bg-slate-900 dark:bg-primary text-white dark:text-slate-900 font-black text-[12px] uppercase tracking-widest py-4 rounded-xl hover:shadow-xl hover:translate-y-[-2px] transition-all flex items-center justify-center gap-2">
+          <span className="material-symbols-outlined text-base">save</span>
+          Save Assessment
+        </button>
       </div>
     </div>
   );

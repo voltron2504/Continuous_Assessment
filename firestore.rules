@@ -2,8 +2,218 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ──────────────────────────────────────────────────────────
+    // ARCHITECTURE NOTE:
+    // Admin & Student authenticate via app-level passwords stored
+    // in Firestore — they do NOT use Firebase Auth. Only Faculty
+    // uses Google Sign-In (Firebase Auth). Therefore:
+    //   - request.auth is only available for Faculty operations
+    //   - Admin/Student writes must allow unauthenticated access
+    //   - We compensate with strict data-validation on every write
+    //   - Only explicitly listed collections are accessible
+    // ──────────────────────────────────────────────────────────
+
+    // ── Helper functions ──
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function incomingData() {
+      return request.resource.data;
+    }
+
+    // ── 1. SETTINGS ──
+    // Readable by all (login page shows university name/logo).
+    // Writable without auth (admin doesn't use Firebase Auth).
+    // Locked to the single known document ID.
+    match /settings/{docId} {
+      allow read: if true;
+
+      allow create, update: if docId == 'university-settings'
+        && incomingData().keys().hasAll(['name', 'school', 'logoUrl'])
+        && incomingData().name is string
+        && incomingData().name.size() > 0
+        && incomingData().name.size() <= 200
+        && incomingData().school is string
+        && incomingData().school.size() <= 200
+        && incomingData().logoUrl is string;
+
+      allow delete: if false; // Settings document must never be deleted
+    }
+
+    // ── 2. PROGRAMS ──
+    // Admin-managed. No Firebase Auth available.
+    match /programs/{programId} {
+      allow read: if true;
+
+      allow create, update:
+        if incomingData().keys().hasAll(['id', 'name', 'totalSemesters'])
+        && incomingData().id is string
+        && incomingData().name is string
+        && incomingData().name.size() > 0
+        && incomingData().name.size() <= 300
+        && incomingData().totalSemesters is int
+        && incomingData().totalSemesters > 0
+        && incomingData().totalSemesters <= 20;
+
+      allow delete: if true;
+    }
+
+    // ── 3. FACULTY ──
+    // Admin-managed.
+    match /faculty/{facultyId} {
+      allow read: if true;
+
+      allow create, update:
+        if incomingData().keys().hasAll(['id', 'name', 'email', 'dept'])
+        && incomingData().id is string
+        && incomingData().name is string
+        && incomingData().name.size() > 0
+        && incomingData().name.size() <= 200
+        && incomingData().email is string
+        && incomingData().email.size() > 0
+        && incomingData().dept is string;
+
+      allow delete: if true;
+    }
+
+    // ── 4. COURSES ──
+    // Created/updated by admin; progress updated by faculty.
+    match /courses/{courseId} {
+      allow read: if true;
+
+      allow create, update:
+        if incomingData().keys().hasAll(['id', 'code', 'title', 'semester', 'programId', 'facultyId'])
+        && incomingData().id is string
+        && incomingData().code is string
+        && incomingData().code.size() > 0
+        && incomingData().code.size() <= 50
+        && incomingData().title is string
+        && incomingData().title.size() > 0
+        && incomingData().title.size() <= 300
+        && incomingData().semester is string
+        && incomingData().programId is string
+        && incomingData().facultyId is string;
+
+      allow delete: if true;
+    }
+
+    // ── 5. STUDENTS ──
+    // Admin-managed. Contains passwords (plain-text) — read needed
+    // for login validation on client side.
+    match /students/{studentId} {
+      allow read: if true;
+
+      allow create, update:
+        if incomingData().keys().hasAll(['id', 'name', 'prfId', 'programId', 'semester'])
+        && incomingData().id is string
+        && incomingData().name is string
+        && incomingData().name.size() > 0
+        && incomingData().name.size() <= 200
+        && incomingData().prfId is string
+        && incomingData().prfId.size() > 0
+        && incomingData().programId is string
+        && incomingData().semester is string;
+
+      allow delete: if true;
+    }
+
+    // ── 6. ASSESSMENT TEMPLATES ──
+    // Admin-managed.
+    match /assessmentTemplates/{templateId} {
+      allow read: if true;
+
+      allow create, update:
+        if incomingData().keys().hasAll(['id', 'name', 'defaultMaxScore'])
+        && incomingData().id is string
+        && incomingData().name is string
+        && incomingData().name.size() > 0
+        && incomingData().defaultMaxScore is int;
+
+      allow delete: if true;
+    }
+
+    // ── 7. ASSESSMENTS ──
+    // Created/updated ONLY by faculty (who use Firebase Auth).
+    match /assessments/{assessmentId} {
+      allow read: if true;
+
+      allow create, update: if isAuthenticated()
+        && incomingData().keys().hasAll(['id', 'courseId', 'title', 'type', 'maxScore', 'status'])
+        && incomingData().id is string
+        && incomingData().courseId is string
+        && incomingData().title is string
+        && incomingData().title.size() > 0
+        && incomingData().title.size() <= 500
+        && incomingData().type is string
+        && (incomingData().maxScore is int || incomingData().maxScore is float)
+        && incomingData().status in ['draft', 'completed'];
+
+      allow delete: if isAuthenticated();
+    }
+
+    // ── 8. QUESTIONS ──
+    // Created/updated ONLY by faculty (who use Firebase Auth).
+    match /questions/{questionId} {
+      allow read: if true;
+
+      allow create, update: if isAuthenticated();
+
+      allow delete: if isAuthenticated();
+    }
+
+    // ── 9. SUBMISSIONS ──
+    // Written by students (no Firebase Auth) and graded by faculty.
+    match /submissions/{submissionId} {
+      allow read: if true;
+
+      allow create, update:
+        if incomingData().keys().hasAll(['assessmentId', 'studentId', 'status', 'id'])
+        && incomingData().assessmentId is string
+        && incomingData().studentId is string
+        && incomingData().status in ['submitted', 'graded']
+        && incomingData().id is string;
+
+      allow delete: if true;
+    }
+
+    // ── 10. MARKS ──
+    // Written by faculty (grading) and admin (unlock).
+    // Both may be unauthenticated from Firestore's perspective.
+    match /marks/{markId} {
+      allow read: if true;
+
+      allow create, update:
+        if incomingData().keys().hasAll(['id', 'score', 'status'])
+        && incomingData().id is string
+        && (incomingData().score is int || incomingData().score is float)
+        && incomingData().status in ['present', 'absent'];
+
+      allow delete: if true;
+    }
+
+    // ── 11. ACTIVE ATTEMPTS ──
+    // Tracks in-progress exam state so refresh can resume instead of canceling.
+    match /activeAttempts/{attemptId} {
+      allow read: if true;
+
+      allow create, update:
+        if incomingData().keys().hasAll(['id', 'assessmentId', 'studentId', 'status', 'startedAt', 'lastSavedAt'])
+        && incomingData().id is string
+        && incomingData().assessmentId is string
+        && incomingData().studentId is string
+        && incomingData().status == 'active'
+        && incomingData().startedAt is int
+        && incomingData().lastSavedAt is int;
+
+      allow delete: if true;
+    }
+
+    // ── DENY ALL UNLISTED COLLECTIONS ──
+    // Any collection not explicitly matched above is fully denied.
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
     }
   }
 }

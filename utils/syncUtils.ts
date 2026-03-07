@@ -3,8 +3,9 @@ import { jsPDF } from 'jspdf';
 import * as XLSX from 'xlsx';
 // @ts-ignore
 import html2pdf from 'html2pdf.js';
-import { syncFile } from '../googleDriveService';
+import { syncFileWithRetry } from '../googleDriveService';
 import { Course, Assessment, Question, Submission, Student, UniversitySettings, Mark } from '../types';
+import { sanitizeHtml, escapeHtml } from './sanitize';
 
 /**
  * Generates and Syncs Question Paper to Drive
@@ -24,17 +25,17 @@ export const syncQuestionPaper = async (
         <div style="font-family: 'Times New Roman', serif; padding: 40px; color: #000000 !important; background: white; -webkit-print-color-adjust: exact;">
             <div style="text-align: center; margin-bottom: 20px;">
                 ${settings.headerImageUrl ? `<img src="${settings.headerImageUrl}" style="max-width: 100%; max-height: 80px; object-fit: contain; margin-bottom: 10px;" />` : ''}
-                <h1 style="font-size: 18pt; margin: 0; font-weight: bold; text-transform: uppercase;">${settings.name || 'UNIVERSITY NAME'}</h1>
-                <h2 style="font-size: 14pt; margin: 5px 0; font-weight: bold;">${settings.school || 'SCHOOL NAME'}</h2>
-                <h3 style="font-size: 12pt; margin: 5px 0; font-weight: bold; text-transform: uppercase;">${assessment.type}</h3>
+                <h1 style="font-size: 18pt; margin: 0; font-weight: bold; text-transform: uppercase;">${escapeHtml(settings.name || 'UNIVERSITY NAME')}</h1>
+                <h2 style="font-size: 14pt; margin: 5px 0; font-weight: bold;">${escapeHtml(settings.school || 'SCHOOL NAME')}</h2>
+                <h3 style="font-size: 12pt; margin: 5px 0; font-weight: bold; text-transform: uppercase;">${escapeHtml(assessment.type)}</h3>
                 <h4 style="font-size: 12pt; margin: 10px 0; font-weight: bold; text-decoration: underline;">CLASS TEST QUESTION PAPER</h4>
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px 40px; margin-bottom: 30px; font-size: 11pt;">
-                <div><strong>Course:</strong> ${course.title}</div>
-                <div><strong>Code:</strong> ${course.code}</div>
+                <div><strong>Course:</strong> ${escapeHtml(course.title)}</div>
+                <div><strong>Code:</strong> ${escapeHtml(course.code)}</div>
                 <div><strong>Semester:</strong> ${course.semester}</div>
-                <div><strong>Scheme:</strong> ${assessment.type}</div>
+                <div><strong>Scheme:</strong> ${escapeHtml(assessment.type)}</div>
                 <div><strong>Max Marks:</strong> ${assessment.maxScore}</div>
                 <div><strong>Time:</strong> ${assessment.timeLimit || 120} Minutes</div>
             </div>
@@ -43,7 +44,7 @@ export const syncQuestionPaper = async (
                 ${questions.map((q, i) => `
                     <div style="margin-bottom: 20px; page-break-inside: avoid;">
                         <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-                            <div style="flex: 1; padding-right: 20px;"><strong>Q${i + 1}.</strong> ${q.text}</div>
+                            <div style="flex: 1; padding-right: 20px;"><strong>Q${i + 1}.</strong> ${sanitizeHtml(q.text)}</div>
                             <div style="font-weight: bold;">[${q.marks}]</div>
                         </div>
                     </div>
@@ -65,7 +66,7 @@ export const syncQuestionPaper = async (
     const path = [facultyName, 'Question Papers', `${course.code}_${course.title}`, assessment.type];
 
     // Pass existingFileId to ensure update instead of duplicate
-    return await syncFile(blob, fileName, path, scriptUrl, existingFileId);
+    return await syncFileWithRetry(blob, fileName, path, scriptUrl, existingFileId);
 };
 
 /**
@@ -83,7 +84,7 @@ export const syncQuestionPaperData = async (
     const path = [facultyName, 'Question Papers', `${course.code}_${course.title}`, assessment.type];
     const blob = new Blob([JSON.stringify(questions, null, 2)], { type: 'application/json' });
     // Pass existingFileId
-    return await syncFile(blob, fileName, path, scriptUrl, existingFileId);
+    return await syncFileWithRetry(blob, fileName, path, scriptUrl, existingFileId);
 };
 
 /**
@@ -104,17 +105,17 @@ export const syncSubmission = async (
         <div style="font-family: 'Times New Roman', serif; padding: 40px; color: #000000 !important; background: white; -webkit-print-color-adjust: exact;">
             <div style="text-align: center; margin-bottom: 20px;">
                 ${settings.headerImageUrl ? `<img src="${settings.headerImageUrl}" style="max-width: 100%; max-height: 80px; object-fit: contain; margin-bottom: 10px;" />` : ''}
-                <h1 style="font-size: 18pt; margin: 0; font-weight: bold; text-transform: uppercase;">${settings.name || 'UNIVERSITY NAME'}</h1>
-                <h2 style="font-size: 14pt; margin: 5px 0; font-weight: bold;">${settings.school || 'SCHOOL NAME'}</h2>
-                <h3 style="font-size: 12pt; margin: 5px 0; font-weight: bold; text-transform: uppercase;">${assessment.type}</h3>
+                <h1 style="font-size: 18pt; margin: 0; font-weight: bold; text-transform: uppercase;">${escapeHtml(settings.name || 'UNIVERSITY NAME')}</h1>
+                <h2 style="font-size: 14pt; margin: 5px 0; font-weight: bold;">${escapeHtml(settings.school || 'SCHOOL NAME')}</h2>
+                <h3 style="font-size: 12pt; margin: 5px 0; font-weight: bold; text-transform: uppercase;">${escapeHtml(assessment.type)}</h3>
                 <h4 style="font-size: 12pt; margin: 10px 0; font-weight: bold; text-decoration: underline;">STUDENT SUBMISSION REPORT</h4>
             </div>
             
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px 40px; margin-bottom: 30px; font-size: 11pt;">
-                <div><strong>Student Name:</strong> ${student.name}</div>
-                <div><strong>PRF No:</strong> ${student.prfId}</div>
-                <div><strong>Subject:</strong> ${course.title}</div>
-                <div><strong>Code:</strong> ${course.code}</div>
+                <div><strong>Student Name:</strong> ${escapeHtml(student.name)}</div>
+                <div><strong>PRF No:</strong> ${escapeHtml(student.prfId)}</div>
+                <div><strong>Subject:</strong> ${escapeHtml(course.title)}</div>
+                <div><strong>Code:</strong> ${escapeHtml(course.code)}</div>
                 <div><strong>Semester:</strong> ${course.semester}</div>
                 <div><strong>Date:</strong> ${new Date().toLocaleDateString()}</div>
             </div>
@@ -125,8 +126,8 @@ export const syncSubmission = async (
         const questionText = question ? question.text : `Question ID: ${qId}`;
         return `
                     <div style="margin-bottom: 20px; page-break-inside: avoid;">
-                        <div style="font-weight: bold; margin-bottom: 5px; color: #000000;">Q. ${questionText}</div>
-                        <div style="padding-top: 5px; font-style: normal; white-space: pre-wrap; color: #000000; padding-left: 15px;">${ans}</div>
+                        <div style="font-weight: bold; margin-bottom: 5px; color: #000000;">Q. ${sanitizeHtml(questionText)}</div>
+                        <div style="padding-top: 5px; font-style: normal; white-space: pre-wrap; color: #000000; padding-left: 15px;">${sanitizeHtml(String(ans))}</div>
                     </div>
                     `;
     }).join('')}
@@ -145,7 +146,7 @@ export const syncSubmission = async (
     // Folder Structure: Faculty Name > Document Type > Subject > Component
     const path = [facultyName, 'Submissions', `${course.code}_${course.title}`, assessment.type];
 
-    return await syncFile(blob, fileName, path, scriptUrl, submission.driveFileId);
+    return await syncFileWithRetry(blob, fileName, path, scriptUrl, submission.driveFileId);
 };
 /**
  * Generates and Syncs Marksheet to Drive (NIU Format)
@@ -263,5 +264,5 @@ export const syncMarksheet = async (
     const fileName = `${course.code}_Evaluation_Report.xlsx`.replace(/[^a-z0-9._-]/gi, '_');
     const path = [facultyName, 'Score Reports', `${course.code}_${course.title}`];
 
-    return await syncFile(blob, fileName, path, scriptUrl, course.marksheetDriveId);
+    return await syncFileWithRetry(blob, fileName, path, scriptUrl, course.marksheetDriveId);
 };
