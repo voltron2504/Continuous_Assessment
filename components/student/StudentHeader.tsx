@@ -32,11 +32,15 @@ const StudentHeader: React.FC<StudentHeaderProps> = ({
 
   return (
     <header className={`flex items-center justify-between border-b backdrop-blur-3xl px-5 md:px-12 py-5 sticky top-0 z-50 ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white/60 border-slate-200'}`}>
-      <div className="flex items-center gap-3">
-        <div className="size-10 bg-primary rounded-xl flex items-center justify-center shadow-lg text-slate-950 font-bold text-sm">CA</div>
-        <div className="flex flex-col">
-          <h2 className="text-lg md:text-xl font-black tracking-tighter">Hello, {user?.name?.split(' ')[0] || 'Student'}</h2>
-          <p className={`text-[10px] font-black uppercase tracking-[0.2em] ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>{user?.prfId} &bull; SEM {user?.semester}</p>
+      <div className="flex items-center gap-3 md:gap-4">
+        <div className="size-10 bg-primary rounded-xl hidden md:flex items-center justify-center shadow-lg text-slate-950 font-bold text-sm">CA</div>
+        <div className="flex items-center gap-3 md:gap-4">
+          <h2 className="text-lg md:text-xl font-black tracking-tighter uppercase">Student Portal</h2>
+          <div className={`h-8 w-px hidden sm:block ${isDarkMode ? 'bg-slate-700' : 'bg-slate-300'}`}></div>
+          <div className="flex flex-col">
+            <h3 className="text-sm md:text-base font-bold tracking-tight">{user?.name}</h3>
+            <p className={`text-[9px] md:text-[10px] font-black uppercase tracking-[0.2em] ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>{user?.prfId} &bull; SEM {user?.semester}</p>
+          </div>
         </div>
       </div>
 

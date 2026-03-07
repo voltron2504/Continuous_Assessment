@@ -27,7 +27,9 @@ const getPreloadedData = () => {
 export default function App() {
   const { 
     view, setView, user, setUser, isDarkMode, setIsDarkMode, 
-    settings, faculty, students,
+    settings, faculty, students, courses, assessments,
+    marksMap, submissionsMap, questionsMap,
+    attemptExam, changePassword, changeAvatar,
     isLoading: isAppContextLoading,
     logout
   } = useAppContext();
@@ -221,10 +223,24 @@ export default function App() {
 
         {view === 'student' && (
           <ErrorBoundary boundaryName="Student Portal" onRecover={() => setView('gateway')}>
-            <StudentPortal
-              isDarkMode={isDarkMode}
-              onToggleTheme={toggleTheme}
-            />
+            {user && (
+              <StudentPortal
+                user={user}
+                courses={courses}
+                assessments={assessments}
+                marks={marksMap}
+                submissions={submissionsMap}
+                questions={questionsMap}
+                faculty={faculty}
+                isDarkMode={isDarkMode}
+                onToggleTheme={toggleTheme}
+                onLogout={handleLogout}
+                onAttemptExam={attemptExam}
+                onChangePassword={changePassword}
+                onChangeAvatar={changeAvatar}
+                settings={settings}
+              />
+            )}
           </ErrorBoundary>
         )}
       </Suspense>

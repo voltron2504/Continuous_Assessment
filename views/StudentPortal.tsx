@@ -28,7 +28,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   const [examState, setExamState] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [activeTab, setActiveTab] = useState<'tracks' | 'settings'>('tracks');
-  const [activeSubjectFilter, setActiveSubjectFilter] = useState<string>('All');
+  const [activeSubjectFilter, setActiveSubjectFilter] = useState<string>('');
   const deviceType = useDeviceType();
   const isMobile = deviceType === 'mobile';
   const isTablet = deviceType === 'tablet';
@@ -396,6 +396,50 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
       }
     };
   }, [examState, questions, settings]);
+
+  const safeCourses = Array.isArray(courses) ? courses : [];
+  const safeAssessments = Array.isArray(assessments) ? assessments : [];
+  const allStudentCourses = safeCourses.filter(c => {
+    if (c.programId !== user.programId) return false;
+    if (c.semester !== user.semester) return false;
+    if (user.specialization && c.specialization && c.specialization !== user.specialization) return false;
+    if (user.year && c.year && c.year !== user.year) return false;
+    return true;
+  });
+  const assignedCourseIds = new Set(allStudentCourses.map(c => c.id));
+
+  useEffect(() => {
+    if (allStudentCourses.length === 0) {
+      if (activeSubjectFilter !== '') setActiveSubjectFilter('');
+      return;
+    }
+
+    const filterIsAssigned = allStudentCourses.some(c => c.id === activeSubjectFilter);
+    if (!filterIsAssigned) {
+      setActiveSubjectFilter(allStudentCourses[0].id);
+    }
+  }, [allStudentCourses, activeSubjectFilter]);
+
+  const pendingAssessmentsUnfiltered = safeAssessments.filter(a => {
+    if (!assignedCourseIds.has(a.courseId)) return false;
+    const course = safeCourses.find(c => c.id === a.courseId);
+    if (!course || isDirectMarkingComponent(a.type)) return false;
+    const sub = submissions[`${a.id}_${user.id}`];
+    const mark = marks[`${a.id}_${user.id}`];
+    const isAttemptLocked = sub && sub.attempts >= 1;
+    const isPastDeadline = a.deadline ? new Date(a.deadline) < new Date() : false;
+    return !mark && !isAttemptLocked && (!isPastDeadline || !sub);
+  });
+
+  const completedAssessmentsUnfiltered = safeAssessments.filter(a => {
+    if (!assignedCourseIds.has(a.courseId)) return false;
+    const course = safeCourses.find(c => c.id === a.courseId);
+    if (!course || isDirectMarkingComponent(a.type)) return false;
+    const sub = submissions[`${a.id}_${user.id}`];
+    const mark = marks[`${a.id}_${user.id}`];
+    const isAttemptLocked = sub && sub.attempts >= 1;
+    return !!mark || !!(sub && isAttemptLocked);
+  });
 
   if (viewingResultId) {
     const assessment = assessments.find(a => a.id === viewingResultId);
@@ -826,15 +870,9 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
       )}
 
       <main className="w-full px-5 md:px-12 py-8 md:py-12 space-y-10 md:space-y-12">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-8">
-          <div className="w-full relative">
-            <div className="flex gap-3 overflow-x-auto pb-2 custom-scrollbar items-center">
-              <button
-                onClick={() => setActiveSubjectFilter('All')}
-                className={`shrink-0 px-6 py-3 rounded-full font-black text-xs uppercase tracking-widest transition-all ${activeSubjectFilter === 'All' ? 'bg-primary text-slate-900 shadow-md' : (isDarkMode ? 'bg-slate-800 text-slate-400 hover:bg-slate-700' : 'bg-white text-slate-500 hover:bg-slate-200 border border-slate-200')}`}
-              >
-                All Subjects
-              </button>
+        <div className="flex flex-col lg:flex-row justify-between items-start gap-8">
+          <div className="w-full lg:flex-1 relative">
+            <div className="flex gap-3 overflow-x-auto pt-2 pb-4 px-1 custom-scrollbar items-center">
               {allStudentCourses.map((course: any) => {
                 const hasPending = pendingAssessmentsUnfiltered.some((a: any) => a.courseId === course.id);
                 return (
@@ -857,7 +895,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
           </div>
 
           {/* Exam Instructions Panel */}
-          <div className={`w-full md:w-auto flex-1 max-w-2xl p-5 rounded-[1.5rem] border animate-in slide-in-from-right duration-500 delay-200 ${isDarkMode ? 'bg-red-500/10 border-red-500/20' : 'bg-red-50 border-red-100 shadow-sm'}`}>
+          <div className={`w-full lg:w-[320px] xl:w-[400px] shrink-0 p-5 rounded-[1.5rem] border animate-in slide-in-from-right duration-500 delay-200 ${isDarkMode ? 'bg-red-500/10 border-red-500/20' : 'bg-red-50 border-red-100 shadow-sm'}`}>
             <div className="flex items-center gap-2 mb-3">
               <span className={`material-symbols-outlined text-lg ${isDarkMode ? 'text-red-400' : 'text-red-500'}`}>gpp_maybe</span>
               <h4 className={`text-[10px] font-black uppercase tracking-widest ${isDarkMode ? 'text-red-400/80' : 'text-red-600/80'}`}>Mandatory Exam Guidelines</h4>
@@ -881,29 +919,23 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
         </div>
 
         {activeTab === 'tracks' ? (() => {
-          const allStudentCourses = courses.filter(c => c.programId === user.programId && c.semester === user.semester);
+          const selectedCourseId = activeSubjectFilter || allStudentCourses[0]?.id || '';
+          const pendingAssessments = selectedCourseId
+            ? pendingAssessmentsUnfiltered.filter(a => a.courseId === selectedCourseId)
+            : [];
+          const completedAssessments = selectedCourseId
+            ? completedAssessmentsUnfiltered.filter(a => a.courseId === selectedCourseId)
+            : [];
 
-          const pendingAssessmentsUnfiltered = assessments.filter(a => {
-            const course = courses.find(c => c.id === a.courseId);
-            if (!course || isDirectMarkingComponent(a.type)) return false;
-            const sub = submissions[`${a.id}_${user.id}`];
-            const mark = marks[`${a.id}_${user.id}`];
-            const isAttemptLocked = sub && sub.attempts >= 1;
-            const isPastDeadline = a.deadline ? new Date(a.deadline) < new Date() : false;
-            return !mark && !isAttemptLocked && (!isPastDeadline || !sub);
-          });
-
-          const completedAssessmentsUnfiltered = assessments.filter(a => {
-            const course = courses.find(c => c.id === a.courseId);
-            if (!course || isDirectMarkingComponent(a.type)) return false;
-            const sub = submissions[`${a.id}_${user.id}`];
-            const mark = marks[`${a.id}_${user.id}`];
-            const isAttemptLocked = sub && sub.attempts >= 1;
-            return mark || (sub && isAttemptLocked);
-          });
-
-          const pendingAssessments = pendingAssessmentsUnfiltered.filter(a => activeSubjectFilter === 'All' || a.courseId === activeSubjectFilter);
-          const completedAssessments = completedAssessmentsUnfiltered.filter(a => activeSubjectFilter === 'All' || a.courseId === activeSubjectFilter);
+          if (allStudentCourses.length === 0) {
+            return (
+              <div className={`p-8 md:p-12 rounded-[2rem] border text-center ${isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-300' : 'bg-white border-slate-200 text-slate-600'}`}>
+                <span className="material-symbols-outlined text-5xl opacity-50">menu_book</span>
+                <h3 className="mt-4 text-lg font-black">No Assigned Subjects</h3>
+                <p className="mt-2 text-sm">No courses are currently assigned to your program, semester, specialization, and session.</p>
+              </div>
+            );
+          }
 
           return (
             <div className="space-y-8">

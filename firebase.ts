@@ -22,7 +22,7 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
-export const dbPersistenceReady = enableMultiTabIndexedDbPersistence(db)
+export const dbPersistenceReady = enableIndexedDbPersistence(db)
   .then(() => {
     console.info("[Firestore] IndexedDB persistence enabled (single-tab).");
     return true;

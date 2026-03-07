@@ -4,6 +4,7 @@ import AssessmentWizard from '../components/AssessmentWizard';
 import DocumentGrader from '../components/DocumentGrader';
 import { generateStudentEvaluationReport } from '../utils/excelGenerator';
 import { useAppContext } from '../context/AppContext';
+import { useDeviceType } from '../hooks/useDeviceType';
 import { toastError } from '../utils/toast';
 
 interface FacultyPortalProps {
@@ -29,6 +30,9 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({
   const [editingAssessment, setEditingAssessment] = useState<Assessment | null>(null);
   const [gradingState, setGradingState] = useState<{ aId: string, sId: string } | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  const deviceType = useDeviceType();
+  const isMobile = deviceType === 'mobile' || deviceType === 'tablet';
 
   // Only show courses assigned to this faculty member in the selection grid
   const myCourses = courses.filter(c => c.facultyId === user.id);
