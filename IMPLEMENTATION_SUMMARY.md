@@ -3,7 +3,9 @@
 ## 🎯 All Critical Fixes Successfully Implemented
 
 ### **1. StudentPortal.tsx** ✅
+
 **Changes:**
+
 - Added `isDirectMarkingComponent()` helper to identify Viva/Attendance
 - Added `isReportComponent()` helper for Field Visit/Literature Review/Student Activities
 - **Hidden direct marking components** from student view (Viva, Attendance)
@@ -15,7 +17,9 @@
 ---
 
 ### **2. FacultyPortal.tsx** ✅
+
 **Changes:**
+
 - Excel export completely rewritten to match **exact NIU template format**
 - Header rows include: University name, School name, Faculty name, Course, Semester
 - Column headers match template: "Continuous Internal Assessment (Theory)"
@@ -29,7 +33,9 @@
 ---
 
 ### **3. utils/syncUtils.ts** ✅
+
 **Changes:**
+
 - `syncMarksheet()` function rewritten to generate NIU-format Excel
 - Uses `aoa_to_sheet` (array of arrays) instead of JSON
 - Proper header structure with merged cells concept
@@ -42,7 +48,9 @@
 ---
 
 ### **4. AdminPortal.tsx** ✅
+
 **Changes:**
+
 - Added **validation**: Sum of component max marks vs CIA total (shows warning)
 - Added `onUnlockMark` prop interface
 - **Marks Center tab** now displays finalized marks with unlock buttons
@@ -55,7 +63,9 @@
 ---
 
 ### **5. DocumentGrader.tsx** ✅
+
 **Changes:**
+
 - Added **Task Instructions** panel for report-based components
 - Specific instructions for: Field Visit, Student Activities, Literature Review, Book Review
 - MCQ inputs **disabled after auto-grading** with visual styling (grayed out, cursor-not-allowed)
@@ -67,7 +77,9 @@
 ---
 
 ### **6. AssessmentWizard.tsx** ✅
+
 **Changes:**
+
 - Added **marks validation**: Individual question marks ≤ component max
 - Added validation: Total question marks ≤ component max
 - Clear error messages displayed in validation panel
@@ -78,7 +90,9 @@
 ---
 
 ### **7. App.tsx** ✅
+
 **Changes:**
+
 - Imported `bcryptjs` for password hashing
 - `handleUpdateAdminPassword()` now **hashes passwords** with bcrypt (salt rounds: 10)
 - `handleLogin()` made async to support bcrypt comparison
@@ -91,7 +105,9 @@
 ---
 
 ### **8. Gateway.tsx** ✅
+
 **Changes:**
+
 - Updated `GatewayProps` interface: `onLogin` returns `Promise`
 - `handleEnter()` made async with `await` on login calls
 - `handleGoogleLogin()` awaits faculty login
@@ -104,6 +120,7 @@
 ## 📊 Excel Format Implementation
 
 ### **NIU Template Structure:**
+
 ```
 Row 1: [blank] NOIDA INTERNATIONAL UNIVERSITY
 Row 2: [blank] SCHOOL OF ENGINEERING & TECHNOLOGY
@@ -118,6 +135,7 @@ Row 10+: Student data rows
 ```
 
 ### **Component Order (9 Standard):**
+
 1. Quiz (4 Marks)
 2. Open Book Test (4 Marks)
 3. Internal Viva-voce (4 Marks)
@@ -135,6 +153,7 @@ Row 10+: Student data rows
 ## 🔐 Security Enhancements
 
 ### **Password Hashing:**
+
 - **Algorithm:** bcrypt with salt rounds = 10
 - **Storage:** Hashed passwords stored in Firestore
 - **Verification:** `bcrypt.compare()` for login
@@ -142,6 +161,7 @@ Row 10+: Student data rows
 - **Fallback:** Plain text comparison for legacy passwords
 
 ### **Admin Unlock Feature:**
+
 - Admin can unlock finalized marks from **Data Downloads > Marks Center** tab
 - Confirmation dialog before unlocking
 - Updates mark status to `isFinalized: false`
@@ -153,6 +173,7 @@ Row 10+: Student data rows
 ## 🎨 UI/UX Improvements
 
 ### **Dark Mode Support:**
+
 - All new components support dark mode
 - Proper contrast ratios for readability
 - Consistent color scheme:
@@ -161,17 +182,18 @@ Row 10+: Student data rows
   - Accent: teal-400, amber-400, rose-400
 
 ### **Component-Specific Behavior:**
-| Component Type | Student View | Paste Allowed | Auto-Grade | Faculty Entry |
-|----------------|--------------|---------------|------------|---------------|
-| Quiz | ✅ Visible | ❌ Blocked | ✅ Yes | Read-only |
-| Class Test | ✅ Visible | ❌ Blocked | ❌ No | Manual |
-| Open Book | ✅ Visible | ❌ Blocked | ❌ No | Manual |
-| Home Assignment | ✅ Visible | ❌ Blocked | ❌ No | Manual |
-| Field Visit | ✅ Visible | ✅ Allowed | ❌ No | Manual |
-| Student Activities | ✅ Visible | ✅ Allowed | ❌ No | Manual |
-| Literature Review | ✅ Visible | ✅ Allowed | ❌ No | Manual |
-| Viva | ❌ Hidden | N/A | ❌ No | Direct entry |
-| Attendance | ❌ Hidden | N/A | ❌ No | Direct entry |
+
+| Component Type     | Student View | Paste Allowed | Auto-Grade | Faculty Entry |
+| ------------------ | ------------ | ------------- | ---------- | ------------- |
+| Quiz               | ✅ Visible   | ❌ Blocked    | ✅ Yes     | Read-only     |
+| Class Test         | ✅ Visible   | ❌ Blocked    | ❌ No      | Manual        |
+| Open Book          | ✅ Visible   | ❌ Blocked    | ❌ No      | Manual        |
+| Home Assignment    | ✅ Visible   | ❌ Blocked    | ❌ No      | Manual        |
+| Field Visit        | ✅ Visible   | ✅ Allowed    | ❌ No      | Manual        |
+| Student Activities | ✅ Visible   | ✅ Allowed    | ❌ No      | Manual        |
+| Literature Review  | ✅ Visible   | ✅ Allowed    | ❌ No      | Manual        |
+| Viva               | ❌ Hidden    | N/A           | ❌ No      | Direct entry  |
+| Attendance         | ❌ Hidden    | N/A           | ❌ No      | Direct entry  |
 
 ---
 
@@ -207,6 +229,7 @@ Row 10+: Student data rows
 ## 🔄 Migration Notes
 
 ### **For Existing Deployments:**
+
 1. **Admin Password:** First login after update will use plain text. Change password in Settings to enable encryption.
 2. **Excel Format:** Old exports won't match new format. Re-export marksheets after update.
 3. **Finalized Marks:** Existing finalized marks can be unlocked by admin if needed.
@@ -217,6 +240,7 @@ Row 10+: Student data rows
 ## 📝 Testing Recommendations
 
 ### **Admin Portal:**
+
 1. Login with existing password (plain text)
 2. Change password in Settings
 3. Logout and login with new password (hashed)
@@ -225,6 +249,7 @@ Row 10+: Student data rows
 6. Test unlock functionality
 
 ### **Faculty Portal:**
+
 1. Create assessment with 4-mark questions
 2. Verify total marks validation
 3. Export Excel and verify format matches NIU template
@@ -232,6 +257,7 @@ Row 10+: Student data rows
 5. Verify marks are locked after finalization
 
 ### **Student Portal:**
+
 1. Verify Viva/Attendance are hidden
 2. Test paste blocking on Quiz/Class Test
 3. Test paste allowed on Field Visit/Literature Review

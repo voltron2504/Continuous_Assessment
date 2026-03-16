@@ -1,0 +1,8 @@
+node_modules/
+dist/
+build/
+.vite/
+.firebase/
+coverage/
+functions/lib/
+package-lock.json

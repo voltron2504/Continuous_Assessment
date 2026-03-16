@@ -18,12 +18,12 @@
    ============================ */
 
 @media (max-width: 767px) {
-  
   /* ---------------------
      Base Mobile Resets
      --------------------- */
-  
-  html, body {
+
+  html,
+  body {
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
   }
@@ -36,7 +36,7 @@
   /* ---------------------
      Shared Mobile UI
      --------------------- */
-  
+
   /* Spacer to prevent content from hiding behind the BottomNav */
   .mobile-bottom-nav-spacer {
     height: 96px; /* 56px nav + padding */
@@ -58,14 +58,14 @@
   }
 
   /* Hide Desktop Elements */
-  .mobile-hide { 
-    display: none !important; 
+  .mobile-hide {
+    display: none !important;
   }
-  
+
   /* ---------------------
      Gateway / Login Page Mobile
      --------------------- */
-  
+
   .gateway-mobile-container {
     padding: 1rem;
     min-height: 100dvh;
@@ -77,12 +77,12 @@
   /* ---------------------
      Admin Portal Mobile
      --------------------- */
-  
+
   /* Hide sidebar on mobile */
   .admin-desktop-sidebar {
     display: none !important;
   }
-  
+
   /* Admin main content needs to take full width and add nav spacer */
   .admin-main-wrapper {
     width: 100% !important;
@@ -98,12 +98,12 @@
   /* ---------------------
      Faculty Portal Mobile
      --------------------- */
-  
+
   /* Course cards stack */
   .faculty-course-grid {
     grid-template-columns: 1fr !important;
   }
-  
+
   /* Assessment Wizard Overlay */
   .faculty-assessment-wizard {
     position: fixed;
@@ -128,7 +128,7 @@
     align-items: flex-start !important;
     gap: 1rem;
   }
-  
+
   /* Full width upload button on mobile */
   .student-upload-btn-container {
     width: 100% !important;
@@ -143,7 +143,7 @@
   /* ---------------------
      Scrollbar Hide for Mobile
      --------------------- */
-  
+
   .mobile-hide-scrollbar {
     -ms-overflow-style: none;
     scrollbar-width: none;
@@ -152,7 +152,6 @@
   .mobile-hide-scrollbar::-webkit-scrollbar {
     display: none;
   }
-
 }
 
 /* ============================

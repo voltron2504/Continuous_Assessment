@@ -1,5 +1,18 @@
 {
   "projects": {
     "default": "continuous-assess-672266-650e7"
-  }
+  },
+  "targets": {
+    "continuous-assess-672266-650e7": {
+      "hosting": {
+        "app-v1": [
+          "continuous-asses"
+        ],
+        "app-v2": [
+          "continuous-assess-672266-650e7"
+        ]
+      }
+    }
+  },
+  "etags": {}
 }

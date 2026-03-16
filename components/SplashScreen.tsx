@@ -11,9 +11,9 @@ interface SplashScreenProps {
 const SplashScreen: React.FC<SplashScreenProps> = ({
   onComplete,
   duration = 2000,
-  universityName = "Continuous Assessment Portal",
+  universityName = 'Continuous Assessment Portal',
   logoUrl,
-  logoPreloaded = false
+  logoPreloaded = false,
 }) => {
   const [isExiting, setIsExiting] = useState(false);
   // If logo is pre-loaded or no logo URL, consider it ready immediately
@@ -26,6 +26,15 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
       img.onload = () => setLogoLoaded(true);
       img.onerror = () => setLogoLoaded(true); // Continue even if logo fails to load
       img.src = logoUrl;
+
+      // Fail-safe: if the request hangs, continue to the app anyway.
+      const logoLoadTimeout = setTimeout(() => {
+        setLogoLoaded(true);
+      }, 1200);
+
+      return () => {
+        clearTimeout(logoLoadTimeout);
+      };
     }
   }, [logoUrl, logoPreloaded]);
 
@@ -48,8 +57,9 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
   }, [duration, onComplete, logoLoaded]);
 
   return (
-    <div className={`fixed inset-0 z-[9999] flex items-center justify-center overflow-hidden transition-opacity duration-500 ${isExiting ? 'opacity-0' : 'opacity-100'}`}>
-
+    <div
+      className={`fixed inset-0 z-[9999] flex items-center justify-center overflow-hidden transition-opacity duration-500 ${isExiting ? 'opacity-0' : 'opacity-100'}`}
+    >
       {/* Animated Abstract Gradient Background */}
       <div className="absolute inset-0 bg-[#030712]">
         {/* Primary gradient orb */}
@@ -65,18 +75,22 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
         <div className="absolute inset-0 bg-gradient-to-t from-[#030712] via-transparent to-[#030712]/50" />
 
         {/* Animated grid lines */}
-        <div className="absolute inset-0 opacity-[0.03]" style={{
-          backgroundImage: `linear-gradient(rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.1) 1px, transparent 1px)`,
-          backgroundSize: '50px 50px',
-          animation: 'grid-move 20s linear infinite'
-        }} />
+        <div
+          className="absolute inset-0 opacity-[0.03]"
+          style={{
+            backgroundImage: `linear-gradient(rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.1) 1px, transparent 1px)`,
+            backgroundSize: '50px 50px',
+            animation: 'grid-move 20s linear infinite',
+          }}
+        />
       </div>
 
       {/* Content Container */}
       <div className="relative z-10 flex flex-col items-center">
-
         {/* Logo with glow effect */}
-        <div className={`relative mb-10 transition-all duration-700 ${isExiting ? 'scale-110 opacity-0' : 'scale-100 opacity-100'}`}>
+        <div
+          className={`relative mb-10 transition-all duration-700 ${isExiting ? 'scale-110 opacity-0' : 'scale-100 opacity-100'}`}
+        >
           {/* Glow ring */}
           <div className="absolute inset-0 w-40 h-40 md:w-48 md:h-48 rounded-3xl bg-gradient-to-br from-teal-400 to-cyan-500 blur-xl opacity-60 animate-pulse" />
 
@@ -93,7 +107,9 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
         </div>
 
         {/* Welcome Text */}
-        <div className={`text-center transition-all duration-700 delay-200 ${isExiting ? 'translate-y-4 opacity-0' : 'translate-y-0 opacity-100'}`}>
+        <div
+          className={`text-center transition-all duration-700 delay-200 ${isExiting ? 'translate-y-4 opacity-0' : 'translate-y-0 opacity-100'}`}
+        >
           <h1 className="text-4xl md:text-6xl font-bold text-white mb-4 tracking-tight animate-text-reveal">
             Welcome
           </h1>
@@ -103,7 +119,9 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
         </div>
 
         {/* Loading indicator */}
-        <div className={`mt-10 transition-all duration-500 delay-300 ${isExiting ? 'opacity-0' : 'opacity-100'}`}>
+        <div
+          className={`mt-10 transition-all duration-500 delay-300 ${isExiting ? 'opacity-0' : 'opacity-100'}`}
+        >
           <div className="flex items-center gap-2">
             <div className="w-2 h-2 rounded-full bg-teal-400 animate-bounce-1" />
             <div className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce-2" />

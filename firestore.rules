@@ -172,7 +172,7 @@ service cloud.firestore {
         if incomingData().keys().hasAll(['assessmentId', 'studentId', 'status', 'id'])
         && incomingData().assessmentId is string
         && incomingData().studentId is string
-        && incomingData().status in ['submitted', 'graded']
+        && incomingData().status in ['in_progress', 'submitted', 'graded']
         && incomingData().id is string;
 
       allow delete: if true;
@@ -208,6 +208,27 @@ service cloud.firestore {
         && incomingData().lastSavedAt is int;
 
       allow delete: if true;
+    }
+
+    // ── 12. AUDIT LOGS ──
+    // Immutable audit trail for critical admin/faculty/student actions.
+    match /auditLogs/{auditId} {
+      allow read: if true;
+
+      allow create:
+        if incomingData().keys().hasAll(['id', 'actorId', 'actorRole', 'action', 'entity', 'entityId', 'summary', 'createdAt'])
+        && incomingData().id is string
+        && incomingData().actorId is string
+        && incomingData().actorRole in ['admin', 'faculty', 'student', 'system']
+        && incomingData().action in ['create', 'update', 'delete', 'submit', 'grade_save', 'grade_finalize', 'unlock_marks', 'unlock_attempt', 'login', 'password_change', 'avatar_change']
+        && incomingData().entity is string
+        && incomingData().entityId is string
+        && incomingData().summary is string
+        && incomingData().summary.size() > 0
+        && incomingData().summary.size() <= 500
+        && incomingData().createdAt is string;
+
+      allow update, delete: if false;
     }
 
     // ── DENY ALL UNLISTED COLLECTIONS ──

@@ -1,6 +1,5 @@
-
 import React, { useState, useEffect, useRef } from 'react';
-import { Assessment, Question, AssessmentTemplate } from '../types';
+import { Assessment, Question } from '../types';
 import { useAppContext } from '../context/AppContext';
 import { toastError, toastInfo, toastSuccess } from '../utils/toast';
 
@@ -13,9 +12,20 @@ interface AssessmentWizardProps {
   defaultSubjectMaxScore?: number;
 }
 
-const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel, onSave, assessmentToEdit, questionsForAssessment, defaultSubjectMaxScore = 40 }) => {
-  const { assessmentTemplates, addAssessment, updateAssessment, addQuestions, updateQuestions } = useAppContext();
-  const initialTemplate = assessmentTemplates[0] || { id: 'custom', name: 'Custom', defaultMaxScore: 4 };
+const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
+  courseId,
+  onCancel,
+  onSave,
+  assessmentToEdit,
+  questionsForAssessment,
+  defaultSubjectMaxScore = 40,
+}) => {
+  const { assessmentTemplates } = useAppContext();
+  const initialTemplate = assessmentTemplates[0] || {
+    id: 'custom',
+    name: 'Custom',
+    defaultMaxScore: 4,
+  };
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [subjectMaxScore, setSubjectMaxScore] = useState(defaultSubjectMaxScore);
 
@@ -34,11 +44,15 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
 
   const [meta, setMeta] = useState({
     type: assessmentToEdit?.title || initialTemplate.name,
-    maxScore: assessmentToEdit?.maxScore || (initialTemplate.name.toLowerCase().includes('attendance') ? (defaultSubjectMaxScore / 10) * 2 : defaultSubjectMaxScore / 10),
+    maxScore:
+      assessmentToEdit?.maxScore ||
+      (initialTemplate.name.toLowerCase().includes('attendance')
+        ? (defaultSubjectMaxScore / 10) * 2
+        : defaultSubjectMaxScore / 10),
     date: assessmentToEdit?.date || new Date().toISOString().split('T')[0],
     timeLimit: assessmentToEdit?.timeLimit || 30,
     deadline: assessmentToEdit?.deadline || '',
-    allowNotesUpload: assessmentToEdit ? (assessmentToEdit.allowNotesUpload ?? false) : true
+    allowNotesUpload: assessmentToEdit ? (assessmentToEdit.allowNotesUpload ?? false) : true,
   });
 
   const group = getGroup(meta.type);
@@ -54,7 +68,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
         newMax = subjectMaxScore / 10;
       }
       // Round to 1 decimal if needed, but usually these are integers (4, 8)
-      setMeta(prev => ({ ...prev, maxScore: newMax }));
+      setMeta((prev) => ({ ...prev, maxScore: newMax }));
     }
   }, [subjectMaxScore, meta.type, assessmentToEdit]);
 
@@ -67,7 +81,17 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
     // Default Questions based on Group
     const g = getGroup(meta.type);
     if (g === 'B') return []; // No questions for Group B
-    if (g === 'C') return [{ id: `q_${Date.now()}`, text: 'Question 1', type: 'mcq', marks: meta.maxScore, options: ['', '', '', ''], correctAnswer: '' }];
+    if (g === 'C')
+      return [
+        {
+          id: `q_${Date.now()}`,
+          text: 'Question 1',
+          type: 'mcq',
+          marks: meta.maxScore,
+          options: ['', '', '', ''],
+          correctAnswer: '',
+        },
+      ];
     return [{ id: `q_${Date.now()}`, text: 'Question 1', type: 'long', marks: meta.maxScore }];
   };
 
@@ -75,7 +99,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
 
   // Sync questions when questionsForAssessment changes (for editing)
   useEffect(() => {
-    if (assessmentToEdit && questionsForAssessment && questionsForAssessment.length > 0) {
+    if (assessmentToEdit?.id && questionsForAssessment && questionsForAssessment.length > 0) {
       setQuestions(questionsForAssessment);
     }
   }, [assessmentToEdit?.id, questionsForAssessment]);
@@ -89,7 +113,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
         date: assessmentToEdit.date,
         timeLimit: assessmentToEdit.timeLimit || 30,
         deadline: assessmentToEdit.deadline || '',
-        allowNotesUpload: assessmentToEdit.allowNotesUpload ?? false
+        allowNotesUpload: assessmentToEdit.allowNotesUpload ?? false,
       });
     }
   }, [assessmentToEdit]);
@@ -101,7 +125,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
       id: `q_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       text: '',
       marks: 5,
-      type: 'long'
+      type: 'long',
     };
 
     if (g === 'C') {
@@ -124,10 +148,8 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
   };
 
   const updateQuestion = (idx: number, field: string, value: any) => {
-    setQuestions(prevQuestions =>
-      prevQuestions.map((q, i) =>
-        i === idx ? { ...q, [field]: value } : q
-      )
+    setQuestions((prevQuestions) =>
+      prevQuestions.map((q, i) => (i === idx ? { ...q, [field]: value } : q)),
     );
   };
 
@@ -150,37 +172,32 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
     if (newGroup === 'B') {
       setQuestions([]);
     } else if (newGroup === 'C') {
-      setQuestions([{
-        id: `q_${Date.now()}_quiz`,
-        text: 'Question 1',
-        type: 'mcq',
-        marks: newMaxScore / 4,
-        options: ['', '', '', ''],
-        correctAnswer: ''
-      }]);
+      setQuestions([
+        {
+          id: `q_${Date.now()}_quiz`,
+          text: 'Question 1',
+          type: 'mcq',
+          marks: newMaxScore / 4,
+          options: ['', '', '', ''],
+          correctAnswer: '',
+        },
+      ]);
     } else {
       // Group A and D defaults
-      setQuestions([{
-        id: `q_${Date.now()}_default`,
-        text: 'Question 1',
-        type: 'long',
-        marks: newMaxScore
-      }]);
+      setQuestions([
+        {
+          id: `q_${Date.now()}_default`,
+          text: 'Question 1',
+          type: 'long',
+          marks: newMaxScore,
+        },
+      ]);
     }
   };
 
   // Smart Fill - Parse questions from document text
   const parseQuestionsFromText = (text: string): Question[] => {
     const extractedQuestions: Question[] = [];
-
-    // Split by common patterns: numbered questions, Q1, Question 1, etc.
-    const patterns = [
-      /(?:^|\n)\s*(?:Q\.?\s*)?(\d+)[.\)]\s*(.+?)(?=(?:\n\s*(?:Q\.?\s*)?\d+[.\)]|\n\n|\$))/gis,
-      /(?:^|\n)\s*Question\s*(\d+)[:\.\)]\s*(.+?)(?=(?:\nQuestion\s*\d+|\n\n|\$))/gis,
-      /(?:^|\n)\s*(\d+)[.\)]\s*(.+?)(?:\[(\d+)\s*(?:marks?|pts?|points?)?\])?/gim,
-    ];
-
-    let matches: Question[] = [];
 
     // Try pattern matching first
     const lines = text.split('\n');
@@ -192,22 +209,25 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
       if (!trimmed) continue;
 
       // Check if line starts a new question
-      const questionMatch = trimmed.match(/^(?:Q\.?\s*)?(\d+)[.\)]\s*(.+)/i) ||
-        trimmed.match(/^Question\s*(\d+)[:\.\)]\s*(.+)/i);
+      const questionMatch =
+        trimmed.match(/^(?:Q\.?\s*)?(\d+)[.)]\s*(.+)/i) ||
+        trimmed.match(/^Question\s*(\d+)[:.)]\s*(.+)/i);
 
       if (questionMatch) {
         // Save previous question if exists
         if (currentQuestion) {
           const marksMatch = currentQuestion.match(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/i);
           const marks = marksMatch ? parseInt(marksMatch[1]) : 5;
-          const cleanText = currentQuestion.replace(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/gi, '').trim();
+          const cleanText = currentQuestion
+            .replace(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/gi, '')
+            .trim();
 
           if (cleanText.length > 3) {
             extractedQuestions.push({
               id: Date.now() + questionNumber,
               text: cleanText,
               type: cleanText.length > 200 ? 'long' : 'short', // Will be overridden by group logic later
-              marks: marks
+              marks: marks,
             });
           }
         }
@@ -224,7 +244,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
             id: Date.now() + extractedQuestions.length,
             text: trimmed,
             type: 'short', // Will be overridden by group logic later
-            marks: 5
+            marks: 5,
           });
         }
       }
@@ -234,29 +254,34 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
     if (currentQuestion) {
       const marksMatch = currentQuestion.match(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/i);
       const marks = marksMatch ? parseInt(marksMatch[1]) : 5;
-      const cleanText = currentQuestion.replace(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/gi, '').trim();
+      const cleanText = currentQuestion
+        .replace(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/gi, '')
+        .trim();
 
       if (cleanText.length > 3) {
         extractedQuestions.push({
           id: Date.now() + questionNumber,
           text: cleanText,
           type: cleanText.length > 200 ? 'long' : 'short', // Will be overridden by group logic later
-          marks: marks
+          marks: marks,
         });
       }
     }
 
     // If no patterns matched, try splitting by line and filtering valid questions
     if (extractedQuestions.length === 0) {
-      const sentences = text.split(/[.\n]+/).filter(s => s.trim().length > 10);
+      const sentences = text.split(/[.\n]+/).filter((s) => s.trim().length > 10);
       sentences.slice(0, 10).forEach((sentence, idx) => {
         const trimmed = sentence.trim();
-        if (trimmed.endsWith('?') || /^(what|why|how|explain|describe|define|discuss|compare|list|state|write)/i.test(trimmed)) {
+        if (
+          trimmed.endsWith('?') ||
+          /^(what|why|how|explain|describe|define|discuss|compare|list|state|write)/i.test(trimmed)
+        ) {
           extractedQuestions.push({
             id: Date.now() + idx,
             text: trimmed,
             type: 'short', // Will be overridden by group logic later
-            marks: 5
+            marks: 5,
           });
         }
       });
@@ -279,20 +304,21 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
       if (extracted.length > 0) {
         const g = getGroup(meta.type);
         // Enforce types based on group
-        const typedExtracted = extracted.map(q => {
+        const typedExtracted = extracted.map((q) => {
           const baseQ = { ...q };
           if (g === 'C') {
             baseQ.type = 'mcq';
             baseQ.options = ['', '', '', ''];
             baseQ.correctAnswer = '';
-          } else { // Group A or D
+          } else {
+            // Group A or D
             baseQ.type = 'long';
           }
           return baseQ;
         });
 
         // Merge with existing questions or replace empty ones
-        const hasOnlyEmptyQuestions = questions.every(q => !q.text.trim());
+        const hasOnlyEmptyQuestions = questions.every((q) => !q.text.trim());
 
         if (hasOnlyEmptyQuestions) {
           setQuestions(typedExtracted);
@@ -302,7 +328,9 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
 
         toastSuccess(`Smart Fill extracted ${typedExtracted.length} questions from the document.`);
       } else {
-        toastInfo('Could not extract questions. Ensure your document has numbered questions like "1. Question" or "Q1. Question".');
+        toastInfo(
+          'Could not extract questions. Ensure your document has numbered questions like "1. Question" or "Q1. Question".',
+        );
       }
     } catch (error) {
       console.error('Error reading file:', error);
@@ -321,7 +349,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
     if (group === 'B') return true;
 
     // Check if at least one question has text
-    const questionsWithText = questions.filter(q => q.text.trim().length > 0);
+    const questionsWithText = questions.filter((q) => q.text.trim().length > 0);
     if (questionsWithText.length === 0) {
       errors.push('At least one question is required with text content.');
     }
@@ -335,7 +363,9 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
         errors.push(`Question #${i + 1} must have marks greater than 0.`);
       }
       if (q.marks > meta.maxScore) {
-        errors.push(`Question #${i + 1} marks (${q.marks}) exceed component max marks (${meta.maxScore}).`);
+        errors.push(
+          `Question #${i + 1} marks (${q.marks}) exceed component max marks (${meta.maxScore}).`,
+        );
       }
     });
 
@@ -359,7 +389,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
     }
 
     // Filter out empty questions before saving, unless it's Group B (where questions are not expected)
-    const validQuestions = questions.filter(q => q.text.trim().length > 0 || group === 'B');
+    const validQuestions = questions.filter((q) => q.text.trim().length > 0 || group === 'B');
 
     const a: Assessment = {
       id: assessmentToEdit?.id || `ass_${Date.now()}`,
@@ -370,8 +400,9 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
       maxScore: meta.maxScore,
       status: 'completed',
       timeLimit: group === 'B' ? 0 : meta.timeLimit,
-      deadline: group === 'B' ? null : (meta.deadline || null),
-      allowNotesUpload: meta.allowNotesUpload
+      deadline: group === 'B' ? null : meta.deadline || null,
+      allowNotesUpload: meta.allowNotesUpload,
+      published: assessmentToEdit?.published ?? false,
     } as any;
 
     onSave?.(a, validQuestions);
@@ -383,13 +414,21 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
   return (
     <div className="bg-white dark:bg-slate-800 backdrop-blur-md rounded-3xl p-8 border border-white/60 dark:border-slate-700 shadow-xl animate-in zoom-in duration-300 w-full">
       <div className="flex justify-between items-center mb-6 lg:mb-8 border-b border-slate-100 dark:border-slate-700 pb-4">
-        <button onClick={onCancel} className="lg:hidden size-10 rounded-xl bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 flex items-center justify-center transition-colors mr-3 shrink-0">
-          <span className="material-symbols-outlined text-slate-600 dark:text-slate-300">arrow_back</span>
+        <button
+          onClick={onCancel}
+          className="lg:hidden size-10 rounded-xl bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 flex items-center justify-center transition-colors mr-3 shrink-0"
+        >
+          <span className="material-symbols-outlined text-slate-600 dark:text-slate-300">
+            arrow_back
+          </span>
         </button>
         <h3 className="text-xl lg:text-2xl font-black text-slate-800 dark:text-white uppercase tracking-tight flex-1 truncate">
           {assessmentToEdit ? 'Edit Assessment Unit' : 'Configure New Assessment'}
         </h3>
-        <button onClick={onCancel} className="hidden lg:flex size-10 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 items-center justify-center transition-colors">
+        <button
+          onClick={onCancel}
+          className="hidden lg:flex size-10 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 items-center justify-center transition-colors"
+        >
           <span className="material-symbols-outlined text-slate-400">close</span>
         </button>
       </div>
@@ -399,10 +438,15 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
           <div className="flex items-start gap-4">
             <span className="material-symbols-outlined text-red-500 mt-0.5">warning</span>
             <div className="flex-1">
-              <h4 className="font-black text-red-800 dark:text-red-300 text-sm uppercase tracking-wider mb-2">Attention Required</h4>
+              <h4 className="font-semibold text-red-800 dark:text-red-300 text-sm uppercase tracking-wider mb-2">
+                Attention Required
+              </h4>
               <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1">
                 {validationErrors.map((error, idx) => (
-                  <li key={idx} className="text-xs font-bold text-red-700 dark:text-red-400 flex items-center gap-2">
+                  <li
+                    key={idx}
+                    className="text-xs font-bold text-red-700 dark:text-red-400 flex items-center gap-2"
+                  >
                     <span className="size-1 bg-red-400 rounded-full shrink-0"></span>
                     {error}
                   </li>
@@ -418,7 +462,9 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
         <div className="w-full lg:w-2/5 space-y-6 lg:sticky lg:top-0">
           <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-[2rem] border border-slate-100 dark:border-slate-800 space-y-6 shadow-sm">
             <div>
-              <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-primary mb-3">Subject Total Max Marks</label>
+              <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-primary mb-3">
+                Subject Total Max Marks
+              </label>
               <div className="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700">
                 <div className="flex items-center gap-4">
                   <input
@@ -429,7 +475,9 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                   />
                   <p className="text-[10px] text-slate-500 font-bold leading-relaxed uppercase">
                     Auto-calculates Component Score: <br />
-                    <span className="text-primary">Attendance: {(subjectMaxScore / 10) * 2} • Others: {(subjectMaxScore / 10)}</span>
+                    <span className="text-primary">
+                      Attendance: {(subjectMaxScore / 10) * 2} • Others: {subjectMaxScore / 10}
+                    </span>
                   </p>
                 </div>
               </div>
@@ -437,19 +485,27 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="col-span-1">
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Unit Type</label>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-2">
+                  Unit Type
+                </label>
                 <select
                   className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3.5 font-bold text-slate-800 dark:text-white outline-none focus:border-primary transition-all text-sm appearance-none"
                   value={meta.type}
                   onChange={(e) => handleTypeChange(e.target.value)}
                   autoComplete="off"
                 >
-                  {assessmentTemplates.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                  {assessmentTemplates.map((t) => (
+                    <option key={t.id} value={t.name}>
+                      {t.name}
+                    </option>
+                  ))}
                 </select>
               </div>
 
               <div className="col-span-1">
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Unit Max Score</label>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-2">
+                  Unit Max Score
+                </label>
                 <div className="relative">
                   <input
                     type="number"
@@ -465,7 +521,9 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
 
               {group !== 'B' && (
                 <div className="col-span-1">
-                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Duration (Mins)</label>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-2">
+                    Duration (Mins)
+                  </label>
                   <input
                     type="number"
                     className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3.5 font-bold text-slate-800 dark:text-white outline-none focus:border-primary transition-all text-sm"
@@ -477,7 +535,9 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
               )}
 
               <div className="col-span-1 sm:col-span-2">
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Unit Date</label>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-2">
+                  Unit Date
+                </label>
                 <input
                   type="date"
                   className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3.5 font-bold text-slate-800 dark:text-white outline-none focus:border-primary transition-all text-sm [color-scheme:light] dark:[color-scheme:dark]"
@@ -490,14 +550,17 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                 <div className="col-span-1 sm:col-span-2 space-y-4 pt-2">
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400">
-                        Submission Deadline <span className="text-slate-400 font-medium normal-case tracking-normal ml-1">(optional)</span>
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        Submission Deadline{' '}
+                        <span className="text-slate-400 font-medium normal-case tracking-normal ml-1">
+                          (optional)
+                        </span>
                       </label>
                       {meta.deadline && (
                         <button
                           type="button"
                           onClick={() => setMeta({ ...meta, deadline: '' })}
-                          className="text-red-500 hover:text-red-700 font-black text-[9px] uppercase tracking-widest transition-all"
+                          className="text-red-500 hover:text-red-700 font-semibold text-[9px] uppercase tracking-wide transition-all"
                         >
                           Clear
                         </button>
@@ -519,13 +582,19 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                           type="checkbox"
                           className="peer appearance-none size-6 rounded-lg border-2 border-slate-200 dark:border-slate-700 checked:bg-primary checked:border-primary transition-all cursor-pointer"
                           checked={meta.allowNotesUpload || false}
-                          onChange={e => setMeta({ ...meta, allowNotesUpload: e.target.checked })}
+                          onChange={(e) => setMeta({ ...meta, allowNotesUpload: e.target.checked })}
                         />
-                        <span className="material-symbols-outlined absolute text-white text-xs opacity-0 peer-checked:opacity-100 pointer-events-none">check</span>
+                        <span className="material-symbols-outlined absolute text-white text-xs opacity-0 peer-checked:opacity-100 pointer-events-none">
+                          check
+                        </span>
                       </div>
                       <div className="flex flex-col">
-                        <p className="font-black text-xs text-slate-700 dark:text-slate-200 uppercase tracking-wide">Allow Notes Upload</p>
-                        <p className="text-[9px] text-slate-400 font-bold uppercase mt-0.5">Handwritten PDF Support</p>
+                        <p className="font-semibold text-xs text-slate-700 dark:text-slate-200 uppercase tracking-wide">
+                          Allow Notes Upload
+                        </p>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase mt-0.5">
+                          Handwritten PDF Support
+                        </p>
                       </div>
                     </label>
                   )}
@@ -534,11 +603,17 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
             </div>
 
             <div className="hidden lg:flex pt-6 border-t border-slate-100 dark:border-slate-800 gap-3">
-              <button onClick={handleSave} className="flex-1 bg-slate-900 dark:bg-primary text-white dark:text-slate-900 font-black text-[11px] uppercase tracking-widest py-4 rounded-xl hover:shadow-xl hover:translate-y-[-2px] transition-all flex items-center justify-center gap-2">
+              <button
+                onClick={handleSave}
+                className="flex-1 bg-slate-900 dark:bg-primary text-white dark:text-slate-900 font-semibold text-[11px] uppercase tracking-wide py-4 rounded-xl hover:shadow-xl hover:translate-y-[-2px] transition-all flex items-center justify-center gap-2"
+              >
                 <span className="material-symbols-outlined text-sm">save</span>
                 Save Assessment
               </button>
-              <button onClick={onCancel} className="px-6 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 font-black text-[11px] uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
+              <button
+                onClick={onCancel}
+                className="px-6 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 font-semibold text-[11px] uppercase tracking-wide rounded-xl hover:bg-slate-50 transition-all"
+              >
                 Exit
               </button>
             </div>
@@ -551,9 +626,13 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-50 dark:bg-slate-900/50 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800">
                 <div className="flex flex-col gap-1">
-                  <h4 className="font-black text-slate-800 dark:text-white uppercase tracking-tight">Question Set ({group})</h4>
+                  <h4 className="font-black text-slate-800 dark:text-white uppercase tracking-tight">
+                    Question Set ({group})
+                  </h4>
                   <div className="flex items-center gap-2">
-                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-md uppercase tracking-widest ${totalMarks === meta.maxScore ? 'bg-emerald-100 text-emerald-600' : 'bg-amber-100 text-amber-600'}`}>
+                    <span
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${totalMarks === meta.maxScore ? 'bg-emerald-100 text-emerald-600' : 'bg-amber-100 text-amber-600'}`}
+                    >
                       {totalMarks} / {meta.maxScore} marks
                     </span>
                   </div>
@@ -572,27 +651,29 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                       <button
                         onClick={() => fileInputRef.current?.click()}
                         disabled={isProcessing}
-                        className="pr-10 flex items-center justify-center gap-2 w-full sm:w-auto px-4 py-2.5 bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-black text-[10px] uppercase tracking-widest rounded-xl shadow-lg shadow-violet-500/20 hover:scale-105 transition-all disabled:opacity-50"
+                        className="pr-10 flex items-center justify-center gap-2 w-full sm:w-auto px-4 py-2.5 bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-semibold text-[10px] uppercase tracking-wide rounded-xl shadow-lg shadow-violet-500/20 hover:scale-105 transition-all disabled:opacity-50"
                       >
-                        <span className="material-symbols-outlined text-sm">{isProcessing ? 'sync' : 'auto_awesome'}</span>
+                        <span className="material-symbols-outlined text-sm">
+                          {isProcessing ? 'sync' : 'auto_awesome'}
+                        </span>
                         {isProcessing ? 'Processing' : 'Smart Fill'}
                       </button>
                       <button
-                        onClick={(e) => { e.stopPropagation(); setShowSmartFillInfo(v => !v); }}
-                        className={`absolute right-1.5 top-1/2 -translate-y-1/2 size-7 rounded-lg flex items-center justify-center transition-all ${showSmartFillInfo
-                          ? 'bg-white/20 text-white'
-                          : 'bg-white/10 text-white/60 hover:bg-white/30 hover:text-white'
-                          }`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setShowSmartFillInfo((v) => !v);
+                        }}
+                        className={`absolute right-1.5 top-1/2 -translate-y-1/2 size-7 rounded-lg flex items-center justify-center transition-all ${
+                          showSmartFillInfo
+                            ? 'bg-white/20 text-white'
+                            : 'bg-white/10 text-white/60 hover:bg-white/30 hover:text-white'
+                        }`}
                         title="Smart Fill Guide"
                       >
                         <span className="material-symbols-outlined text-[16px]">info</span>
                       </button>
                     </div>
                   </div>
-                  <button onClick={addQuestion} className="flex items-center justify-center gap-2 px-4 py-2.5 bg-primary/10 text-primary border border-primary/20 font-black text-[10px] uppercase tracking-widest rounded-xl hover:bg-primary hover:text-slate-900 transition-all">
-                    <span className="material-symbols-outlined text-sm">add</span>
-                    Question
-                  </button>
                 </div>
               </div>
 
@@ -602,19 +683,30 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                   <div className="flex justify-between items-start mb-4">
                     <div className="flex items-center gap-2 text-violet-700 dark:text-violet-400">
                       <span className="material-symbols-outlined">info</span>
-                      <h5 className="font-black text-xs uppercase tracking-widest">Smart Fill Guide</h5>
+                      <h5 className="font-semibold text-xs uppercase tracking-wide">
+                        Smart Fill Guide
+                      </h5>
                     </div>
-                    <button onClick={() => setShowSmartFillInfo(false)} className="text-violet-300 hover:text-violet-500">
+                    <button
+                      onClick={() => setShowSmartFillInfo(false)}
+                      className="text-violet-300 hover:text-violet-500"
+                    >
                       <span className="material-symbols-outlined text-sm">close</span>
                     </button>
                   </div>
                   <p className="text-xs font-bold text-violet-600 dark:text-violet-400/70 uppercase leading-relaxed mb-4 tracking-wide">
-                    The Smart Fill engine uses AI pattern matching to extract questions from your documents.
-                    <br /><span className="text-violet-400 opacity-60">Ideal for: Word, Text, Markdown and Aiken formats.</span>
+                    The Smart Fill engine uses AI pattern matching to extract questions from your
+                    documents.
+                    <br />
+                    <span className="text-violet-400 opacity-60">
+                      Ideal for: Word, Text, Markdown and Aiken formats.
+                    </span>
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="p-4 bg-white dark:bg-slate-800 rounded-2xl border border-violet-100 dark:border-violet-900/30">
-                      <p className="text-[10px] font-black text-violet-500 uppercase mb-2">Pasted Questions</p>
+                      <p className="text-[10px] font-black text-violet-500 uppercase mb-2">
+                        Pasted Questions
+                      </p>
                       <textarea
                         className="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-xl p-3 text-xs font-bold text-slate-700 dark:text-slate-300 h-24 outline-none focus:ring-1 ring-violet-400"
                         placeholder="Paste Q1. Question... here"
@@ -623,7 +715,12 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                             const qs = parseQuestionsFromText(e.target.value);
                             if (qs.length > 0) {
                               const g = getGroup(meta.type);
-                              const typed = qs.map(q => ({ ...q, type: g === 'C' ? 'mcq' : 'long', options: g === 'C' ? ['', '', '', ''] : undefined, correctAnswer: g === 'C' ? '' : undefined }));
+                              const typed = qs.map((q) => ({
+                                ...q,
+                                type: g === 'C' ? 'mcq' : 'long',
+                                options: g === 'C' ? ['', '', '', ''] : undefined,
+                                correctAnswer: g === 'C' ? '' : undefined,
+                              }));
                               setQuestions([...questions, ...typed]);
                               e.target.value = '';
                             }
@@ -634,29 +731,41 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                         {[
                           { label: 'PDF', icon: 'picture_as_pdf' },
                           { label: 'Word', icon: 'description' },
-                          { label: 'Text', icon: 'article' }
-                        ].map(fileType => (
+                          { label: 'Text', icon: 'article' },
+                        ].map((fileType) => (
                           <button
                             key={fileType.label}
                             onClick={() => fileInputRef.current?.click()}
                             className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 dark:bg-slate-900 hover:bg-violet-50 dark:hover:bg-violet-900/20 border border-slate-100 dark:border-slate-800 rounded-lg transition-all shrink-0"
                           >
-                            <span className="material-symbols-outlined text-[14px] text-violet-500">{fileType.icon}</span>
-                            <span className="text-[9px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-wide">Upload {fileType.label}</span>
+                            <span className="material-symbols-outlined text-[14px] text-violet-500">
+                              {fileType.icon}
+                            </span>
+                            <span className="text-[9px] font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">
+                              Upload {fileType.label}
+                            </span>
                           </button>
                         ))}
                       </div>
                     </div>
                     <div className="p-4 bg-white dark:bg-slate-800 rounded-2xl border border-violet-100 dark:border-violet-900/30">
-                      <p className="text-[10px] font-black text-violet-500 uppercase mb-2">AI Prompt Copy</p>
+                      <p className="text-[10px] font-black text-violet-500 uppercase mb-2">
+                        AI Prompt Copy
+                      </p>
                       <button
-                        onClick={() => navigator.clipboard.writeText(`Act as an expert academic examiner. Based on the provided content, generate a structured assessment unit with clear questions. Each question must include mark weightage in brackets, e.g., [5]. Total marks must equal ${meta.maxScore}. ${group === 'C' ? 'Use Aiken format for MCQs.' : ''}`)}
+                        onClick={() =>
+                          navigator.clipboard.writeText(
+                            `Act as an expert academic examiner. Based on the provided content, generate a structured assessment unit with clear questions. Each question must include mark weightage in brackets, e.g., [5]. Total marks must equal ${meta.maxScore}. ${group === 'C' ? 'Use Aiken format for MCQs.' : ''}`,
+                          )
+                        }
                         className="w-full py-3 bg-violet-600/5 hover:bg-violet-600/10 text-violet-600 font-black text-[9px] uppercase tracking-[0.2em] rounded-xl flex items-center justify-center gap-2 border border-violet-200"
                       >
                         <span className="material-symbols-outlined text-xs">content_copy</span>
                         Copy Prompt
                       </button>
-                      <p className="text-[8px] text-slate-400 mt-2 text-center uppercase font-bold tracking-tight">Use with ChatGPT/Gemini</p>
+                      <p className="text-[8px] text-slate-400 mt-2 text-center uppercase font-bold tracking-tight">
+                        Use with ChatGPT/Gemini
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -664,14 +773,24 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
 
               <div className="space-y-4 lg:max-h-[70vh] overflow-y-auto pr-0 lg:pr-2 custom-scrollbar pb-6 lg:pb-0">
                 {questions.map((q, i) => (
-                  <div key={q.id} className="p-4 lg:p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4 hover:border-primary/40 transition-all shadow-sm">
+                  <React.Fragment key={q.id}>
+                    <div
+                      className="p-4 lg:p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4 hover:border-primary/40 transition-all shadow-sm"
+                    >
                     <div className="flex flex-col lg:flex-row gap-4 items-start">
-                      <div className="hidden lg:flex size-8 rounded-lg bg-slate-100 dark:bg-slate-800 items-center justify-center font-black text-[10px] text-slate-400 shrink-0">{i + 1}</div>
+                      <div className="hidden lg:flex size-8 rounded-lg bg-slate-100 dark:bg-slate-800 items-center justify-center font-black text-[10px] text-slate-400 shrink-0">
+                        {i + 1}
+                      </div>
 
                       {/* Mobile Top Header */}
                       <div className="flex lg:hidden items-center justify-between w-full">
-                        <span className="text-[10px] font-black text-slate-400 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-md uppercase tracking-widest">Question {i + 1}</span>
-                        <button onClick={() => removeQuestion(i)} className="size-8 rounded-lg text-red-400 bg-red-50 dark:bg-red-900/20 flex items-center justify-center">
+                        <span className="text-[10px] font-semibold text-slate-400 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-md uppercase tracking-wide">
+                          Question {i + 1}
+                        </span>
+                        <button
+                          onClick={() => removeQuestion(i)}
+                          className="size-8 rounded-lg text-red-400 bg-red-50 dark:bg-red-900/20 flex items-center justify-center"
+                        >
                           <span className="material-symbols-outlined text-sm">delete</span>
                         </button>
                       </div>
@@ -686,12 +805,23 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                         />
 
                         <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 rounded-xl px-3 lg:px-4 py-2 w-full max-w-full overflow-hidden">
-                          <span className="material-symbols-outlined text-[10px] lg:text-sm text-slate-400 shrink-0">image</span>
+                          <span className="material-symbols-outlined text-[10px] lg:text-sm text-slate-400 shrink-0">
+                            image
+                          </span>
                           {q.imageUrl ? (
                             <div className="flex items-center gap-2 flex-1 min-w-0">
-                              <img src={q.imageUrl} alt="preview" className="h-6 w-auto object-contain rounded shrink-0 bg-white" />
-                              <span className="text-[9px] text-slate-500 font-bold uppercase flex-1 truncate">Image Attached</span>
-                              <button onClick={() => updateQuestion(i, 'imageUrl', '')} className="text-red-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 size-6 rounded-md flex justify-center items-center shrink-0 transition-colors">
+                              <img
+                                src={q.imageUrl}
+                                alt="preview"
+                                className="h-6 w-auto object-contain rounded shrink-0 bg-white"
+                              />
+                              <span className="text-[9px] text-slate-500 font-bold uppercase flex-1 truncate">
+                                Image Attached
+                              </span>
+                              <button
+                                onClick={() => updateQuestion(i, 'imageUrl', '')}
+                                className="text-red-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 size-6 rounded-md flex justify-center items-center shrink-0 transition-colors"
+                              >
                                 <span className="material-symbols-outlined text-[14px]">close</span>
                               </button>
                             </div>
@@ -704,9 +834,11 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                                 onChange={(e) => {
                                   const file = e.target.files?.[0];
                                   if (file) {
-                                    if (file.size > 2 * 1024 * 1024) return toastError('Image size should be less than 2MB.');
+                                    if (file.size > 2 * 1024 * 1024)
+                                      return toastError('Image size should be less than 2MB.');
                                     const reader = new FileReader();
-                                    reader.onloadend = () => updateQuestion(i, 'imageUrl', reader.result as string);
+                                    reader.onloadend = () =>
+                                      updateQuestion(i, 'imageUrl', reader.result as string);
                                     reader.readAsDataURL(file);
                                   }
                                 }}
@@ -714,35 +846,47 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                               <span className="flex-1 truncate text-[9px] lg:text-[10px] font-bold text-slate-400 group-hover:text-primary transition-colors">
                                 Upload Optional Image (Max 2MB)
                               </span>
-                              <span className="material-symbols-outlined text-[12px] text-slate-400 group-hover:text-primary bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded-md shrink-0 transition-colors">upload</span>
+                              <span className="material-symbols-outlined text-[12px] text-slate-400 group-hover:text-primary bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded-md shrink-0 transition-colors">
+                                upload
+                              </span>
                             </label>
                           )}
                         </div>
 
                         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 bg-slate-50/50 dark:bg-slate-800/20 p-2 lg:p-0 rounded-xl lg:rounded-none lg:bg-transparent">
                           {/* Left: Question number label (desktop) */}
-                          <span className="hidden lg:block text-[9px] font-black text-slate-300 uppercase tracking-widest">Q{i + 1}</span>
+                          <span className="hidden lg:block text-[9px] font-semibold text-slate-300 uppercase tracking-wide">
+                            Q{i + 1}
+                          </span>
 
                           {/* Right: Weightage, Format, Delete */}
                           <div className="flex items-center flex-wrap gap-3 lg:ml-auto w-full lg:w-auto">
                             <div className="flex items-center gap-2 bg-white dark:bg-slate-800 p-1.5 lg:p-0 rounded-lg lg:rounded-none shadow-sm lg:shadow-none border lg:border-none border-slate-200 dark:border-slate-700 w-full sm:w-auto">
-                              <span className="text-[9px] font-black text-slate-500 lg:text-slate-400 uppercase tracking-widest px-1">Marks</span>
+                              <span className="text-[9px] font-semibold text-slate-500 lg:text-slate-400 uppercase tracking-wide px-1">
+                                Marks
+                              </span>
                               <input
                                 type="number"
                                 className="flex-1 lg:w-16 bg-white dark:bg-slate-800 lg:border border-slate-200 dark:border-slate-700 lg:rounded-lg px-2 py-1 lg:py-1.5 text-xs font-black text-center text-primary outline-none focus:border-primary"
                                 value={q.marks}
-                                onChange={(e) => updateQuestion(i, 'marks', parseFloat(e.target.value) || 0)}
-                                step={group === 'A' ? "0.5" : "1"}
+                                onChange={(e) =>
+                                  updateQuestion(i, 'marks', parseFloat(e.target.value) || 0)
+                                }
+                                step={group === 'A' ? '0.5' : '1'}
                               />
                             </div>
 
                             <div className="hidden lg:block h-4 w-px bg-slate-100 dark:bg-slate-800"></div>
 
                             {group === 'C' ? (
-                              <span className="bg-indigo-50 dark:bg-indigo-900/20 px-3 py-1.5 rounded-lg text-[9px] font-black text-indigo-500 uppercase tracking-widest w-full sm:w-auto text-center border border-indigo-100 dark:border-indigo-800">MCQ</span>
+                              <span className="bg-indigo-50 dark:bg-indigo-900/20 px-3 py-1.5 rounded-lg text-[9px] font-semibold text-indigo-500 uppercase tracking-wide w-full sm:w-auto text-center border border-indigo-100 dark:border-indigo-800">
+                                MCQ
+                              </span>
                             ) : (
                               <div className="flex flex-1 sm:flex-none justify-between items-center gap-2 bg-white dark:bg-slate-800 p-2 lg:p-0 rounded-lg lg:rounded-none shadow-sm lg:shadow-none border lg:border-none border-slate-200 dark:border-slate-700">
-                                <span className="text-[9px] font-black text-slate-500 lg:text-slate-400 uppercase tracking-widest pl-1 lg:pl-0">Format</span>
+                                <span className="text-[9px] font-semibold text-slate-500 lg:text-slate-400 uppercase tracking-wide pl-1 lg:pl-0">
+                                  Format
+                                </span>
                                 <select
                                   className="bg-transparent text-[10px] lg:text-[9px] font-black uppercase text-slate-700 lg:text-slate-500 outline-none text-right lg:text-left"
                                   value={q.type}
@@ -774,7 +918,9 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                         {['A', 'B', 'C', 'D'].map((lbl, idx) => (
                           <div key={idx} className="flex items-center gap-2 group/opt">
                             <button
-                              onClick={() => updateQuestion(i, 'correctAnswer', q.options?.[idx] || '')}
+                              onClick={() =>
+                                updateQuestion(i, 'correctAnswer', q.options?.[idx] || '')
+                              }
                               className={`size-6 rounded-lg border-2 flex items-center justify-center transition-all ${q.correctAnswer === q.options?.[idx] && q.options?.[idx] !== '' ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-slate-200 dark:border-slate-800 text-transparent'}`}
                             >
                               <span className="material-symbols-outlined text-[10px]">check</span>
@@ -787,15 +933,37 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
                                 const newOpts = [...(q.options || ['', '', '', ''])];
                                 newOpts[idx] = e.target.value;
                                 updateQuestion(i, 'options', newOpts);
-                                if (q.correctAnswer === q.options?.[idx]) updateQuestion(i, 'correctAnswer', e.target.value);
+                                if (q.correctAnswer === q.options?.[idx])
+                                  updateQuestion(i, 'correctAnswer', e.target.value);
                               }}
                             />
                           </div>
                         ))}
                       </div>
                     )}
-                  </div>
+                    </div>
+
+                    {i === questions.length - 1 && (
+                      <button
+                        onClick={addQuestion}
+                        className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary/10 text-primary border border-primary/20 font-semibold text-[10px] uppercase tracking-wide rounded-xl hover:bg-primary hover:text-slate-900 transition-all"
+                      >
+                        <span className="material-symbols-outlined text-sm">add</span>
+                        Add Question
+                      </button>
+                    )}
+                  </React.Fragment>
                 ))}
+
+                {questions.length === 0 && (
+                  <button
+                    onClick={addQuestion}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary/10 text-primary border border-primary/20 font-semibold text-[10px] uppercase tracking-wide rounded-xl hover:bg-primary hover:text-slate-900 transition-all"
+                  >
+                    <span className="material-symbols-outlined text-sm">add</span>
+                    Add Question
+                  </button>
+                )}
               </div>
             </div>
           ) : (
@@ -803,10 +971,13 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
               <div className="size-20 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-6">
                 <span className="material-symbols-outlined text-4xl">edit_document</span>
               </div>
-              <h4 className="text-2xl font-black text-slate-800 dark:text-white uppercase tracking-tight">Observer Grade Mode</h4>
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-4 leading-relaxed">
+              <h4 className="text-2xl font-black text-slate-800 dark:text-white uppercase tracking-tight">
+                Observer Grade Mode
+              </h4>
+              <p className="text-xs font-bold text-slate-500 uppercase tracking-wide mt-4 leading-relaxed">
                 Direct marks entry enabled for Attendance/Viva.
-                <br />Question Entry is disabled for this unit type.
+                <br />
+                Question Entry is disabled for this unit type.
               </p>
             </div>
           )}
@@ -815,7 +986,10 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({ courseId, onCancel,
 
       {/* Mobile-only bottom Save button */}
       <div className="flex lg:hidden flex-col gap-3 mt-8 border-t border-slate-100 dark:border-slate-800 pt-6 pb-6">
-        <button onClick={handleSave} className="w-full bg-slate-900 dark:bg-primary text-white dark:text-slate-900 font-black text-[12px] uppercase tracking-widest py-4 rounded-xl hover:shadow-xl hover:translate-y-[-2px] transition-all flex items-center justify-center gap-2">
+        <button
+          onClick={handleSave}
+          className="w-full bg-slate-900 dark:bg-primary text-white dark:text-slate-900 font-semibold text-[12px] uppercase tracking-wide py-4 rounded-xl hover:shadow-xl hover:translate-y-[-2px] transition-all flex items-center justify-center gap-2"
+        >
           <span className="material-symbols-outlined text-base">save</span>
           Save Assessment
         </button>

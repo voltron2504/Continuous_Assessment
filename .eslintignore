@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+.vite/
+functions/lib/
+*_backup.tsx
+views/*_backup.tsx
+views/*_temp.txt
+brain/

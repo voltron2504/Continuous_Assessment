@@ -1,4 +1,3 @@
-
 export type Role = 'admin' | 'faculty' | 'student';
 
 export interface User {
@@ -31,7 +30,14 @@ export interface UniversitySettings {
   devModeEnabled?: boolean; // Enable bypass logic
 }
 
-export const APP_VERSION = 2026022001; // Current build version (YYYYMMDDNN)
+const parseAppVersion = (rawValue?: string): number => {
+  const normalized = String(rawValue || '').trim();
+  const parsed = Number(normalized);
+  if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  return 0;
+};
+
+export const APP_VERSION = parseAppVersion(import.meta.env.VITE_APP_VERSION); // Build timestamp (YYYYMMDDHHmm)
 
 export interface Program {
   id: string;
@@ -102,6 +108,7 @@ export interface Assessment {
   driveFileId?: string; // ID of the JSON file on Google Drive containing the assessment questions
   pdfFileId?: string; // ID of the PDF Question Paper on Google Drive
   allowNotesUpload?: boolean; // Faculty can allow students to upload a handwritten PDF
+  published?: boolean; // Students can only see components once published by faculty
 }
 
 export interface Question {
@@ -144,12 +151,46 @@ export interface ActiveAttempt {
 
 export interface Mark {
   id: string; // Composite Key: assessmentId_studentId
+  assessmentId?: string;
+  studentId?: string;
   score: number;
+  total?: number; // Backward-compatible alias for older records
   status: 'present' | 'absent';
   remarks: string;
+  questionMarks?: Record<string, number>;
   isFinalized?: boolean;
   evaluatedBy?: string;
   evaluatedAt?: string;
+  updatedAt?: string;
   notesScore?: number; // Direct score given for handwritten notes (mutually exclusive with question marks)
   useNotesScore?: boolean; // If true, use notesScore instead of question-based score
+}
+
+export type AuditActorRole = 'admin' | 'faculty' | 'student' | 'system';
+
+export type AuditAction =
+  | 'create'
+  | 'update'
+  | 'delete'
+  | 'submit'
+  | 'grade_save'
+  | 'grade_finalize'
+  | 'unlock_marks'
+  | 'unlock_attempt'
+  | 'login'
+  | 'password_change'
+  | 'avatar_change';
+
+export interface AuditLog {
+  id: string;
+  actorId: string;
+  actorRole: AuditActorRole;
+  action: AuditAction;
+  entity: string;
+  entityId: string;
+  summary: string;
+  metadata?: Record<string, any>;
+  before?: Record<string, any> | null;
+  after?: Record<string, any> | null;
+  createdAt: string;
 }

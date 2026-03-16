@@ -1,5 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Course, Faculty, Program, Student, Assessment, AssessmentTemplate } from '../../types';
+import React, { useState, useRef } from 'react';
+import { Course, Faculty, Program, Student } from '../../types';
 import { useAppContext } from '../../context/AppContext';
 import { toastError, toastInfo, toastSuccess } from '../../utils/toast';
 
@@ -10,25 +10,44 @@ interface EntityManagementTabProps {
   filteredStudents: Student[];
 }
 
-const ENTITY_TABS = ['Programs', 'Faculty Roster', 'Course Mapping', 'Subject Assignment', 'Students'];
+const ENTITY_TABS = [
+  'Programs',
+  'Faculty Roster',
+  'Course Mapping',
+  'Subject Assignment',
+  'Students',
+];
 
 const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
   isDarkMode,
   activeTab,
   viewCourses,
-  filteredStudents,
+  filteredStudents: _filteredStudents,
 }) => {
   const {
-    programs, faculty, courses, students, assessments, assessmentTemplates, settings,
-    addProgram: onAddProgram, updateProgram: onUpdateProgram, deleteProgram: onDeleteProgram,
-    addFaculty: onAddFaculty, updateFaculty: onUpdateFaculty, deleteFaculty: onDeleteFaculty,
-    addCourse: onAddCourse, updateCourse: onUpdateCourse, deleteCourse: onDeleteCourse,
-    addStudents: onAddStudents, updateStudent: onUpdateStudent, deleteStudent: onDeleteStudent,
+    programs,
+    faculty,
+    courses,
+    students,
+    assessmentTemplates,
+    addProgram: onAddProgram,
+    updateProgram: onUpdateProgram,
+    deleteProgram: onDeleteProgram,
+    addFaculty: onAddFaculty,
+    updateFaculty: onUpdateFaculty,
+    deleteFaculty: onDeleteFaculty,
+    addCourse: onAddCourse,
+    updateCourse: onUpdateCourse,
+    deleteCourse: onDeleteCourse,
+    addStudents: onAddStudents,
+    updateStudent: onUpdateStudent,
+    deleteStudent: onDeleteStudent,
   } = useAppContext();
 
-  const [showModal, setShowModal] = useState<'program' | 'faculty' | 'course' | 'student' | 'template' | 'scheme' | 'promote' | null>(null);
+  const [showModal, setShowModal] = useState<
+    'program' | 'faculty' | 'course' | 'student' | 'template' | 'scheme' | 'promote' | null
+  >(null);
   const [editId, setEditId] = useState<string | null>(null);
-  const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
 
   // Promotion States
   const [promotionSemester, setPromotionSemester] = useState('');
@@ -47,12 +66,28 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
 
   const [progForm, setProgForm] = useState({ name: '', semesters: '8', specs: '' });
   const [facForm, setFacForm] = useState({ name: '', email: '', dept: '' });
-  const [courseForm, setCourseForm] = useState({ title: '', code: '', programId: '', spec: '', sem: '1', facId: '', ciaMaxMarks: '40' });
-  const [studentForm, setStudentForm] = useState({ name: '', prf: '', programId: '', spec: '', sem: '1', year: new Date().getFullYear().toString() });
+  const [courseForm, setCourseForm] = useState({
+    title: '',
+    code: '',
+    programId: '',
+    spec: '',
+    sem: '1',
+    facId: '',
+    ciaMaxMarks: '40',
+  });
+  const [studentForm, setStudentForm] = useState({
+    name: '',
+    prf: '',
+    programId: '',
+    spec: '',
+    sem: '1',
+    year: new Date().getFullYear().toString(),
+  });
 
   // Filtered Courses for Subject Assignment (uses viewCourses as base)
-  const filteredCourses = viewCourses.filter(c => {
-    const matchesCode = c.code.toLowerCase().includes(filterCode.toLowerCase()) ||
+  const filteredCourses = viewCourses.filter((c) => {
+    const matchesCode =
+      c.code.toLowerCase().includes(filterCode.toLowerCase()) ||
       c.title.toLowerCase().includes(filterCode.toLowerCase());
     const matchesSem = filterSemester === '' || c.semester === filterSemester;
     const matchesFac = filterFaculty === '' || c.facultyId === filterFaculty;
@@ -69,26 +104,42 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
   const resetForms = () => {
     setProgForm({ name: '', semesters: '8', specs: '' });
     setFacForm({ name: '', email: '', dept: '' });
-    setCourseForm({ title: '', code: '', programId: '', spec: '', sem: '1', facId: '', ciaMaxMarks: '40' });
-    setStudentForm({ name: '', prf: '', programId: '', spec: '', sem: '1', year: new Date().getFullYear().toString() });
+    setCourseForm({
+      title: '',
+      code: '',
+      programId: '',
+      spec: '',
+      sem: '1',
+      facId: '',
+      ciaMaxMarks: '40',
+    });
+    setStudentForm({
+      name: '',
+      prf: '',
+      programId: '',
+      spec: '',
+      sem: '1',
+      year: new Date().getFullYear().toString(),
+    });
     setShowModal(null);
     setEditId(null);
-    setSelectedCourse(null);
     setPromotionSemester('');
     setPromotionExceptions([]);
   };
 
-  const getStudentsInSemester = (sem: string) => students.filter(s => s.semester === sem);
+  const getStudentsInSemester = (sem: string) => students.filter((s) => s.semester === sem);
 
   const handlePromoteStudents = () => {
     if (!promotionSemester) return;
-    const studentsToPromote = getStudentsInSemester(promotionSemester).filter(s => !promotionExceptions.includes(s.id));
+    const studentsToPromote = getStudentsInSemester(promotionSemester).filter(
+      (s) => !promotionExceptions.includes(s.id),
+    );
 
     let promotedCount = 0;
     let passoutCount = 0;
 
-    studentsToPromote.forEach(s => {
-      const program = programs.find(p => p.id === s.programId);
+    studentsToPromote.forEach((s) => {
+      const program = programs.find((p) => p.id === s.programId);
       if (!program) return;
 
       const currentSem = parseInt(s.semester);
@@ -104,20 +155,24 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       }
     });
 
-    toastSuccess(`Successfully promoted students. Promoted: ${promotedCount}, Graduated: ${passoutCount}.`);
+    toastSuccess(
+      `Successfully promoted students. Promoted: ${promotedCount}, Graduated: ${passoutCount}.`,
+    );
     resetForms();
   };
 
   const togglePromotionException = (studentId: string) => {
-    setPromotionExceptions(prev =>
-      prev.includes(studentId)
-        ? prev.filter(id => id !== studentId)
-        : [...prev, studentId]
+    setPromotionExceptions((prev) =>
+      prev.includes(studentId) ? prev.filter((id) => id !== studentId) : [...prev, studentId],
     );
   };
 
   const handleEditProgram = (p: Program) => {
-    setProgForm({ name: p.name, semesters: p.totalSemesters.toString(), specs: p.specializations.join(', ') });
+    setProgForm({
+      name: p.name,
+      semesters: p.totalSemesters.toString(),
+      specs: p.specializations.join(', '),
+    });
     setEditId(p.id);
     setShowModal('program');
   };
@@ -129,13 +184,28 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
   };
 
   const handleEditCourse = (c: Course) => {
-    setCourseForm({ title: c.title, code: c.code, programId: c.programId, spec: c.specialization, sem: c.semester, facId: c.facultyId, ciaMaxMarks: c.ciaMaxMarks ? c.ciaMaxMarks.toString() : '40' });
+    setCourseForm({
+      title: c.title,
+      code: c.code,
+      programId: c.programId,
+      spec: c.specialization,
+      sem: c.semester,
+      facId: c.facultyId,
+      ciaMaxMarks: c.ciaMaxMarks ? c.ciaMaxMarks.toString() : '40',
+    });
     setEditId(c.id);
     setShowModal('course');
   };
 
   const handleEditStudent = (s: Student) => {
-    setStudentForm({ name: s.name, prf: s.prfId, programId: s.programId, spec: s.specialization, sem: s.semester, year: s.year });
+    setStudentForm({
+      name: s.name,
+      prf: s.prfId,
+      programId: s.programId,
+      spec: s.specialization,
+      sem: s.semester,
+      year: s.year,
+    });
     setEditId(s.id);
     setShowModal('student');
   };
@@ -146,7 +216,10 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       id: editId || `p_${Date.now()}`,
       name: progForm.name,
       totalSemesters: parseInt(progForm.semesters),
-      specializations: progForm.specs.split(',').map(s => s.trim()).filter(Boolean)
+      specializations: progForm.specs
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
     };
     if (editId) onUpdateProgram(data);
     else onAddProgram(data);
@@ -159,7 +232,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       id: editId || `f_${Date.now()}`,
       name: facForm.name,
       email: facForm.email,
-      dept: facForm.dept
+      dept: facForm.dept,
     };
     if (editId) onUpdateFaculty(data);
     else onAddFaculty(data);
@@ -169,13 +242,13 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
   const handleSaveCourse = () => {
     if (!courseForm.title || !courseForm.programId) return;
 
-    const existing = courses.find(c => c.id === editId);
+    const existing = courses.find((c) => c.id === editId);
     const ciaTotal = parseInt(courseForm.ciaMaxMarks) || 40;
 
     const defaultScheme = assessmentTemplates.map((t, idx) => ({
       id: `ec_${Date.now()}_${idx}`,
       name: t.name,
-      maxMarks: t.defaultMaxScore
+      maxMarks: t.defaultMaxScore,
     }));
 
     // Validate: Sum of component max marks should equal CIA total (only for Course Mapping)
@@ -184,14 +257,16 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       const scheme = existing?.evaluationScheme || defaultScheme;
       const schemeTotal = scheme.reduce((sum, comp) => sum + (comp.maxMarks || 0), 0);
       if (schemeTotal !== ciaTotal) {
-        toastInfo(`Sum of component marks (${schemeTotal}) does not equal CIA Total Marks (${ciaTotal}). This will be auto-corrected when assigning to faculty.`);
+        toastInfo(
+          `Sum of component marks (${schemeTotal}) does not equal CIA Total Marks (${ciaTotal}). This will be auto-corrected when assigning to faculty.`,
+        );
         // Don't block, just warn - they can adjust later
       }
     }
 
     // If it's Subject Assignment, we update faculty. If it's Course Mapping, we DO NOT assign faculty (facId = '').
     // BUT if editing an existing course from Course Mapping, we preserve its facultyId if it exists.
-    let finalFacId = activeTab === 'Subject Assignment' ? (courseForm.facId || '') : '';
+    let finalFacId = activeTab === 'Subject Assignment' ? courseForm.facId || '' : '';
     if (editId && activeTab === 'Course Mapping') {
       finalFacId = existing?.facultyId || '';
     }
@@ -205,9 +280,14 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
         finalScheme = assessmentTemplates.map((t, idx) => ({
           id: `ec_${Date.now()}_${idx}`,
           name: t.name,
-          maxMarks: t.defaultMaxScore
+          maxMarks: t.defaultMaxScore,
         }));
-        console.log('AdminPortal - Auto-corrected evaluation scheme from', schemeTotal, 'to', ciaTotal);
+        console.log(
+          'AdminPortal - Auto-corrected evaluation scheme from',
+          schemeTotal,
+          'to',
+          ciaTotal,
+        );
       }
     }
 
@@ -222,7 +302,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       studentCount: existing ? existing.studentCount : 0,
       progress: existing ? existing.progress : 0,
       evaluationScheme: finalScheme,
-      ciaMaxMarks: ciaTotal
+      ciaMaxMarks: ciaTotal,
     };
 
     console.log('AdminPortal - Saving Course:', data);
@@ -239,7 +319,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
   const getInitials = (name: string) => {
     return name
       .split(' ')
-      .map(word => word.charAt(0).toUpperCase())
+      .map((word) => word.charAt(0).toUpperCase())
       .slice(0, 2)
       .join('');
   };
@@ -248,7 +328,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
     if (!studentForm.name || !studentForm.prf) return;
 
     // For edit, preserve existing avatar if it exists and is a real upload (not empty)
-    const existingStudent = students.find(s => s.id === editId);
+    const existingStudent = students.find((s) => s.id === editId);
     const existingAvatar = existingStudent?.avatar || '';
 
     const data: Student = {
@@ -260,7 +340,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       programId: studentForm.programId,
       specialization: studentForm.spec,
       semester: studentForm.sem,
-      year: studentForm.year
+      year: studentForm.year,
     };
     if (editId) onUpdateStudent(data);
     else onAddStudents([data]);
@@ -284,23 +364,29 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
         if (!line) continue;
 
         const parts = line.split(',');
-        const [name, prfId, programName, specialization, semester, year] = parts.map(p => p?.trim() || '');
+        const [name, prfId, programName, specialization, semester, year] = parts.map(
+          (p) => p?.trim() || '',
+        );
 
         // Validate all required fields
         if (!name || !prfId || !programName || !specialization || !semester || !year) {
-          errors.push(`Row ${i + 1}: Missing required fields (Name, PRF_ID, Program_Name, Specialization, Semester, Year are all required)`);
+          errors.push(
+            `Row ${i + 1}: Missing required fields (Name, PRF_ID, Program_Name, Specialization, Semester, Year are all required)`,
+          );
           continue;
         }
 
         // Check for duplicate student by PRF ID (skip if already exists)
-        const existingStudent = students.find(s => s.prfId.toLowerCase() === prfId.toLowerCase());
+        const existingStudent = students.find((s) => s.prfId.toLowerCase() === prfId.toLowerCase());
         if (existingStudent) {
           errors.push(`Row ${i + 1}: Student with PRF ID "${prfId}" already exists. Skipping.`);
           continue;
         }
 
         // Also check within current batch for duplicates
-        const duplicateInBatch = newStudents.find(s => s.prfId.toLowerCase() === prfId.toLowerCase());
+        const duplicateInBatch = newStudents.find(
+          (s) => s.prfId.toLowerCase() === prfId.toLowerCase(),
+        );
         if (duplicateInBatch) {
           errors.push(`Row ${i + 1}: Duplicate PRF ID "${prfId}" found in import file. Skipping.`);
           continue;
@@ -308,21 +394,25 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
 
         // Match program name with existing programs (case-insensitive)
         const matchedProgram = programs.find(
-          p => p.name.toLowerCase() === programName.toLowerCase()
+          (p) => p.name.toLowerCase() === programName.toLowerCase(),
         );
 
         if (!matchedProgram) {
-          errors.push(`Row ${i + 1}: Program "${programName}" not found in system. Please add it first in Programs section.`);
+          errors.push(
+            `Row ${i + 1}: Program "${programName}" not found in system. Please add it first in Programs section.`,
+          );
           continue;
         }
 
         // Match specialization with program's specializations (case-insensitive)
         const matchedSpec = matchedProgram.specializations.find(
-          s => s.toLowerCase() === specialization.toLowerCase()
+          (s) => s.toLowerCase() === specialization.toLowerCase(),
         );
 
         if (!matchedSpec) {
-          errors.push(`Row ${i + 1}: Specialization "${specialization}" not found in program "${matchedProgram.name}". Available: ${matchedProgram.specializations.join(', ')}`);
+          errors.push(
+            `Row ${i + 1}: Specialization "${specialization}" not found in program "${matchedProgram.name}". Available: ${matchedProgram.specializations.join(', ')}`,
+          );
           continue;
         }
 
@@ -336,7 +426,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
           programId: matchedProgram.id, // Use the matched program's ID
           specialization: matchedSpec, // Use the exact matched specialization
           semester: semester,
-          year: year
+          year: year,
         });
       }
 
@@ -345,7 +435,9 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
         const errorSummary = errors.slice(0, 3).join('\n');
         const moreErrors = errors.length > 3 ? `\n... and ${errors.length - 3} more errors` : '';
         console.error('Student CSV import issues:\n' + errorSummary + moreErrors);
-        toastError(`Student import completed with ${errors.length} issues. Check console for details.`);
+        toastError(
+          `Student import completed with ${errors.length} issues. Check console for details.`,
+        );
       }
 
       if (newStudents.length > 0) {
@@ -381,45 +473,57 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
         if (!line) continue;
 
         const parts = line.split(',');
-        const [title, code, programName, specialization, semester, assignedFaculty] = parts.map(p => p?.trim() || '');
+        const [title, code, programName, specialization, semester, assignedFaculty] = parts.map(
+          (p) => p?.trim() || '',
+        );
 
         // Validate all required fields
         if (!title || !code || !programName || !specialization || !semester) {
-          errors.push(`Row ${i + 1}: Missing required fields (Course_Title, Course_Code, Program_Name, Specialization, Semester are all required)`);
+          errors.push(
+            `Row ${i + 1}: Missing required fields (Course_Title, Course_Code, Program_Name, Specialization, Semester are all required)`,
+          );
           continue;
         }
 
         // Check for duplicate course by code (skip if already exists)
-        const existingCourse = courses.find(c => c.code.toLowerCase() === code.toLowerCase());
+        const existingCourse = courses.find((c) => c.code.toLowerCase() === code.toLowerCase());
         if (existingCourse) {
           errors.push(`Row ${i + 1}: Course with code "${code}" already exists. Skipping.`);
           continue;
         }
 
         // Also check within current batch for duplicates
-        const duplicateInBatch = newCourses.find(c => c.code.toLowerCase() === code.toLowerCase());
+        const duplicateInBatch = newCourses.find(
+          (c) => c.code.toLowerCase() === code.toLowerCase(),
+        );
         if (duplicateInBatch) {
-          errors.push(`Row ${i + 1}: Duplicate course code "${code}" found in import file. Skipping.`);
+          errors.push(
+            `Row ${i + 1}: Duplicate course code "${code}" found in import file. Skipping.`,
+          );
           continue;
         }
 
         // Match program name with existing programs (case-insensitive)
         const matchedProgram = programs.find(
-          p => p.name.toLowerCase() === programName.toLowerCase()
+          (p) => p.name.toLowerCase() === programName.toLowerCase(),
         );
 
         if (!matchedProgram) {
-          errors.push(`Row ${i + 1}: Program "${programName}" not found. Please add it first in Programs section.`);
+          errors.push(
+            `Row ${i + 1}: Program "${programName}" not found. Please add it first in Programs section.`,
+          );
           continue;
         }
 
         // Match specialization with program's specializations (case-insensitive)
         const matchedSpec = matchedProgram.specializations.find(
-          s => s.toLowerCase() === specialization.toLowerCase()
+          (s) => s.toLowerCase() === specialization.toLowerCase(),
         );
 
         if (!matchedSpec) {
-          errors.push(`Row ${i + 1}: Specialization "${specialization}" not found in program "${matchedProgram.name}". Available: ${matchedProgram.specializations.join(', ')}`);
+          errors.push(
+            `Row ${i + 1}: Specialization "${specialization}" not found in program "${matchedProgram.name}". Available: ${matchedProgram.specializations.join(', ')}`,
+          );
           continue;
         }
 
@@ -427,14 +531,17 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
         let matchedFacultyId = '';
         if (assignedFaculty) {
           const matchedFac = faculty.find(
-            f => f.name.toLowerCase() === assignedFaculty.toLowerCase() ||
-              f.email.toLowerCase() === assignedFaculty.toLowerCase()
+            (f) =>
+              f.name.toLowerCase() === assignedFaculty.toLowerCase() ||
+              f.email.toLowerCase() === assignedFaculty.toLowerCase(),
           );
           if (matchedFac) {
             matchedFacultyId = matchedFac.id;
             facultyAssignmentNotes.push(`Row ${i + 1}: "${title}" assigned to ${matchedFac.name}`);
           } else {
-            errors.push(`Row ${i + 1}: Faculty "${assignedFaculty}" not found. Course will be added without faculty assignment.`);
+            errors.push(
+              `Row ${i + 1}: Faculty "${assignedFaculty}" not found. Course will be added without faculty assignment.`,
+            );
           }
         }
 
@@ -443,7 +550,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
           id: `ec_${Date.now()}_${idx}`,
           name: t.name,
           maxMarks: t.defaultMaxScore,
-          weightage: t.defaultWeightage
+          weightage: t.defaultWeightage,
         }));
 
         // All validations passed, add course
@@ -457,27 +564,26 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
           facultyId: matchedFacultyId, // Assign faculty if matched, empty otherwise
           studentCount: 0,
           progress: 0,
-          evaluationScheme: defaultScheme
+          evaluationScheme: defaultScheme,
         });
       }
 
       // Show results
-      let resultMessage = '';
       if (errors.length > 0) {
         const errorSummary = errors.slice(0, 3).join('\n');
         const moreErrors = errors.length > 3 ? `\n... and ${errors.length - 3} more errors` : '';
-        resultMessage += `Issues:\n${errorSummary}${moreErrors}\n\n`;
         console.error('Course CSV import issues:\n' + errorSummary + moreErrors);
       }
       if (facultyAssignmentNotes.length > 0) {
-        const assignSummary = facultyAssignmentNotes.slice(0, 3).join('\n');
-        const moreAssignments = facultyAssignmentNotes.length > 3 ? `\n... and ${facultyAssignmentNotes.length - 3} more assignments` : '';
-        resultMessage += `Faculty Assignments:\n${assignSummary}${moreAssignments}\n\n`;
+        const _assignSummary = facultyAssignmentNotes.slice(0, 3).join('\n');
+        const _moreAssignments =
+          facultyAssignmentNotes.length > 3
+            ? `\n... and ${facultyAssignmentNotes.length - 3} more assignments`
+            : '';
       }
 
       if (newCourses.length > 0) {
-        newCourses.forEach(course => onAddCourse(course));
-        resultMessage += `Successfully imported ${newCourses.length} courses!`;
+        newCourses.forEach((course) => onAddCourse(course));
         toastSuccess(`Successfully imported ${newCourses.length} courses.`);
       } else if (errors.length === 0) {
         toastInfo('No valid course data found in the file.');
@@ -502,10 +608,16 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
 
   return (
     <>
-      <div className={`rounded-glass-xl overflow-hidden border transition-colors ${isDarkMode ? 'bg-white/[0.08] border-white/10' : 'bg-white border-slate-200 shadow-md'}`}>
-        <div className={`p-8 border-b flex flex-col gap-6 transition-colors ${isDarkMode ? 'border-white/10 bg-slate-950/40' : 'border-slate-100 bg-slate-50/50'}`}>
+      <div
+        className={`rounded-glass-xl overflow-hidden border transition-colors ${isDarkMode ? 'bg-white/[0.08] border-white/10' : 'bg-white border-slate-200 shadow-md'}`}
+      >
+        <div
+          className={`p-8 border-b flex flex-col gap-6 transition-colors ${isDarkMode ? 'border-white/10 bg-slate-950/40' : 'border-slate-100 bg-slate-50/50'}`}
+        >
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-            <h3 className={`text-xl font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{activeTab}</h3>
+            <h3 className={`text-xl font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
+              {activeTab}
+            </h3>
             <div className="flex flex-wrap gap-4">
               {activeTab === 'Students' && (
                 <>
@@ -518,13 +630,13 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                   />
                   <button
                     onClick={() => studentFileRef.current?.click()}
-                    className="bg-glass-violet text-white font-bold px-6 py-2.5 rounded-xl text-xs uppercase tracking-widest transition-all hover:bg-glass-violet/80 border border-white/10"
+                    className="bg-glass-violet text-white font-bold px-6 py-2.5 rounded-xl text-xs uppercase tracking-wide transition-all hover:bg-glass-violet/80 border border-white/10"
                   >
                     Bulk Import (CSV)
                   </button>
                   <button
                     onClick={() => setShowModal('promote')}
-                    className="bg-amber-500 text-slate-950 font-bold px-6 py-2.5 rounded-xl text-xs uppercase tracking-widest transition-all duration-300 hover:bg-amber-400 hover:scale-105 hover:shadow-lg hover:shadow-amber-500/30 flex items-center gap-2"
+                    className="bg-amber-500 text-slate-950 font-bold px-6 py-2.5 rounded-xl text-xs uppercase tracking-wide transition-all duration-300 hover:bg-amber-400 hover:scale-105 hover:shadow-lg hover:shadow-amber-500/30 flex items-center gap-2"
                   >
                     <span className="material-symbols-outlined text-sm">trending_up</span>
                     Promote Students
@@ -542,7 +654,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                   />
                   <button
                     onClick={() => courseFileRef.current?.click()}
-                    className="bg-glass-violet text-white font-bold px-6 py-2.5 rounded-xl text-xs uppercase tracking-widest transition-all duration-300 hover:bg-glass-violet/80 hover:scale-105 hover:shadow-lg hover:shadow-glass-violet/30 border border-white/10 flex items-center gap-2"
+                    className="bg-glass-violet text-white font-bold px-6 py-2.5 rounded-xl text-xs uppercase tracking-wide transition-all duration-300 hover:bg-glass-violet/80 hover:scale-105 hover:shadow-lg hover:shadow-glass-violet/30 border border-white/10 flex items-center gap-2"
                   >
                     <span className="material-symbols-outlined text-sm">upload_file</span>
                     Bulk Import (CSV)
@@ -551,23 +663,31 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
               )}
               <button
                 onClick={handleAddNewButtonClick}
-                className="bg-glass-teal text-slate-950 font-bold px-6 py-2.5 rounded-xl text-xs uppercase tracking-widest transition-all duration-300 hover:scale-110 hover:shadow-xl hover:shadow-glass-teal/40 flex items-center gap-2 group"
+                className="bg-glass-teal text-slate-950 font-bold px-6 py-2.5 rounded-xl text-xs uppercase tracking-wide transition-all duration-300 hover:scale-110 hover:shadow-xl hover:shadow-glass-teal/40 flex items-center gap-2 group"
               >
-                <span className="material-symbols-outlined text-sm transition-transform duration-300 group-hover:rotate-90">add</span>
+                <span className="material-symbols-outlined text-sm transition-transform duration-300 group-hover:rotate-90">
+                  add
+                </span>
                 Add New
               </button>
             </div>
           </div>
 
           {activeTab === 'Subject Assignment' && (
-            <div className={`flex flex-col md:flex-row flex-wrap items-center gap-6 p-6 rounded-[1.5rem] border transition-all ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}>
+            <div
+              className={`flex flex-col md:flex-row flex-wrap items-center gap-6 p-6 rounded-[1.5rem] border transition-all ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}
+            >
               <div className="flex items-center gap-2 w-full md:w-auto">
                 <span className="material-symbols-outlined text-slate-500">filter_list</span>
-                <span className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Filters:</span>
+                <span className="text-[10px] font-semibold uppercase text-slate-500 tracking-wide">
+                  Filters:
+                </span>
               </div>
 
               <div className="flex-1 w-full min-w-[200px] relative">
-                <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 text-sm">search</span>
+                <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 text-sm">
+                  search
+                </span>
                 <input
                   type="text"
                   placeholder="Course Code / Title"
@@ -583,8 +703,10 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                 onChange={(e) => setFilterSemester(e.target.value)}
               >
                 <option value="">All Semesters</option>
-                {[...new Set(courses.map(c => c.semester))].sort().map(sem => (
-                  <option key={sem} value={sem}>Semester {sem}</option>
+                {[...new Set(courses.map((c) => c.semester))].sort().map((sem) => (
+                  <option key={sem} value={sem}>
+                    Semester {sem}
+                  </option>
                 ))}
               </select>
 
@@ -594,15 +716,21 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                 onChange={(e) => setFilterFaculty(e.target.value)}
               >
                 <option value="">All Faculty</option>
-                {faculty.map(f => (
-                  <option key={f.id} value={f.id}>{f.name}</option>
+                {faculty.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
                 ))}
               </select>
 
               {(filterCode || filterSemester || filterFaculty) && (
                 <button
-                  onClick={() => { setFilterCode(''); setFilterSemester(''); setFilterFaculty(''); }}
-                  className="text-glass-rose font-black text-[10px] uppercase tracking-widest px-4 py-2 rounded-lg hover:bg-glass-rose/10 transition-all w-full md:w-auto"
+                  onClick={() => {
+                    setFilterCode('');
+                    setFilterSemester('');
+                    setFilterFaculty('');
+                  }}
+                  className="text-glass-rose font-semibold text-[10px] uppercase tracking-wide px-4 py-2 rounded-lg hover:bg-glass-rose/10 transition-all w-full md:w-auto"
                 >
                   Clear All
                 </button>
@@ -613,146 +741,196 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
         <div className="overflow-x-auto w-full">
           <table className="w-full text-left hidden lg:table">
             <thead>
-              <tr className={`text-[10px] font-black uppercase tracking-[0.3em] transition-colors ${isDarkMode ? 'bg-slate-950/60 text-slate-400' : 'bg-slate-100 text-slate-500'}`}>
+              <tr
+                className={`text-[10px] font-black uppercase tracking-[0.3em] transition-colors ${isDarkMode ? 'bg-slate-950/60 text-slate-400' : 'bg-slate-100 text-slate-500'}`}
+              >
                 <th className="px-6 py-6 w-16">Sr. No.</th>
                 <th className="px-10 py-6">Identity / Title</th>
                 <th className="px-10 py-6">Details</th>
                 <th className="px-10 py-6 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className={`divide-y transition-colors ${isDarkMode ? 'divide-white/[0.05]' : 'divide-slate-100'}`}>
-              {activeTab === 'Programs' && programs.map((p, idx) => (
-                <tr key={p.id} className={`${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}>
-                  <td className="px-6 py-6 font-bold text-slate-500">{idx + 1}</td>
-                  <td className="px-10 py-6 font-bold">{p.name}</td>
-                  <td className="px-10 py-6 opacity-70">{p.totalSemesters} Semesters</td>
-                  <td className="px-10 py-6 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        onClick={() => handleEditProgram(p)}
-                        className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-teal/10 hover:bg-glass-teal/20 hover:shadow-glass-teal/20' : 'bg-teal-50 hover:bg-teal-100 hover:shadow-teal-200'}`}
-                        title="Edit"
-                      >
-                        <span className="material-symbols-outlined text-lg text-glass-teal transition-transform duration-300 group-hover:rotate-12">edit</span>
-                      </button>
-                      <button
-                        onClick={() => onDeleteProgram(p.id)}
-                        className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
-                        title="Delete"
-                      >
-                        <span className="material-symbols-outlined text-lg text-glass-rose transition-transform duration-300 group-hover:scale-110">delete</span>
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {activeTab === 'Faculty Roster' && faculty.map((f, idx) => (
-                <tr key={f.id} className={`${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}>
-                  <td className="px-6 py-6 font-bold text-slate-500">{idx + 1}</td>
-                  <td className="px-10 py-6 font-bold">{f.name}</td>
-                  <td className="px-10 py-6 opacity-70">{f.email}</td>
-                  <td className="px-10 py-6 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        onClick={() => handleEditFaculty(f)}
-                        className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-teal/10 hover:bg-glass-teal/20 hover:shadow-glass-teal/20' : 'bg-teal-50 hover:bg-teal-100 hover:shadow-teal-200'}`}
-                        title="Edit"
-                      >
-                        <span className="material-symbols-outlined text-lg text-glass-teal transition-transform duration-300 group-hover:rotate-12">edit</span>
-                      </button>
-                      <button
-                        onClick={() => onDeleteFaculty(f.id)}
-                        className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
-                        title="Remove"
-                      >
-                        <span className="material-symbols-outlined text-lg text-glass-rose transition-transform duration-300 group-hover:scale-110">person_remove</span>
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {activeTab === 'Course Mapping' && viewCourses.map((c, idx) => (
-                <tr key={c.id} className={`${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}>
-                  <td className="px-6 py-6 font-bold text-slate-500">{idx + 1}</td>
-                  <td className="px-10 py-6">
-                    <div className="font-bold">{c.title}</div>
-                    <div className="text-[10px] opacity-60 uppercase tracking-widest">{c.code}</div>
-                  </td>
-                  <td className="px-10 py-6">
-                    <div className="text-glass-teal text-[10px] uppercase font-bold">Sem {c.semester} • {c.specialization}</div>
-                  </td>
-                  <td className="px-10 py-6 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        onClick={() => handleEditCourse(c)}
-                        className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-teal/10 hover:bg-glass-teal/20 hover:shadow-glass-teal/20' : 'bg-teal-50 hover:bg-teal-100 hover:shadow-teal-200'}`}
-                        title="Edit"
-                      >
-                        <span className="material-symbols-outlined text-lg text-glass-teal transition-transform duration-300 group-hover:rotate-12">edit</span>
-                      </button>
-                      <button
-                        onClick={() => onDeleteCourse(c.id)}
-                        className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
-                        title="Delete"
-                      >
-                        <span className="material-symbols-outlined text-lg text-glass-rose transition-transform duration-300 group-hover:scale-110">delete</span>
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {activeTab === 'Subject Assignment' && (filteredCourses.length > 0 ? filteredCourses.map((c, idx) => {
-                const fac = faculty.find(f => f.id === c.facultyId);
-                return (
-                  <tr key={c.id} className={`${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}>
+            <tbody
+              className={`divide-y transition-colors ${isDarkMode ? 'divide-white/[0.05]' : 'divide-slate-100'}`}
+            >
+              {activeTab === 'Programs' &&
+                programs.map((p, idx) => (
+                  <tr
+                    key={p.id}
+                    className={`${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}
+                  >
+                    <td className="px-6 py-6 font-bold text-slate-500">{idx + 1}</td>
+                    <td className="px-10 py-6 font-bold">{p.name}</td>
+                    <td className="px-10 py-6 opacity-70">{p.totalSemesters} Semesters</td>
+                    <td className="px-10 py-6 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => handleEditProgram(p)}
+                          className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-teal/10 hover:bg-glass-teal/20 hover:shadow-glass-teal/20' : 'bg-teal-50 hover:bg-teal-100 hover:shadow-teal-200'}`}
+                          title="Edit"
+                        >
+                          <span className="material-symbols-outlined text-lg text-glass-teal transition-transform duration-300 group-hover:rotate-12">
+                            edit
+                          </span>
+                        </button>
+                        <button
+                          onClick={() => onDeleteProgram(p.id)}
+                          className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
+                          title="Delete"
+                        >
+                          <span className="material-symbols-outlined text-lg text-glass-rose transition-transform duration-300 group-hover:scale-110">
+                            delete
+                          </span>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              {activeTab === 'Faculty Roster' &&
+                faculty.map((f, idx) => (
+                  <tr
+                    key={f.id}
+                    className={`${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}
+                  >
+                    <td className="px-6 py-6 font-bold text-slate-500">{idx + 1}</td>
+                    <td className="px-10 py-6 font-bold">{f.name}</td>
+                    <td className="px-10 py-6 opacity-70">{f.email}</td>
+                    <td className="px-10 py-6 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => handleEditFaculty(f)}
+                          className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-teal/10 hover:bg-glass-teal/20 hover:shadow-glass-teal/20' : 'bg-teal-50 hover:bg-teal-100 hover:shadow-teal-200'}`}
+                          title="Edit"
+                        >
+                          <span className="material-symbols-outlined text-lg text-glass-teal transition-transform duration-300 group-hover:rotate-12">
+                            edit
+                          </span>
+                        </button>
+                        <button
+                          onClick={() => onDeleteFaculty(f.id)}
+                          className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
+                          title="Remove"
+                        >
+                          <span className="material-symbols-outlined text-lg text-glass-rose transition-transform duration-300 group-hover:scale-110">
+                            person_remove
+                          </span>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              {activeTab === 'Course Mapping' &&
+                viewCourses.map((c, idx) => (
+                  <tr
+                    key={c.id}
+                    className={`${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}
+                  >
                     <td className="px-6 py-6 font-bold text-slate-500">{idx + 1}</td>
                     <td className="px-10 py-6">
                       <div className="font-bold">{c.title}</div>
-                      <div className="text-[10px] opacity-60 uppercase tracking-widest">{c.code}</div>
+                      <div className="text-[10px] opacity-60 uppercase tracking-wide">{c.code}</div>
                     </td>
                     <td className="px-10 py-6">
-                      <div className="flex flex-col gap-2">
-                        <div className="flex items-center gap-3">
-                          <div className="size-8 rounded-lg bg-glass-violet/20 flex items-center justify-center text-glass-violet">
-                            <span className="material-symbols-outlined text-sm">person</span>
-                          </div>
-                          <span className="font-bold text-sm">{fac ? fac.name : 'Unassigned'}</span>
-                        </div>
-                        <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-                          Semester {c.semester} • {Math.ceil(parseInt(c.semester) / 2)} Year
-                        </div>
+                      <div className="text-glass-teal text-[10px] uppercase font-bold">
+                        Sem {c.semester} • {c.specialization}
                       </div>
                     </td>
                     <td className="px-10 py-6 text-right">
                       <div className="flex items-center justify-end gap-2">
                         <button
                           onClick={() => handleEditCourse(c)}
-                          className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-violet/10 hover:bg-glass-violet/20 hover:shadow-glass-violet/20' : 'bg-violet-50 hover:bg-violet-100 hover:shadow-violet-200'}`}
-                          title="Reassign Faculty"
+                          className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-teal/10 hover:bg-glass-teal/20 hover:shadow-glass-teal/20' : 'bg-teal-50 hover:bg-teal-100 hover:shadow-teal-200'}`}
+                          title="Edit"
                         >
-                          <span className="material-symbols-outlined text-lg text-glass-violet transition-transform duration-300 group-hover:rotate-180">swap_horiz</span>
+                          <span className="material-symbols-outlined text-lg text-glass-teal transition-transform duration-300 group-hover:rotate-12">
+                            edit
+                          </span>
                         </button>
                         <button
                           onClick={() => onDeleteCourse(c.id)}
                           className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
-                          title="Remove"
+                          title="Delete"
                         >
-                          <span className="material-symbols-outlined text-lg text-glass-rose transition-transform duration-300 group-hover:scale-110">delete</span>
+                          <span className="material-symbols-outlined text-lg text-glass-rose transition-transform duration-300 group-hover:scale-110">
+                            delete
+                          </span>
                         </button>
                       </div>
                     </td>
                   </tr>
-                );
-              }) : (
-                <tr>
-                  <td colSpan={4} className="px-10 py-16 text-center text-slate-500 font-bold italic">No subjects found matching your filters.</td>
-                </tr>
-              ))}
-              {activeTab === 'Students' && (
+                ))}
+              {activeTab === 'Subject Assignment' &&
+                (filteredCourses.length > 0 ? (
+                  filteredCourses.map((c, idx) => {
+                    const fac = faculty.find((f) => f.id === c.facultyId);
+                    return (
+                      <tr
+                        key={c.id}
+                        className={`${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}
+                      >
+                        <td className="px-6 py-6 font-bold text-slate-500">{idx + 1}</td>
+                        <td className="px-10 py-6">
+                          <div className="font-bold">{c.title}</div>
+                          <div className="text-[10px] opacity-60 uppercase tracking-wide">
+                            {c.code}
+                          </div>
+                        </td>
+                        <td className="px-10 py-6">
+                          <div className="flex flex-col gap-2">
+                            <div className="flex items-center gap-3">
+                              <div className="size-8 rounded-lg bg-glass-violet/20 flex items-center justify-center text-glass-violet">
+                                <span className="material-symbols-outlined text-sm">person</span>
+                              </div>
+                              <span className="font-bold text-sm">
+                                {fac ? fac.name : 'Unassigned'}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wide">
+                              Semester {c.semester} • {Math.ceil(parseInt(c.semester) / 2)} Year
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-10 py-6 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              onClick={() => handleEditCourse(c)}
+                              className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-violet/10 hover:bg-glass-violet/20 hover:shadow-glass-violet/20' : 'bg-violet-50 hover:bg-violet-100 hover:shadow-violet-200'}`}
+                              title="Reassign Faculty"
+                            >
+                              <span className="material-symbols-outlined text-lg text-glass-violet transition-transform duration-300 group-hover:rotate-180">
+                                swap_horiz
+                              </span>
+                            </button>
+                            <button
+                              onClick={() => onDeleteCourse(c.id)}
+                              className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
+                              title="Remove"
+                            >
+                              <span className="material-symbols-outlined text-lg text-glass-rose transition-transform duration-300 group-hover:scale-110">
+                                delete
+                              </span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td
+                      colSpan={4}
+                      className="px-10 py-16 text-center text-slate-500 font-bold italic"
+                    >
+                      No subjects found matching your filters.
+                    </td>
+                  </tr>
+                ))}
+              {activeTab === 'Students' &&
                 (() => {
                   const grouped: Record<string, Record<string, Record<string, Student[]>>> = {};
-                  students.forEach(s => {
-                    const pName = programs.find(p => p.id === s.programId)?.name || 'Unassigned Program';
+                  students.forEach((s) => {
+                    const pName =
+                      programs.find((p) => p.id === s.programId)?.name || 'Unassigned Program';
                     const spec = s.specialization || 'General';
                     const sem = `Semester ${s.semester}`;
                     if (!grouped[pName]) grouped[pName] = {};
@@ -761,184 +939,332 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                     grouped[pName][spec][sem].push(s);
                   });
 
-                  return Object.entries(grouped).sort().map(([pName, specs]) => (
-                    <React.Fragment key={pName}>
-                      <tr
-                        onClick={() => toggleGroup(pName)}
-                        className={`cursor-pointer transition-colors ${isDarkMode ? 'bg-primary/5 hover:bg-primary/10' : 'bg-slate-100/50 hover:bg-slate-200/50'}`}
-                      >
-                        <td colSpan={4} className="px-6 py-4">
-                          <div className="flex items-center gap-3">
-                            <span className="material-symbols-outlined text-primary text-xl">
-                              {expandedGroups.has(pName) ? 'expand_more' : 'chevron_right'}
-                            </span>
-                            <span className="font-black uppercase tracking-widest text-sm text-primary">{pName}</span>
-                            <span className="text-[10px] font-bold opacity-50">({Object.values(specs).reduce((acc, semObj) => acc + Object.values(semObj).flat().length, 0)} Students)</span>
-                          </div>
-                        </td>
-                      </tr>
-                      {expandedGroups.has(pName) && Object.entries(specs).sort().map(([specName, semesters]) => (
-                        <React.Fragment key={`${pName}-${specName}`}>
-                          <tr
-                            onClick={() => toggleGroup(`${pName}-${specName}`)}
-                            className={`cursor-pointer transition-colors ${isDarkMode ? 'bg-white/5 hover:bg-white/10' : 'bg-slate-50 hover:bg-slate-100'}`}
-                          >
-                            <td colSpan={4} className="px-10 py-3">
-                              <div className="flex items-center gap-3 pl-4">
-                                <span className="material-symbols-outlined text-glass-violet text-lg">
-                                  {expandedGroups.has(`${pName}-${specName}`) ? 'expand_more' : 'chevron_right'}
-                                </span>
-                                <span className="font-bold uppercase tracking-widest text-xs text-glass-violet">{specName}</span>
-                              </div>
-                            </td>
-                          </tr>
-                          {expandedGroups.has(`${pName}-${specName}`) && Object.entries(semesters).sort().map(([semName, semStudents]) => (
-                            <React.Fragment key={`${pName}-${specName}-${semName}`}>
-                              <tr
-                                onClick={() => toggleGroup(`${pName}-${specName}-${semName}`)}
-                                className={`cursor-pointer transition-colors ${isDarkMode ? 'bg-white/[0.02] hover:bg-white/[0.05]' : 'bg-slate-50/30 hover:bg-slate-100/30'}`}
-                              >
-                                <td colSpan={4} className="px-14 py-2 border-b border-transparent">
-                                  <div className="flex items-center gap-3 pl-8">
-                                    <span className="material-symbols-outlined text-glass-teal text-base">
-                                      {expandedGroups.has(`${pName}-${specName}-${semName}`) ? 'expand_more' : 'chevron_right'}
-                                    </span>
-                                    <span className="font-bold text-[11px] uppercase tracking-widest text-glass-teal">{semName}</span>
-                                  </div>
-                                </td>
-                              </tr>
-                              {expandedGroups.has(`${pName}-${specName}-${semName}`) && semStudents.sort((a, b) => a.name.localeCompare(b.name)).map((s, idx) => (
-                                <tr key={s.id} className={`${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}>
-                                  <td className="px-6 py-6 font-bold text-slate-500 text-center w-20">{idx + 1}</td>
-                                  <td className="px-10 py-6">
-                                    <div className="flex items-center gap-4">
-                                      {s.avatar ? (
-                                        <div className="size-10 rounded-xl bg-cover" style={{ backgroundImage: `url('${s.avatar}')` }}></div>
-                                      ) : (
-                                        <div className={`size-10 rounded-xl flex items-center justify-center font-bold text-sm ${isDarkMode ? 'bg-glass-violet/20 text-glass-violet' : 'bg-violet-100 text-violet-600'}`}>
-                                          {getInitials(s.name)}
-                                        </div>
-                                      )}
-                                      <div className="font-bold">{s.name}</div>
-                                    </div>
-                                  </td>
-                                  <td className="px-10 py-6">
-                                    <div className="flex flex-col">
-                                      <span className="opacity-70 text-xs font-bold uppercase tracking-widest">{s.prfId}</span>
-                                      <span className="text-[9px] text-glass-teal font-black uppercase tracking-widest mt-1">Session {s.year} • {pName}</span>
-                                    </div>
-                                  </td>
-                                  <td className="px-10 py-6 text-right">
-                                    <div className="flex items-center justify-end gap-2">
-                                      <button
-                                        onClick={() => handleEditStudent(s)}
-                                        className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-teal/10 hover:bg-glass-teal/20 hover:shadow-glass-teal/20' : 'bg-teal-50 hover:bg-teal-100 hover:shadow-teal-200'}`}
-                                        title="Edit"
-                                      >
-                                        <span className="material-symbols-outlined text-lg text-glass-teal transition-transform duration-300 group-hover:rotate-12">edit</span>
-                                      </button>
-                                      <button
-                                        onClick={() => onDeleteStudent(s.id)}
-                                        className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
-                                        title="Remove"
-                                      >
-                                        <span className="material-symbols-outlined text-lg text-glass-rose transition-transform duration-300 group-hover:scale-110">person_remove</span>
-                                      </button>
+                  return Object.entries(grouped)
+                    .sort()
+                    .map(([pName, specs]) => (
+                      <React.Fragment key={pName}>
+                        <tr
+                          onClick={() => toggleGroup(pName)}
+                          className={`cursor-pointer transition-colors ${isDarkMode ? 'bg-primary/5 hover:bg-primary/10' : 'bg-slate-100/50 hover:bg-slate-200/50'}`}
+                        >
+                          <td colSpan={4} className="px-6 py-4">
+                            <div className="flex items-center gap-3">
+                              <span className="material-symbols-outlined text-primary text-xl">
+                                {expandedGroups.has(pName) ? 'expand_more' : 'chevron_right'}
+                              </span>
+                              <span className="font-semibold uppercase tracking-wide text-sm text-primary">
+                                {pName}
+                              </span>
+                              <span className="text-[10px] font-bold opacity-50">
+                                (
+                                {Object.values(specs).reduce(
+                                  (acc, semObj) => acc + Object.values(semObj).flat().length,
+                                  0,
+                                )}{' '}
+                                Students)
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                        {expandedGroups.has(pName) &&
+                          Object.entries(specs)
+                            .sort()
+                            .map(([specName, semesters]) => (
+                              <React.Fragment key={`${pName}-${specName}`}>
+                                <tr
+                                  onClick={() => toggleGroup(`${pName}-${specName}`)}
+                                  className={`cursor-pointer transition-colors ${isDarkMode ? 'bg-white/5 hover:bg-white/10' : 'bg-slate-50 hover:bg-slate-100'}`}
+                                >
+                                  <td colSpan={4} className="px-10 py-3">
+                                    <div className="flex items-center gap-3 pl-4">
+                                      <span className="material-symbols-outlined text-glass-violet text-lg">
+                                        {expandedGroups.has(`${pName}-${specName}`)
+                                          ? 'expand_more'
+                                          : 'chevron_right'}
+                                      </span>
+                                      <span className="font-bold uppercase tracking-wide text-xs text-glass-violet">
+                                        {specName}
+                                      </span>
                                     </div>
                                   </td>
                                 </tr>
-                              ))}
-                            </React.Fragment>
-                          ))}
-                        </React.Fragment>
-                      ))}
-                    </React.Fragment>
-                  ));
-                })()
-              )}
+                                {expandedGroups.has(`${pName}-${specName}`) &&
+                                  Object.entries(semesters)
+                                    .sort()
+                                    .map(([semName, semStudents]) => (
+                                      <React.Fragment key={`${pName}-${specName}-${semName}`}>
+                                        <tr
+                                          onClick={() =>
+                                            toggleGroup(`${pName}-${specName}-${semName}`)
+                                          }
+                                          className={`cursor-pointer transition-colors ${isDarkMode ? 'bg-white/[0.02] hover:bg-white/[0.05]' : 'bg-slate-50/30 hover:bg-slate-100/30'}`}
+                                        >
+                                          <td
+                                            colSpan={4}
+                                            className="px-14 py-2 border-b border-transparent"
+                                          >
+                                            <div className="flex items-center gap-3 pl-8">
+                                              <span className="material-symbols-outlined text-glass-teal text-base">
+                                                {expandedGroups.has(
+                                                  `${pName}-${specName}-${semName}`,
+                                                )
+                                                  ? 'expand_more'
+                                                  : 'chevron_right'}
+                                              </span>
+                                              <span className="font-bold text-[11px] uppercase tracking-wide text-glass-teal">
+                                                {semName}
+                                              </span>
+                                            </div>
+                                          </td>
+                                        </tr>
+                                        {expandedGroups.has(`${pName}-${specName}-${semName}`) &&
+                                          semStudents
+                                            .sort((a, b) => a.name.localeCompare(b.name))
+                                            .map((s, idx) => (
+                                              <tr
+                                                key={s.id}
+                                                className={`${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}
+                                              >
+                                                <td className="px-6 py-6 font-bold text-slate-500 text-center w-20">
+                                                  {idx + 1}
+                                                </td>
+                                                <td className="px-10 py-6">
+                                                  <div className="flex items-center gap-4">
+                                                    {s.avatar ? (
+                                                      <div
+                                                        className="size-10 rounded-xl bg-cover"
+                                                        style={{
+                                                          backgroundImage: `url('${s.avatar}')`,
+                                                        }}
+                                                      ></div>
+                                                    ) : (
+                                                      <div
+                                                        className={`size-10 rounded-xl flex items-center justify-center font-bold text-sm ${isDarkMode ? 'bg-glass-violet/20 text-glass-violet' : 'bg-violet-100 text-violet-600'}`}
+                                                      >
+                                                        {getInitials(s.name)}
+                                                      </div>
+                                                    )}
+                                                    <div className="font-bold">{s.name}</div>
+                                                  </div>
+                                                </td>
+                                                <td className="px-10 py-6">
+                                                  <div className="flex flex-col">
+                                                    <span className="opacity-70 text-xs font-bold uppercase tracking-wide">
+                                                      {s.prfId}
+                                                    </span>
+                                                    <span className="text-[9px] text-glass-teal font-semibold uppercase tracking-wide mt-1">
+                                                      Session {s.year} • {pName}
+                                                    </span>
+                                                  </div>
+                                                </td>
+                                                <td className="px-10 py-6 text-right">
+                                                  <div className="flex items-center justify-end gap-2">
+                                                    <button
+                                                      onClick={() => handleEditStudent(s)}
+                                                      className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-teal/10 hover:bg-glass-teal/20 hover:shadow-glass-teal/20' : 'bg-teal-50 hover:bg-teal-100 hover:shadow-teal-200'}`}
+                                                      title="Edit"
+                                                    >
+                                                      <span className="material-symbols-outlined text-lg text-glass-teal transition-transform duration-300 group-hover:rotate-12">
+                                                        edit
+                                                      </span>
+                                                    </button>
+                                                    <button
+                                                      onClick={() => onDeleteStudent(s.id)}
+                                                      className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
+                                                      title="Remove"
+                                                    >
+                                                      <span className="material-symbols-outlined text-lg text-glass-rose transition-transform duration-300 group-hover:scale-110">
+                                                        person_remove
+                                                      </span>
+                                                    </button>
+                                                  </div>
+                                                </td>
+                                              </tr>
+                                            ))}
+                                      </React.Fragment>
+                                    ))}
+                              </React.Fragment>
+                            ))}
+                      </React.Fragment>
+                    ));
+                })()}
             </tbody>
           </table>
 
           {/* MOBILE/TABLET CARDS VIEW */}
           <div className="lg:hidden space-y-4 py-4 w-full px-4 overflow-hidden">
             {/* Programs */}
-            {activeTab === 'Programs' && programs.map((p, idx) => (
-              <div key={p.id} className={`p-5 rounded-[2rem] border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}>
-                <div className="flex justify-between items-start mb-4">
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">#{idx + 1}</span>
-                    <h4 className={`font-black text-sm mt-1 ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{p.name}</h4>
-                  </div>
-                  <span className="text-[10px] font-bold opacity-60 px-3 py-1 rounded-full bg-slate-500/10 whitespace-nowrap">{p.totalSemesters} Sem</span>
-                </div>
-                <div className="flex justify-end gap-2 pt-4 border-t border-slate-500/10">
-                  <button onClick={() => handleEditProgram(p)} className="flex-1 py-3 rounded-xl bg-glass-teal/10 text-glass-teal font-black text-[10px] uppercase tracking-widest flex justify-center items-center gap-2"><span className="material-symbols-outlined text-sm">edit</span> Edit</button>
-                  <button onClick={() => onDeleteProgram(p.id)} className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-black text-[10px] uppercase tracking-widest flex justify-center items-center gap-2"><span className="material-symbols-outlined text-sm">delete</span> Delete</button>
-                </div>
-              </div>
-            ))}
-
-            {/* Faculty Roster */}
-            {activeTab === 'Faculty Roster' && faculty.map((f, idx) => (
-              <div key={f.id} className={`p-5 rounded-[2rem] border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}>
-                <div className="flex gap-4 items-center mb-4">
-                  <div className="size-10 rounded-xl bg-glass-teal/20 flex items-center justify-center text-glass-teal font-black text-lg">
-                    {f.name.charAt(0)}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h4 className={`font-black text-sm truncate ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{f.name}</h4>
-                    <p className="text-[10px] opacity-60 truncate">{f.email}</p>
-                  </div>
-                </div>
-                <div className="flex justify-end gap-2 pt-4 border-t border-slate-500/10">
-                  <button onClick={() => handleEditFaculty(f)} className="flex-1 py-3 rounded-xl bg-glass-teal/10 text-glass-teal font-black text-[10px] uppercase tracking-widest flex justify-center items-center gap-2"><span className="material-symbols-outlined text-sm">edit</span> Edit</button>
-                  <button onClick={() => onDeleteFaculty(f.id)} className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-black text-[10px] uppercase tracking-widest flex justify-center items-center gap-2"><span className="material-symbols-outlined text-sm">person_remove</span> Remove</button>
-                </div>
-              </div>
-            ))}
-
-            {/* Course Mapping */}
-            {activeTab === 'Course Mapping' && viewCourses.map((c, idx) => (
-              <div key={c.id} className={`p-5 rounded-[2rem] border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}>
-                <div className="flex justify-between items-start mb-4">
-                  <div className="flex-1 min-w-0 pr-4">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-glass-teal">{c.code}</span>
-                    <h4 className={`font-black text-sm mt-1 truncate ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{c.title}</h4>
-                  </div>
-                  <span className="text-[10px] font-bold opacity-60 px-3 py-1 rounded-full bg-slate-500/10 whitespace-nowrap">Sem {c.semester}</span>
-                </div>
-                <p className="text-[10px] font-bold opacity-60 mb-4 truncate">{c.specialization}</p>
-                <div className="flex justify-end gap-2 pt-4 border-t border-slate-500/10">
-                  <button onClick={() => handleEditCourse(c)} className="flex-1 py-3 rounded-xl bg-glass-teal/10 text-glass-teal font-black text-[10px] uppercase tracking-widest flex justify-center items-center gap-2"><span className="material-symbols-outlined text-sm">edit</span> Edit</button>
-                  <button onClick={() => onDeleteCourse(c.id)} className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-black text-[10px] uppercase tracking-widest flex justify-center items-center gap-2"><span className="material-symbols-outlined text-sm">delete</span> Delete</button>
-                </div>
-              </div>
-            ))}
-
-            {/* Subject Assignment */}
-            {activeTab === 'Subject Assignment' && (filteredCourses.length > 0 ? filteredCourses.map((c, idx) => {
-              const fac = faculty.find(f => f.id === c.facultyId);
-              return (
-                <div key={c.id} className={`p-5 rounded-[2rem] border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}>
-                  <div className="mb-4 pr-10">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-glass-violet break-words">{c.code} • Sem {c.semester}</span>
-                    <h4 className={`font-black text-xl mt-1 leading-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{c.title}</h4>
-                  </div>
-                  <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-500/5 mb-4 border border-slate-500/10">
-                    <div className="size-8 rounded-lg min-w-8 bg-glass-violet/20 flex items-center justify-center text-glass-violet">
-                      <span className="material-symbols-outlined text-sm">person</span>
+            {activeTab === 'Programs' &&
+              programs.map((p, idx) => (
+                <div
+                  key={p.id}
+                  className={`p-5 rounded-[2rem] border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}
+                >
+                  <div className="flex justify-between items-start mb-4">
+                    <div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                        #{idx + 1}
+                      </span>
+                      <h4
+                        className={`font-black text-sm mt-1 ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                      >
+                        {p.name}
+                      </h4>
                     </div>
-                    <span className={`font-bold text-xs truncate ${isDarkMode ? 'text-white' : 'text-slate-700'}`}>{fac ? fac.name : 'Unassigned'}</span>
+                    <span className="text-[10px] font-bold opacity-60 px-3 py-1 rounded-full bg-slate-500/10 whitespace-nowrap">
+                      {p.totalSemesters} Sem
+                    </span>
                   </div>
                   <div className="flex justify-end gap-2 pt-4 border-t border-slate-500/10">
-                    <button onClick={() => handleEditCourse(c)} className="flex-1 py-3 rounded-xl bg-glass-violet/10 text-glass-violet font-black text-[10px] uppercase tracking-widest flex justify-center items-center gap-2"><span className="material-symbols-outlined text-sm">swap_horiz</span> Reassign</button>
-                    <button onClick={() => onDeleteCourse(c.id)} className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-black text-[10px] uppercase tracking-widest flex justify-center items-center gap-2"><span className="material-symbols-outlined text-sm">delete</span> Remove</button>
+                    <button
+                      onClick={() => handleEditProgram(p)}
+                      className="flex-1 py-3 rounded-xl bg-glass-teal/10 text-glass-teal font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
+                    >
+                      <span className="material-symbols-outlined text-sm">edit</span> Edit
+                    </button>
+                    <button
+                      onClick={() => onDeleteProgram(p.id)}
+                      className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
+                    >
+                      <span className="material-symbols-outlined text-sm">delete</span> Delete
+                    </button>
                   </div>
                 </div>
-              );
-            }) : (
-              <div className="p-8 text-center text-slate-500 font-bold italic border rounded-2xl border-dashed">No subjects found matching your filters.</div>
-            ))}
+              ))}
+
+            {/* Faculty Roster */}
+            {activeTab === 'Faculty Roster' &&
+              faculty.map((f) => (
+                <div
+                  key={f.id}
+                  className={`p-5 rounded-[2rem] border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}
+                >
+                  <div className="flex gap-4 items-center mb-4">
+                    <div className="size-10 rounded-xl bg-glass-teal/20 flex items-center justify-center text-glass-teal font-black text-lg">
+                      {f.name.charAt(0)}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4
+                        className={`font-black text-sm truncate ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                      >
+                        {f.name}
+                      </h4>
+                      <p className="text-[10px] opacity-60 truncate">{f.email}</p>
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-4 border-t border-slate-500/10">
+                    <button
+                      onClick={() => handleEditFaculty(f)}
+                      className="flex-1 py-3 rounded-xl bg-glass-teal/10 text-glass-teal font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
+                    >
+                      <span className="material-symbols-outlined text-sm">edit</span> Edit
+                    </button>
+                    <button
+                      onClick={() => onDeleteFaculty(f.id)}
+                      className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
+                    >
+                      <span className="material-symbols-outlined text-sm">person_remove</span>{' '}
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+            {/* Course Mapping */}
+            {activeTab === 'Course Mapping' &&
+              viewCourses.map((c) => (
+                <div
+                  key={c.id}
+                  className={`p-5 rounded-[2rem] border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}
+                >
+                  <div className="flex justify-between items-start mb-4">
+                    <div className="flex-1 min-w-0 pr-4">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-glass-teal">
+                        {c.code}
+                      </span>
+                      <h4
+                        className={`font-black text-sm mt-1 truncate ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                      >
+                        {c.title}
+                      </h4>
+                    </div>
+                    <span className="text-[10px] font-bold opacity-60 px-3 py-1 rounded-full bg-slate-500/10 whitespace-nowrap">
+                      Sem {c.semester}
+                    </span>
+                  </div>
+                  <p className="text-[10px] font-bold opacity-60 mb-4 truncate">
+                    {c.specialization}
+                  </p>
+                  <div className="flex justify-end gap-2 pt-4 border-t border-slate-500/10">
+                    <button
+                      onClick={() => handleEditCourse(c)}
+                      className="flex-1 py-3 rounded-xl bg-glass-teal/10 text-glass-teal font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
+                    >
+                      <span className="material-symbols-outlined text-sm">edit</span> Edit
+                    </button>
+                    <button
+                      onClick={() => onDeleteCourse(c.id)}
+                      className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
+                    >
+                      <span className="material-symbols-outlined text-sm">delete</span> Delete
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+            {/* Subject Assignment */}
+            {activeTab === 'Subject Assignment' &&
+              (filteredCourses.length > 0 ? (
+                filteredCourses.map((c) => {
+                  const fac = faculty.find((f) => f.id === c.facultyId);
+                  return (
+                    <div
+                      key={c.id}
+                      className={`p-5 rounded-[2rem] border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}
+                    >
+                      <div className="mb-4 pr-10">
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-glass-violet break-words">
+                          {c.code} • Sem {c.semester}
+                        </span>
+                        <h4
+                          className={`font-black text-xl mt-1 leading-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                        >
+                          {c.title}
+                        </h4>
+                      </div>
+                      <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-500/5 mb-4 border border-slate-500/10">
+                        <div className="size-8 rounded-lg min-w-8 bg-glass-violet/20 flex items-center justify-center text-glass-violet">
+                          <span className="material-symbols-outlined text-sm">person</span>
+                        </div>
+                        <span
+                          className={`font-bold text-xs truncate ${isDarkMode ? 'text-white' : 'text-slate-700'}`}
+                        >
+                          {fac ? fac.name : 'Unassigned'}
+                        </span>
+                      </div>
+                      <div className="flex justify-end gap-2 pt-4 border-t border-slate-500/10">
+                        <button
+                          onClick={() => handleEditCourse(c)}
+                          className="flex-1 py-3 rounded-xl bg-glass-violet/10 text-glass-violet font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
+                        >
+                          <span className="material-symbols-outlined text-sm">swap_horiz</span>{' '}
+                          Reassign
+                        </button>
+                        <button
+                          onClick={() => onDeleteCourse(c.id)}
+                          className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
+                        >
+                          <span className="material-symbols-outlined text-sm">delete</span> Remove
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="p-8 text-center text-slate-500 font-bold italic border rounded-2xl border-dashed">
+                  No subjects found matching your filters.
+                </div>
+              ))}
 
             {/* Students */}
             {activeTab === 'Students' && (
@@ -946,33 +1272,60 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                 <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-500 text-xs font-bold text-center">
                   Please use Desktop View to manage massive student rosters.
                 </div>
-                {students.slice(0, 20).map(s => {
-                  const pName = programs.find(p => p.id === s.programId)?.name || 'Unassigned';
+                {students.slice(0, 20).map((s) => {
+                  const pName = programs.find((p) => p.id === s.programId)?.name || 'Unassigned';
                   return (
-                    <div key={s.id} className={`p-5 rounded-[2rem] border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}>
+                    <div
+                      key={s.id}
+                      className={`p-5 rounded-[2rem] border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}
+                    >
                       <div className="flex items-center gap-4 mb-4">
                         {s.avatar ? (
-                          <div className="size-10 rounded-xl bg-cover min-w-10" style={{ backgroundImage: `url('${s.avatar}')` }}></div>
+                          <div
+                            className="size-10 rounded-xl bg-cover min-w-10"
+                            style={{ backgroundImage: `url('${s.avatar}')` }}
+                          ></div>
                         ) : (
-                          <div className={`size-10 rounded-xl flex items-center justify-center font-bold text-sm min-w-10 ${isDarkMode ? 'bg-glass-violet/20 text-glass-violet' : 'bg-violet-100 text-violet-600'}`}>
+                          <div
+                            className={`size-10 rounded-xl flex items-center justify-center font-bold text-sm min-w-10 ${isDarkMode ? 'bg-glass-violet/20 text-glass-violet' : 'bg-violet-100 text-violet-600'}`}
+                          >
                             {getInitials(s.name)}
                           </div>
                         )}
                         <div className="flex-1 min-w-0 pr-2">
-                          <h4 className={`font-black text-sm truncate ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>{s.name}</h4>
-                          <p className="text-[10px] opacity-60 truncate font-bold uppercase tracking-widest">{s.prfId}</p>
+                          <h4
+                            className={`font-black text-sm truncate ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                          >
+                            {s.name}
+                          </h4>
+                          <p className="text-[10px] opacity-60 truncate font-bold uppercase tracking-wide">
+                            {s.prfId}
+                          </p>
                         </div>
                       </div>
-                      <p className="text-[10px] font-black uppercase text-glass-teal tracking-widest mb-4 truncate">Sem {s.semester} • {pName}</p>
+                      <p className="text-[10px] font-semibold uppercase text-glass-teal tracking-wide mb-4 truncate">
+                        Sem {s.semester} • {pName}
+                      </p>
                       <div className="flex justify-end gap-2 pt-4 border-t border-slate-500/10">
-                        <button onClick={() => handleEditStudent(s)} className="flex-1 py-3 rounded-xl bg-glass-teal/10 text-glass-teal font-black text-[10px] uppercase tracking-widest flex justify-center items-center gap-2"><span className="material-symbols-outlined text-sm">edit</span> Edit</button>
-                        <button onClick={() => onDeleteStudent(s.id)} className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-black text-[10px] uppercase tracking-widest flex justify-center items-center gap-2"><span className="material-symbols-outlined text-sm">person_remove</span> Remove</button>
+                        <button
+                          onClick={() => handleEditStudent(s)}
+                          className="flex-1 py-3 rounded-xl bg-glass-teal/10 text-glass-teal font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
+                        >
+                          <span className="material-symbols-outlined text-sm">edit</span> Edit
+                        </button>
+                        <button
+                          onClick={() => onDeleteStudent(s.id)}
+                          className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
+                        >
+                          <span className="material-symbols-outlined text-sm">person_remove</span>{' '}
+                          Remove
+                        </button>
                       </div>
                     </div>
                   );
                 })}
                 {students.length > 20 && (
-                  <div className="text-center text-xs font-bold text-slate-500 uppercase tracking-widest py-4">
+                  <div className="text-center text-xs font-bold text-slate-500 uppercase tracking-wide py-4">
                     + {students.length - 20} More Students...
                   </div>
                 )}
@@ -985,27 +1338,81 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       {/* Modal Rendering Engine */}
       {showModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 backdrop-blur-md bg-slate-950/40 overflow-y-auto">
-          <div className={`w-full max-w-lg rounded-[2.5rem] shadow-2xl p-10 border animate-in zoom-in-95 duration-200 my-auto ${isDarkMode ? 'bg-slate-900 border-white/10' : 'bg-white border-slate-100'}`}>
+          <div
+            className={`w-full max-w-lg rounded-[2.5rem] shadow-2xl p-10 border animate-in zoom-in-95 duration-200 my-auto ${isDarkMode ? 'bg-slate-900 border-white/10' : 'bg-white border-slate-100'}`}
+          >
             <div className="flex justify-between items-center mb-10">
-              <h3 className="text-2xl font-black uppercase tracking-tight">{editId ? 'Modify' : 'Create'} Entry</h3>
-              <button onClick={resetForms} className="material-symbols-outlined text-slate-400">close</button>
+              <h3 className="text-2xl font-black uppercase tracking-tight">
+                {editId ? 'Modify' : 'Create'} Entry
+              </h3>
+              <button onClick={resetForms} className="material-symbols-outlined text-slate-400">
+                close
+              </button>
             </div>
 
             {showModal === 'program' && (
               <div className="space-y-6">
-                <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="Program Name" value={progForm.name} onChange={e => setProgForm({ ...progForm, name: e.target.value })} autoComplete="organization" />
-                <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="Semesters (e.g. 8)" type="number" value={progForm.semesters} onChange={e => setProgForm({ ...progForm, semesters: e.target.value })} autoComplete="off" />
-                <textarea className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="Specializations (Comma separated)" value={progForm.specs} onChange={e => setProgForm({ ...progForm, specs: e.target.value })} autoComplete="off" />
-                <button onClick={handleSaveProgram} className="w-full bg-glass-teal text-slate-900 py-5 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-glass-teal/20 hover:scale-[1.02] hover:shadow-2xl transition-all">Finalize Program</button>
+                <input
+                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  placeholder="Program Name"
+                  value={progForm.name}
+                  onChange={(e) => setProgForm({ ...progForm, name: e.target.value })}
+                  autoComplete="organization"
+                />
+                <input
+                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  placeholder="Semesters (e.g. 8)"
+                  type="number"
+                  value={progForm.semesters}
+                  onChange={(e) => setProgForm({ ...progForm, semesters: e.target.value })}
+                  autoComplete="off"
+                />
+                <textarea
+                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  placeholder="Specializations (Comma separated)"
+                  value={progForm.specs}
+                  onChange={(e) => setProgForm({ ...progForm, specs: e.target.value })}
+                  autoComplete="off"
+                />
+                <button
+                  onClick={handleSaveProgram}
+                  className="w-full bg-glass-teal text-slate-900 py-5 rounded-2xl font-semibold text-xs uppercase tracking-wide shadow-xl shadow-glass-teal/20 hover:scale-[1.02] hover:shadow-2xl transition-all"
+                >
+                  Finalize Program
+                </button>
               </div>
             )}
 
             {showModal === 'faculty' && (
               <div className="space-y-6">
-                <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="Full Name" value={facForm.name} onChange={e => setFacForm({ ...facForm, name: e.target.value })} autoComplete="name" />
-                <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="Email Address" type="email" value={facForm.email} onChange={e => setFacForm({ ...facForm, email: e.target.value })} autoComplete="email" />
-                <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="Department" value={facForm.dept} onChange={e => setFacForm({ ...facForm, dept: e.target.value })} autoComplete="organization" />
-                <button onClick={handleSaveFaculty} className="w-full bg-glass-teal text-slate-900 py-5 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-glass-teal/20 hover:scale-[1.02] hover:shadow-2xl transition-all">Finalize Faculty</button>
+                <input
+                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  placeholder="Full Name"
+                  value={facForm.name}
+                  onChange={(e) => setFacForm({ ...facForm, name: e.target.value })}
+                  autoComplete="name"
+                />
+                <input
+                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  placeholder="Email Address"
+                  type="email"
+                  value={facForm.email}
+                  onChange={(e) => setFacForm({ ...facForm, email: e.target.value })}
+                  autoComplete="email"
+                />
+                <input
+                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  placeholder="Department"
+                  value={facForm.dept}
+                  onChange={(e) => setFacForm({ ...facForm, dept: e.target.value })}
+                  autoComplete="organization"
+                />
+                <button
+                  onClick={handleSaveFaculty}
+                  className="w-full bg-glass-teal text-slate-900 py-5 rounded-2xl font-semibold text-xs uppercase tracking-wide shadow-xl shadow-glass-teal/20 hover:scale-[1.02] hover:shadow-2xl transition-all"
+                >
+                  Finalize Faculty
+                </button>
               </div>
             )}
 
@@ -1013,59 +1420,131 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
               <div className="space-y-6">
                 {activeTab === 'Subject Assignment' ? (
                   <div className="space-y-4">
-                    <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Select Course from Mapping</label>
+                    <label className="text-[10px] font-semibold uppercase text-slate-500 tracking-wide">
+                      Select Course from Mapping
+                    </label>
                     <select
                       className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
                       value={editId || ''}
-                      onChange={e => {
-                        const c = courses.find(item => item.id === e.target.value);
+                      onChange={(e) => {
+                        const c = courses.find((item) => item.id === e.target.value);
                         if (c) {
                           setEditId(c.id);
-                          setCourseForm({ title: c.title, code: c.code, programId: c.programId, spec: c.specialization, sem: c.semester, facId: c.facultyId, ciaMaxMarks: c.ciaMaxMarks ? c.ciaMaxMarks.toString() : '40' });
+                          setCourseForm({
+                            title: c.title,
+                            code: c.code,
+                            programId: c.programId,
+                            spec: c.specialization,
+                            sem: c.semester,
+                            facId: c.facultyId,
+                            ciaMaxMarks: c.ciaMaxMarks ? c.ciaMaxMarks.toString() : '40',
+                          });
                         }
                       }}
                     >
                       <option value="">Choose Course</option>
-                      {courses.map(c => <option key={c.id} value={c.id} className="text-slate-900">{c.code} - {c.title}</option>)}
+                      {courses.map((c) => (
+                        <option key={c.id} value={c.id} className="text-slate-900">
+                          {c.code} - {c.title}
+                        </option>
+                      ))}
                     </select>
 
                     {editId && (
                       <div className="p-4 rounded-xl bg-glass-teal/5 border border-glass-teal/20">
-                        <p className="text-[10px] font-black text-glass-teal uppercase tracking-widest mb-1">Subject Info</p>
-                        <p className="font-bold text-sm text-slate-500">{courseForm.code} • {courseForm.title}</p>
+                        <p className="text-[10px] font-semibold text-glass-teal uppercase tracking-wide mb-1">
+                          Subject Info
+                        </p>
+                        <p className="font-bold text-sm text-slate-500">
+                          {courseForm.code} • {courseForm.title}
+                        </p>
                       </div>
                     )}
 
-                    <select className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" value={courseForm.facId} onChange={e => setCourseForm({ ...courseForm, facId: e.target.value })}>
+                    <select
+                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      value={courseForm.facId}
+                      onChange={(e) => setCourseForm({ ...courseForm, facId: e.target.value })}
+                    >
                       <option value="">Assign Faculty</option>
-                      {faculty.map(f => <option key={f.id} value={f.id} className="text-slate-900">{f.name}</option>)}
+                      {faculty.map((f) => (
+                        <option key={f.id} value={f.id} className="text-slate-900">
+                          {f.name}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 ) : (
                   <>
-                    <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="Course Title" value={courseForm.title} onChange={e => setCourseForm({ ...courseForm, title: e.target.value })} />
-                    <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="Course Code" value={courseForm.code} onChange={e => setCourseForm({ ...courseForm, code: e.target.value })} />
-                    <select className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" value={courseForm.programId} onChange={e => setCourseForm({ ...courseForm, programId: e.target.value })}>
+                    <input
+                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      placeholder="Course Title"
+                      value={courseForm.title}
+                      onChange={(e) => setCourseForm({ ...courseForm, title: e.target.value })}
+                    />
+                    <input
+                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      placeholder="Course Code"
+                      value={courseForm.code}
+                      onChange={(e) => setCourseForm({ ...courseForm, code: e.target.value })}
+                    />
+                    <select
+                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      value={courseForm.programId}
+                      onChange={(e) => setCourseForm({ ...courseForm, programId: e.target.value })}
+                    >
                       <option value="">Select Program</option>
-                      {programs.map(p => <option key={p.id} value={p.id} className="text-slate-900">{p.name}</option>)}
+                      {programs.map((p) => (
+                        <option key={p.id} value={p.id} className="text-slate-900">
+                          {p.name}
+                        </option>
+                      ))}
                     </select>
 
                     {courseForm.programId && (
-                      <select className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" value={courseForm.spec} onChange={e => setCourseForm({ ...courseForm, spec: e.target.value })}>
+                      <select
+                        className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                        value={courseForm.spec}
+                        onChange={(e) => setCourseForm({ ...courseForm, spec: e.target.value })}
+                      >
                         <option value="">Select Specialization</option>
-                        {programs.find(p => p.id === courseForm.programId)?.specializations.map(s => <option key={s} value={s} className="text-slate-900">{s}</option>)}
+                        {programs
+                          .find((p) => p.id === courseForm.programId)
+                          ?.specializations.map((s) => (
+                            <option key={s} value={s} className="text-slate-900">
+                              {s}
+                            </option>
+                          ))}
                       </select>
                     )}
 
-                    <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="Semester (1, 2, 3...)" type="number" value={courseForm.sem} onChange={e => setCourseForm({ ...courseForm, sem: e.target.value })} />
+                    <input
+                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      placeholder="Semester (1, 2, 3...)"
+                      type="number"
+                      value={courseForm.sem}
+                      onChange={(e) => setCourseForm({ ...courseForm, sem: e.target.value })}
+                    />
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Subject CIA Max Marks</label>
-                      <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" type="number" value={courseForm.ciaMaxMarks} onChange={e => setCourseForm({ ...courseForm, ciaMaxMarks: e.target.value })} />
+                      <label className="text-[10px] font-semibold uppercase text-slate-500 tracking-wide">
+                        Subject CIA Max Marks
+                      </label>
+                      <input
+                        className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                        type="number"
+                        value={courseForm.ciaMaxMarks}
+                        onChange={(e) =>
+                          setCourseForm({ ...courseForm, ciaMaxMarks: e.target.value })
+                        }
+                      />
                     </div>
                   </>
                 )}
 
-                <button onClick={handleSaveCourse} className="w-full bg-glass-teal text-slate-900 py-5 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-glass-teal/20">
+                <button
+                  onClick={handleSaveCourse}
+                  className="w-full bg-glass-teal text-slate-900 py-5 rounded-2xl font-semibold text-xs uppercase tracking-wide shadow-xl shadow-glass-teal/20"
+                >
                   {activeTab === 'Subject Assignment' ? 'Update Assignment' : 'Finalize Course'}
                 </button>
               </div>
@@ -1073,33 +1552,83 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
 
             {showModal === 'student' && (
               <div className="space-y-6">
-                <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="Student Full Name" value={studentForm.name} onChange={e => setStudentForm({ ...studentForm, name: e.target.value })} autoComplete="name" />
-                <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="PRF ID (Enrollment No.)" value={studentForm.prf} onChange={e => setStudentForm({ ...studentForm, prf: e.target.value })} autoComplete="off" />
+                <input
+                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  placeholder="Student Full Name"
+                  value={studentForm.name}
+                  onChange={(e) => setStudentForm({ ...studentForm, name: e.target.value })}
+                  autoComplete="name"
+                />
+                <input
+                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  placeholder="PRF ID (Enrollment No.)"
+                  value={studentForm.prf}
+                  onChange={(e) => setStudentForm({ ...studentForm, prf: e.target.value })}
+                  autoComplete="off"
+                />
 
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Year / Session</label>
-                    <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="e.g. 2025" value={studentForm.year} onChange={e => setStudentForm({ ...studentForm, year: e.target.value })} />
+                    <label className="text-[10px] font-semibold uppercase text-slate-500 tracking-wide">
+                      Year / Session
+                    </label>
+                    <input
+                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      placeholder="e.g. 2025"
+                      value={studentForm.year}
+                      onChange={(e) => setStudentForm({ ...studentForm, year: e.target.value })}
+                    />
                   </div>
                   <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Semester</label>
-                    <input className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" placeholder="1, 2..." type="number" value={studentForm.sem} onChange={e => setStudentForm({ ...studentForm, sem: e.target.value })} />
+                    <label className="text-[10px] font-semibold uppercase text-slate-500 tracking-wide">
+                      Semester
+                    </label>
+                    <input
+                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      placeholder="1, 2..."
+                      type="number"
+                      value={studentForm.sem}
+                      onChange={(e) => setStudentForm({ ...studentForm, sem: e.target.value })}
+                    />
                   </div>
                 </div>
 
-                <select className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" value={studentForm.programId} onChange={e => setStudentForm({ ...studentForm, programId: e.target.value })}>
+                <select
+                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  value={studentForm.programId}
+                  onChange={(e) => setStudentForm({ ...studentForm, programId: e.target.value })}
+                >
                   <option value="">Select Program</option>
-                  {programs.map(p => <option key={p.id} value={p.id} className="text-slate-900">{p.name}</option>)}
+                  {programs.map((p) => (
+                    <option key={p.id} value={p.id} className="text-slate-900">
+                      {p.name}
+                    </option>
+                  ))}
                 </select>
 
                 {studentForm.programId && (
-                  <select className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white" value={studentForm.spec} onChange={e => setStudentForm({ ...studentForm, spec: e.target.value })}>
+                  <select
+                    className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                    value={studentForm.spec}
+                    onChange={(e) => setStudentForm({ ...studentForm, spec: e.target.value })}
+                  >
                     <option value="">Select Specialization</option>
-                    {programs.find(p => p.id === studentForm.programId)?.specializations.map(s => <option key={s} value={s} className="text-slate-900">{s}</option>)}
+                    {programs
+                      .find((p) => p.id === studentForm.programId)
+                      ?.specializations.map((s) => (
+                        <option key={s} value={s} className="text-slate-900">
+                          {s}
+                        </option>
+                      ))}
                   </select>
                 )}
 
-                <button onClick={handleSaveStudent} className="w-full bg-glass-teal text-slate-900 py-5 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-glass-teal/20">Finalize Student</button>
+                <button
+                  onClick={handleSaveStudent}
+                  className="w-full bg-glass-teal text-slate-900 py-5 rounded-2xl font-semibold text-xs uppercase tracking-wide shadow-xl shadow-glass-teal/20"
+                >
+                  Finalize Student
+                </button>
               </div>
             )}
 
@@ -1108,47 +1637,69 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                 <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20">
                   <div className="flex items-center gap-3 text-amber-500">
                     <span className="material-symbols-outlined">info</span>
-                    <p className="text-xs font-bold">Select a semester to promote all students to the next semester. You can exclude specific students from promotion.</p>
+                    <p className="text-xs font-bold">
+                      Select a semester to promote all students to the next semester. You can
+                      exclude specific students from promotion.
+                    </p>
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Select Current Semester</label>
+                  <label className="text-[10px] font-semibold uppercase text-slate-500 tracking-wide">
+                    Select Current Semester
+                  </label>
                   <select
                     className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
                     value={promotionSemester}
-                    onChange={e => { setPromotionSemester(e.target.value); setPromotionExceptions([]); }}
+                    onChange={(e) => {
+                      setPromotionSemester(e.target.value);
+                      setPromotionExceptions([]);
+                    }}
                   >
                     <option value="">Choose Semester</option>
-                    {[...new Set(students.map(s => s.semester))].sort((a: string, b: string) => parseInt(a) - parseInt(b)).map((sem: string) => (
-                      <option key={sem} value={sem} className="text-slate-900">Semester {sem} ({getStudentsInSemester(sem).length} students)</option>
-                    ))}
+                    {[...new Set(students.map((s) => s.semester))]
+                      .sort((a: string, b: string) => parseInt(a) - parseInt(b))
+                      .map((sem: string) => (
+                        <option key={sem} value={sem} className="text-slate-900">
+                          Semester {sem} ({getStudentsInSemester(sem).length} students)
+                        </option>
+                      ))}
                   </select>
                 </div>
 
                 {promotionSemester && (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
-                      <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Students in Semester {promotionSemester}</label>
+                      <label className="text-[10px] font-semibold uppercase text-slate-500 tracking-wide">
+                        Students in Semester {promotionSemester}
+                      </label>
                       <span className="text-xs font-bold text-glass-teal">
-                        {getStudentsInSemester(promotionSemester).length - promotionExceptions.length} will be promoted
+                        {getStudentsInSemester(promotionSemester).length -
+                          promotionExceptions.length}{' '}
+                        will be promoted
                       </span>
                     </div>
                     <div className="max-h-60 overflow-y-auto space-y-2 p-4 rounded-xl bg-slate-500/5 border border-white/10">
-                      {getStudentsInSemester(promotionSemester).map(s => (
+                      {getStudentsInSemester(promotionSemester).map((s) => (
                         <div
                           key={s.id}
                           onClick={() => togglePromotionException(s.id)}
-                          className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-all ${promotionExceptions.includes(s.id)
-                            ? 'bg-glass-rose/10 border border-glass-rose/30'
-                            : 'bg-glass-teal/5 border border-glass-teal/20 hover:bg-glass-teal/10'
-                            }`}
+                          className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-all ${
+                            promotionExceptions.includes(s.id)
+                              ? 'bg-glass-rose/10 border border-glass-rose/30'
+                              : 'bg-glass-teal/5 border border-glass-teal/20 hover:bg-glass-teal/10'
+                          }`}
                         >
                           <div className="flex items-center gap-3">
                             {s.avatar ? (
-                              <div className="size-8 rounded-lg bg-cover" style={{ backgroundImage: `url('${s.avatar}')` }}></div>
+                              <div
+                                className="size-8 rounded-lg bg-cover"
+                                style={{ backgroundImage: `url('${s.avatar}')` }}
+                              ></div>
                             ) : (
-                              <div className={`size-8 rounded-lg flex items-center justify-center font-bold text-xs ${isDarkMode ? 'bg-glass-violet/20 text-glass-violet' : 'bg-violet-100 text-violet-600'}`}>
+                              <div
+                                className={`size-8 rounded-lg flex items-center justify-center font-bold text-xs ${isDarkMode ? 'bg-glass-violet/20 text-glass-violet' : 'bg-violet-100 text-violet-600'}`}
+                              >
                                 {getInitials(s.name)}
                               </div>
                             )}
@@ -1159,32 +1710,45 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                           </div>
                           {promotionExceptions.includes(s.id) ? (
                             <span className="text-glass-rose text-[10px] font-black uppercase flex items-center gap-1">
-                              <span className="material-symbols-outlined text-sm">block</span> Excluded
+                              <span className="material-symbols-outlined text-sm">block</span>{' '}
+                              Excluded
                             </span>
                           ) : (
                             <span className="text-glass-teal text-[10px] font-black uppercase flex items-center gap-1">
-                              <span className="material-symbols-outlined text-sm">check_circle</span> Will Promote
+                              <span className="material-symbols-outlined text-sm">
+                                check_circle
+                              </span>{' '}
+                              Will Promote
                             </span>
                           )}
                         </div>
                       ))}
                     </div>
-                    <p className="text-[10px] text-slate-500 font-bold text-center">Click on a student to toggle their promotion status</p>
+                    <p className="text-[10px] text-slate-500 font-bold text-center">
+                      Click on a student to toggle their promotion status
+                    </p>
                   </div>
                 )}
 
                 <button
                   onClick={handlePromoteStudents}
-                  disabled={!promotionSemester || getStudentsInSemester(promotionSemester).length === promotionExceptions.length}
-                  className="w-full bg-amber-500 text-slate-900 py-5 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-amber-500/20 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-amber-400 transition-all"
+                  disabled={
+                    !promotionSemester ||
+                    getStudentsInSemester(promotionSemester).length === promotionExceptions.length
+                  }
+                  className="w-full bg-amber-500 text-slate-900 py-5 rounded-2xl font-semibold text-xs uppercase tracking-wide shadow-xl shadow-amber-500/20 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-amber-400 transition-all"
                 >
                   Promote to Semester {promotionSemester ? parseInt(promotionSemester) + 1 : '...'}
                 </button>
 
                 <div className="pt-4 border-t border-white/10">
-                  <p className="text-[10px] font-black uppercase text-slate-500 tracking-widest mb-3 text-center">Individual Exceptions</p>
+                  <p className="text-[10px] font-semibold uppercase text-slate-500 tracking-wide mb-3 text-center">
+                    Individual Exceptions
+                  </p>
                   <div className="relative">
-                    <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 text-sm">person_search</span>
+                    <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 text-sm">
+                      person_search
+                    </span>
                     <input
                       type="text"
                       placeholder="Search Student by Name / PRF to Exclude"
@@ -1192,7 +1756,11 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                       onChange={(e) => {
                         const term = e.target.value.toLowerCase();
                         if (term.length > 2) {
-                          const match = students.find(s => s.name.toLowerCase().includes(term) || s.prfId.toLowerCase().includes(term));
+                          const match = students.find(
+                            (s) =>
+                              s.name.toLowerCase().includes(term) ||
+                              s.prfId.toLowerCase().includes(term),
+                          );
                           if (match && !promotionExceptions.includes(match.id)) {
                             // Add to exceptions with a visual cue if needed
                             // For now, we'll just allow clicking them in the list if they match the semester.
@@ -1202,7 +1770,10 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                       }}
                     />
                   </div>
-                  <p className="text-[9px] text-slate-500 text-center mt-2 italic">Students in the list above are automatically toggled. Search is for filtering the list.</p>
+                  <p className="text-[9px] text-slate-500 text-center mt-2 italic">
+                    Students in the list above are automatically toggled. Search is for filtering
+                    the list.
+                  </p>
                 </div>
               </div>
             )}

@@ -5,8 +5,27 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:app-v1": "vite --mode app-v1",
+    "dev:app-v2": "vite --mode app-v2",
     "build": "vite build",
-    "preview": "vite preview"
+    "build:app-v1": "vite build --mode app-v1",
+    "build:app-v2": "vite build --mode app-v2",
+    "preview": "vite preview",
+    "preview:app-v1": "vite preview --mode app-v1",
+    "preview:app-v2": "vite preview --mode app-v2",
+    "deploy:app-v1": "npm run build:app-v1 && firebase deploy --only hosting:app-v1",
+    "deploy:app-v2": "npm run build:app-v2 && firebase deploy --only hosting:app-v2",
+    "type-check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
+    "lint": "eslint . --ext .ts,.tsx",
+    "lint:strict": "eslint . --ext .ts,.tsx --max-warnings 0",
+    "lint:fix": "eslint . --ext .ts,.tsx --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "quality:gate": "npm run format:check && npm run lint:strict && npm run test",
+    "ci:verify": "npm run quality:gate && npm run type-check && npm run build"
   },
   "dependencies": {
     "@sentry/react": "^10.42.0",
@@ -19,6 +38,7 @@
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "react-hot-toast": "^2.4.1",
+    "react-router-dom": "^6.30.3",
     "react-window": "^1.8.10",
     "xlsx": "^0.18.5",
     "xlsx-js-style": "^1.2.0"
@@ -26,13 +46,26 @@
   "devDependencies": {
     "@tailwindcss/container-queries": "^0.1.1",
     "@tailwindcss/forms": "^0.5.11",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.14.0",
+    "@typescript-eslint/eslint-plugin": "^8.56.1",
+    "@typescript-eslint/parser": "^8.56.1",
     "@vitejs/plugin-react": "^5.0.0",
+    "@vitest/coverage-v8": "^3.2.4",
     "autoprefixer": "^10.4.27",
+    "eslint": "^8.57.1",
+    "eslint-config-prettier": "^9.1.2",
+    "eslint-plugin-prettier": "^5.5.5",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "jsdom": "^26.1.0",
     "postcss": "^8.5.8",
+    "prettier": "^3.8.1",
     "tailwindcss": "^3.4.19",
     "typescript": "~5.8.2",
-    "vite": "^6.2.0"
+    "vite": "^6.2.0",
+    "vitest": "^3.2.4"
   }
 }

@@ -9,110 +9,108 @@
  */
 
 @media (min-width: 768px) and (max-width: 1023px) {
-
-    /* ---------------------
+  /* ---------------------
      Shared Tablet UI
      --------------------- */
 
-    /* Spacer to prevent content from hiding behind the BottomNav */
-    .tablet-bottom-nav-spacer {
-        height: 96px;
-        /* 56px nav + padding */
-        width: 100%;
-        flex-shrink: 0;
-    }
+  /* Spacer to prevent content from hiding behind the BottomNav */
+  .tablet-bottom-nav-spacer {
+    height: 96px;
+    /* 56px nav + padding */
+    width: 100%;
+    flex-shrink: 0;
+  }
 
-    .tablet-hide {
-        display: none !important;
-    }
+  .tablet-hide {
+    display: none !important;
+  }
 
-    /* ---------------------
+  /* ---------------------
      Gateway / Login Page Tablet
      --------------------- */
 
-    .gateway-tablet-sidebar {
-        width: 35% !important;
-        padding: 2rem !important;
-    }
+  .gateway-tablet-sidebar {
+    width: 35% !important;
+    padding: 2rem !important;
+  }
 
-    .gateway-tablet-form {
-        width: 65% !important;
-    }
+  .gateway-tablet-form {
+    width: 65% !important;
+  }
 
-    /* ---------------------
+  /* ---------------------
      Admin Portal Tablet
      --------------------- */
 
-    /* Narrow icon-only sidebar */
-    .admin-desktop-sidebar {
-        width: 5rem !important;
-        /* 80px width */
-        padding-left: 0.5rem !important;
-        padding-right: 0.5rem !important;
-        align-items: center !important;
-    }
+  /* Narrow icon-only sidebar */
+  .admin-desktop-sidebar {
+    width: 5rem !important;
+    /* 80px width */
+    padding-left: 0.5rem !important;
+    padding-right: 0.5rem !important;
+    align-items: center !important;
+  }
 
-    .admin-sidebar-text {
-        display: none !important;
-        /* Hide labels */
-    }
+  .admin-sidebar-text {
+    display: none !important;
+    /* Hide labels */
+  }
 
-    .admin-sidebar-logo {
-        display: none !important;
-        /* Hide long logo/text */
-    }
+  .admin-sidebar-logo {
+    display: none !important;
+    /* Hide long logo/text */
+  }
 
-    .admin-sidebar-icon {
-        margin-right: 0 !important;
-        /* Center icons */
-    }
+  .admin-sidebar-icon {
+    margin-right: 0 !important;
+    /* Center icons */
+  }
 
-    .admin-main-wrapper {
-        width: calc(100% - 5rem) !important;
-    }
+  .admin-main-wrapper {
+    width: calc(100% - 5rem) !important;
+  }
 
-    /* Forms stay 2 column but more compact */
-    .admin-form-grid {
-        grid-template-columns: repeat(2, 1fr) !important;
-    }
+  /* Forms stay 2 column but more compact */
+  .admin-form-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
 
-    /* ---------------------
+  /* ---------------------
      Faculty Portal Tablet
      --------------------- */
 
-    /* Course grid stays 2 columns but with less gap */
-    .faculty-course-grid {
-        grid-template-columns: repeat(2, 1fr) !important;
-        gap: 1rem !important;
-    }
+  /* Course grid stays 2 columns but with less gap */
+  .faculty-course-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 1rem !important;
+  }
 
-    /* Assessment Wizard Center Modal */
-    .faculty-assessment-wizard {
-        position: fixed;
-        top: 5vh;
-        left: 5vw;
-        right: 5vw;
-        bottom: 5vh;
-        z-index: 200;
-        overflow-y: auto;
-        border-radius: 2rem !important;
-        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-    }
+  /* Assessment Wizard Center Modal */
+  .faculty-assessment-wizard {
+    position: fixed;
+    top: 5vh;
+    left: 5vw;
+    right: 5vw;
+    bottom: 5vh;
+    z-index: 200;
+    overflow-y: auto;
+    border-radius: 2rem !important;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  }
 
-    /* ---------------------
+  /* ---------------------
      Student Portal Tablet
      --------------------- */
 
-    /* Keep 2 columns for pending/completed */
-    .student-exams-grid {
-        grid-template-columns: repeat(2, 1fr) !important;
-        gap: 1rem !important;
-    }
+  /* Keep 2 columns for pending/completed */
+  .student-exams-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 1rem !important;
+  }
 
-    /* Centered, slightly narrower exam layout */
-    .student-exam-container {
-        max-width: 90% !important;
-        margin: 0 auto;
-    }
-
+  /* Centered, slightly narrower exam layout */
+  .student-exam-container {
+    max-width: 90% !important;
+    margin: 0 auto;
+  }
 }

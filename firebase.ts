@@ -1,53 +1,57 @@
-
 // Import the functions you need from the SDKs you need
-import { initializeApp } from "firebase/app";
-import { getFirestore, enableIndexedDbPersistence, enableMultiTabIndexedDbPersistence } from "firebase/firestore";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { getFunctions } from "firebase/functions";
+import { initializeApp } from 'firebase/app';
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  memoryLocalCache,
+} from 'firebase/firestore';
+import { getAuth } from 'firebase/auth';
+import { getFunctions } from 'firebase/functions';
 
 // TODO: Add SDKs for Firebase products that you want to use
 // https://firebase.google.com/docs/web/setup#available-libraries
 
+const getRequiredEnv = (key: string): string => {
+  const value = import.meta.env[key as keyof ImportMetaEnv];
+  if (!value || !String(value).trim()) {
+    throw new Error(`[Firebase] Missing required environment variable: ${key}`);
+  }
+  return String(value);
+};
+
 // Your web app's Firebase configuration
 const firebaseConfig = {
-  apiKey: "AIzaSyDbcmZrSZrdKPhHUXXj0j2DshrzbWZM_QE",
-  authDomain: "continuous-assess-672266-650e7.firebaseapp.com",
-  projectId: "continuous-assess-672266-650e7",
-  storageBucket: "continuous-assess-672266-650e7.firebasestorage.app",
-  messagingSenderId: "671923791802",
-  appId: "1:671923791802:web:109667be1e6dbd78ad9f83"
+  apiKey: getRequiredEnv('VITE_FIREBASE_API_KEY'),
+  authDomain: getRequiredEnv('VITE_FIREBASE_AUTH_DOMAIN'),
+  projectId: getRequiredEnv('VITE_FIREBASE_PROJECT_ID'),
+  storageBucket: getRequiredEnv('VITE_FIREBASE_STORAGE_BUCKET'),
+  messagingSenderId: getRequiredEnv('VITE_FIREBASE_MESSAGING_SENDER_ID'),
+  appId: getRequiredEnv('VITE_FIREBASE_APP_ID'),
 };
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
+let db;
+let persistenceEnabled = true;
 
-export const dbPersistenceReady = enableIndexedDbPersistence(db)
-  .then(() => {
-    console.info("[Firestore] IndexedDB persistence enabled (single-tab).");
-    return true;
-  })
-  .catch((err: any) => {
-    if (err?.code === 'failed-precondition') {
-      return enableMultiTabIndexedDbPersistence(db)
-        .then(() => {
-          console.info("[Firestore] IndexedDB persistence enabled (multi-tab).");
-          return true;
-        })
-        .catch((multiErr: any) => {
-          console.warn("[Firestore] Persistence unavailable (tab restrictions). Running online-only.", multiErr);
-          return false;
-        });
-    }
-
-    if (err?.code === 'unimplemented') {
-      console.warn("[Firestore] Persistence unsupported in this browser. Running online-only.");
-    } else {
-      console.warn("[Firestore] Persistence setup failed.", err);
-    }
-
-    return false;
+try {
+  db = initializeFirestore(app, {
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager(),
+    }),
   });
+  console.info('[Firestore] Persistent cache enabled (multi-tab).');
+} catch (err) {
+  persistenceEnabled = false;
+  db = initializeFirestore(app, {
+    localCache: memoryLocalCache(),
+  });
+  console.warn('[Firestore] Persistent cache unavailable. Using memory cache.', err);
+}
+
+// Keep this export for compatibility with existing callers.
+export const dbPersistenceReady = Promise.resolve(persistenceEnabled);
 
 const auth = getAuth(app);
 const functions = getFunctions(app);

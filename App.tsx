@@ -7,8 +7,10 @@ const StudentPortal = React.lazy(() => import('./views/StudentPortal'));
 import SplashScreen from './components/SplashScreen';
 import ErrorBoundary from './components/ErrorBoundary';
 import bcrypt from 'bcryptjs';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { handleDevLogin } from './dev_mode/DevLogic';
 import { useAppContext } from './context/AppContext';
+import ProtectedRoute from './routes/ProtectedRoute';
 
 declare global {
   interface Window {
@@ -25,19 +27,34 @@ const getPreloadedData = () => {
 };
 
 export default function App() {
-  const { 
-    view, setView, user, setUser, isDarkMode, setIsDarkMode, 
-    settings, faculty, students, courses, assessments,
-    marksMap, submissionsMap, questionsMap,
-    attemptExam, changePassword, changeAvatar,
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const {
+    setView,
+    user,
+    setUser,
+    isDarkMode,
+    setIsDarkMode,
+    settings,
+    faculty,
+    students,
+    courses,
+    assessments,
+    marksMap,
+    submissionsMap,
+    questionsMap,
+    attemptExam,
+    changePassword,
+    changeAvatar,
+    addAuditLog,
     isLoading: isAppContextLoading,
-    logout
+    logout,
   } = useAppContext();
 
   const [showSplash, setShowSplash] = useState(true);
   const [showReloadNotice, setShowReloadNotice] = useState(false);
   const [pendingRoute, setPendingRoute] = useState<'admin' | 'faculty' | 'student' | null>(null);
-  const sessionRestoredRef = React.useRef(false);
 
   const preloadedData = getPreloadedData();
   const [adminPassword, setAdminPassword] = useState('0000');
@@ -64,38 +81,41 @@ export default function App() {
         if (storedUser && storedView) {
           setUser(storedUser);
           setView(storedView);
-          sessionRestoredRef.current = true;
+          if (location.pathname === '/') {
+            navigate(`/${storedView}`, { replace: true });
+          }
           setShowSplash(false);
         }
-      } catch (e) {
+      } catch {
         sessionStorage.removeItem('session');
       }
     }
-  }, []);
+  }, [location.pathname, navigate, setUser, setView]);
 
   useEffect(() => {
-    const handleHashChange = () => {
-      if (sessionRestoredRef.current) {
-        sessionRestoredRef.current = false;
-        return;
-      }
-      const hash = window.location.hash.replace('#/', '').toLowerCase();
-      if (['admin', 'faculty', 'student'].includes(hash)) {
-        setPendingRoute(hash as 'admin' | 'faculty' | 'student');
-      } else if (hash === '' || hash === 'home') {
-        setPendingRoute(null);
-      }
-    };
-    handleHashChange();
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
-  }, []);
+    const path = location.pathname.toLowerCase();
+    const portalParam = new URLSearchParams(location.search).get('portal')?.toLowerCase();
+    const queryRole =
+      portalParam === 'admin' || portalParam === 'faculty' || portalParam === 'student'
+        ? portalParam
+        : null;
+    const routeRole = path.startsWith('/admin')
+      ? 'admin'
+      : path.startsWith('/faculty')
+        ? 'faculty'
+        : path.startsWith('/student')
+          ? 'student'
+          : queryRole;
 
-  useEffect(() => {
-    if (view !== 'gateway' && user) {
-      window.location.hash = `#/${view}`;
+    setPendingRoute(routeRole);
+
+    if (routeRole && user) {
+      setView(routeRole);
+      return;
     }
-  }, [view, user]);
+
+    setView('gateway');
+  }, [location.pathname, location.search, setView, user]);
 
   useEffect(() => {
     const logoUrl = settings.logoUrl || preloadedData.logoUrl;
@@ -121,46 +141,81 @@ export default function App() {
 
   const toggleTheme = () => setIsDarkMode(!isDarkMode);
 
-  const handleLogin = async (role: Role, data: any): Promise<{ success: boolean; errorType?: 'prf' | 'password' | 'unauthorized' | 'admin' }> => {
+  const writeLoginAudit = async (actor: User) => {
+    await addAuditLog({
+      id: `audit_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      actorId: actor.id || actor.role,
+      actorRole: actor.role,
+      action: 'login',
+      entity: 'auth',
+      entityId: actor.id || actor.role,
+      summary: `${actor.role} login successful`,
+      createdAt: new Date().toISOString(),
+    });
+  };
+
+  const handleLogin = async (
+    role: Role,
+    data: any,
+  ): Promise<{ success: boolean; errorType?: 'prf' | 'password' | 'unauthorized' | 'admin' }> => {
     const devRes = handleDevLogin(role, data, faculty, students);
     if (devRes) {
       setUser(devRes.user as User);
       setView(devRes.view);
       sessionStorage.setItem('session', JSON.stringify({ user: devRes.user, view: devRes.view }));
+      await writeLoginAudit(devRes.user as User);
+      navigate(`/${devRes.view}`);
       return { success: true };
     }
 
     if (role === 'admin') {
       const isHashed = adminPassword.startsWith('$2a$') || adminPassword.startsWith('$2b$');
-      const isValid = isHashed ? await bcrypt.compare(data.password, adminPassword) : data.password === adminPassword;
+      const isValid = isHashed
+        ? await bcrypt.compare(data.password, adminPassword)
+        : data.password === adminPassword;
       if (isValid) {
         const u: User = { name: 'System Admin', role: 'admin' };
-        setUser(u); setView('admin');
+        setUser(u);
+        setView('admin');
         sessionStorage.setItem('session', JSON.stringify({ user: u, view: 'admin' }));
+        await writeLoginAudit(u);
+        navigate('/admin');
         return { success: true };
-      } return { success: false, errorType: 'admin' };
+      }
+      return { success: false, errorType: 'admin' };
     } else if (role === 'faculty') {
-      const authFac = faculty.find(f => f.email.toLowerCase() === data.email.toLowerCase());
+      const authFac = faculty.find((f) => f.email.toLowerCase() === data.email.toLowerCase());
       if (authFac) {
         const u: User = { ...authFac, role: 'faculty' };
-        setUser(u); setView('faculty');
+        setUser(u);
+        setView('faculty');
         sessionStorage.setItem('session', JSON.stringify({ user: u, view: 'faculty' }));
+        await writeLoginAudit(u);
+        navigate('/faculty');
         return { success: true };
-      } return { success: false, errorType: 'unauthorized' };
+      }
+      return { success: false, errorType: 'unauthorized' };
     } else if (role === 'student') {
-      const s = students.find(std => std.prfId.trim().toUpperCase() === data.prfId.trim().toUpperCase());
+      const s = students.find(
+        (std) => std.prfId.trim().toUpperCase() === data.prfId.trim().toUpperCase(),
+      );
       if (s && s.password === data.password) {
         const u: User = { ...s, role: 'student' };
-        setUser(u); setView('student');
+        setUser(u);
+        setView('student');
         sessionStorage.setItem('session', JSON.stringify({ user: u, view: 'student' }));
+        await writeLoginAudit(u);
+        navigate('/student');
         return { success: true };
-      } return { success: false, errorType: s ? 'password' : 'prf' };
+      }
+      return { success: false, errorType: s ? 'password' : 'prf' };
     }
     return { success: false };
   };
 
   const handleLogout = () => {
     logout();
+    navigate('/');
   };
 
   if (isAppContextLoading) return null;
@@ -180,19 +235,9 @@ export default function App() {
       {showSplash && (
         <SplashScreen
           onComplete={() => setShowSplash(false)}
-          universityName={settings.name || "Continuous Assessment Portal"}
+          universityName={settings.name || 'Continuous Assessment Portal'}
           logoUrl={settings.logoUrl}
           logoPreloaded={preloadedData.logoReady}
-        />
-      )}
-
-      {!showSplash && view === 'gateway' && (
-        <Gateway
-          onLogin={handleLogin}
-          settings={settings}
-          onToggleTheme={toggleTheme}
-          isDarkMode={isDarkMode}
-          pendingRoute={pendingRoute}
         />
       )}
 
@@ -203,45 +248,69 @@ export default function App() {
           </div>
         }
       >
-        {view === 'admin' && (
-          <ErrorBoundary boundaryName="Admin Portal" onRecover={() => setView('gateway')}>
-            <AdminPortal
-              isDarkMode={isDarkMode}
-              onToggleTheme={toggleTheme}
+        {!showSplash && (
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <Gateway
+                  onLogin={handleLogin}
+                  settings={settings}
+                  onToggleTheme={toggleTheme}
+                  isDarkMode={isDarkMode}
+                  pendingRoute={pendingRoute}
+                />
+              }
             />
-          </ErrorBoundary>
-        )}
-
-        {view === 'faculty' && (
-          <ErrorBoundary boundaryName="Faculty Portal" onRecover={() => setView('gateway')}>
-            <FacultyPortal
-              isDarkMode={isDarkMode}
-              onToggleTheme={toggleTheme}
+            <Route
+              path="/admin/*"
+              element={
+                <ProtectedRoute user={user} requiredRole="admin">
+                  <ErrorBoundary boundaryName="Admin Portal" onRecover={() => navigate('/')}>
+                    <AdminPortal isDarkMode={isDarkMode} onToggleTheme={toggleTheme} />
+                  </ErrorBoundary>
+                </ProtectedRoute>
+              }
             />
-          </ErrorBoundary>
-        )}
-
-        {view === 'student' && (
-          <ErrorBoundary boundaryName="Student Portal" onRecover={() => setView('gateway')}>
-            {user && (
-              <StudentPortal
-                user={user}
-                courses={courses}
-                assessments={assessments}
-                marks={marksMap}
-                submissions={submissionsMap}
-                questions={questionsMap}
-                faculty={faculty}
-                isDarkMode={isDarkMode}
-                onToggleTheme={toggleTheme}
-                onLogout={handleLogout}
-                onAttemptExam={attemptExam}
-                onChangePassword={changePassword}
-                onChangeAvatar={changeAvatar}
-                settings={settings}
-              />
-            )}
-          </ErrorBoundary>
+            <Route
+              path="/faculty/*"
+              element={
+                <ProtectedRoute user={user} requiredRole="faculty">
+                  <ErrorBoundary boundaryName="Faculty Portal" onRecover={() => navigate('/')}>
+                    <FacultyPortal isDarkMode={isDarkMode} onToggleTheme={toggleTheme} />
+                  </ErrorBoundary>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/*"
+              element={
+                <ProtectedRoute user={user} requiredRole="student">
+                  <ErrorBoundary boundaryName="Student Portal" onRecover={() => navigate('/')}>
+                    {user && (
+                      <StudentPortal
+                        user={user}
+                        courses={courses}
+                        assessments={assessments}
+                        marks={marksMap}
+                        submissions={submissionsMap}
+                        questions={questionsMap}
+                        faculty={faculty}
+                        isDarkMode={isDarkMode}
+                        onToggleTheme={toggleTheme}
+                        onLogout={handleLogout}
+                        onAttemptExam={attemptExam}
+                        onChangePassword={changePassword}
+                        onChangeAvatar={changeAvatar}
+                        settings={settings}
+                      />
+                    )}
+                  </ErrorBoundary>
+                </ProtectedRoute>
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
         )}
       </Suspense>
     </div>

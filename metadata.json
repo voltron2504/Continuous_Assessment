@@ -1,7 +1,5 @@
 {
   "name": "Continuous Assessment",
   "description": "A comprehensive institutional intelligence platform for faculty grading, student performance tracking, and administrative academic management with a high-end glassmorphism aesthetic.",
-  "requestFramePermissions": [
-    "camera"
-  ]
+  "requestFramePermissions": ["camera"]
 }
