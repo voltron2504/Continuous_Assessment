@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { jsPDF } from 'jspdf';
 import {
   Assessment,
   Student,
@@ -64,7 +65,9 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [reportText, setReportText] = useState('');
-  const { user } = useAppContext();
+  const { user, updateSubmissions } = useAppContext();
+  const [typedPdfDriveId, setTypedPdfDriveId] = useState<string | null>(submission?.driveFileId || null);
+  const [isGeneratingTypedPdf, setIsGeneratingTypedPdf] = useState(false);
 
   // Notes Score Feature
   const [notesScore, setNotesScore] = useState<number>(mark?.notesScore || 0);
@@ -81,6 +84,7 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
     setLocalMarks(submission?.questionMarks || (mark ? { total: mark.score } : {}));
     setAnswers(submission?.answers || {});
     setLocalQuestions(questions || []);
+    setTypedPdfDriveId(submission?.driveFileId || null);
     setIsDirty(false);
     setReportText('');
     setNotesScore(mark?.notesScore || 0);
@@ -162,6 +166,7 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
       notesScore,
     });
     setIsDirty(false);
+    toastSuccess('Marks saved successfully.');
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -208,6 +213,186 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
       toastError('File upload failed. Please try again.');
     } finally {
       setLoadingContent(false);
+    }
+  };
+
+  const createAndStoreTypedPdf = async (): Promise<string | null> => {
+    if (!settings?.googleAppsScriptUrl) {
+      toastError('Google Drive sync is not configured.');
+      return null;
+    }
+
+    if (!submission) {
+      toastError('No submission found for this student.');
+      return null;
+    }
+
+    const answerEntries = Object.entries(answers || {}).filter(([k]) => !k.startsWith('_'));
+    if (answerEntries.length === 0 && localQuestions.length === 0) {
+      toastInfo('No typed answers available to export.');
+      return null;
+    }
+
+    setIsGeneratingTypedPdf(true);
+    try {
+      const doc = new jsPDF();
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 20;
+      let y = margin;
+
+      if (settings.headerImageUrl) {
+        try {
+          const imgData = await new Promise<string>((resolve, reject) => {
+            const img = new Image();
+            img.crossOrigin = 'Anonymous';
+            img.onload = () => {
+              const canvas = document.createElement('canvas');
+              canvas.width = img.width;
+              canvas.height = img.height;
+              const ctx = canvas.getContext('2d');
+              ctx?.drawImage(img, 0, 0);
+              resolve(canvas.toDataURL('image/png'));
+            };
+            img.onerror = () => reject();
+            img.src = settings.headerImageUrl!;
+          });
+          doc.addImage(imgData, 'PNG', (pageWidth - 60) / 2, y, 60, 15);
+          y += 22;
+        } catch {
+          // Continue without header image.
+        }
+      }
+
+      doc.setFont('times', 'bold');
+      doc.setFontSize(18);
+      doc.text(settings.name || 'UNIVERSITY NAME', pageWidth / 2, y, { align: 'center' });
+      y += 10;
+      doc.setFontSize(14);
+      doc.text(settings.school || 'SCHOOL NAME', pageWidth / 2, y, { align: 'center' });
+      y += 8;
+      doc.setFontSize(12);
+      doc.text(assessment.type.toUpperCase(), pageWidth / 2, y, { align: 'center' });
+      y += 7;
+      doc.text('STUDENT TYPED SUBMISSION', pageWidth / 2, y, { align: 'center' });
+      doc.line(pageWidth / 2 - 45, y + 2, pageWidth / 2 + 45, y + 2);
+      y += 14;
+
+      const detailsX = 30;
+      const valueX = 75;
+      doc.setFontSize(11);
+      const detailRows: [string, string][] = [
+        ['Student Name:', student.name],
+        ['PRF No:', student.prfId],
+        ['Subject:', course.title || ''],
+        ['Course Code:', course.code || ''],
+        ['Semester:', course.semester || ''],
+        ['Generated At:', new Date().toLocaleString()],
+      ];
+      for (const [label, value] of detailRows) {
+        doc.setFont('times', 'bold');
+        doc.text(label, detailsX, y);
+        doc.setFont('times', 'normal');
+        doc.text(value, valueX, y);
+        y += 8;
+      }
+      doc.line(margin, y + 2, pageWidth - margin, y + 2);
+      y += 10;
+
+      const sourceQuestions: Question[] = localQuestions.length > 0 ? localQuestions : questions;
+      const questionMap = new Map<string, Question>(sourceQuestions.map((q) => [String(q.id), q]));
+
+      for (let i = 0; i < answerEntries.length; i++) {
+        const [qid, ans] = answerEntries[i];
+        const q = questionMap.get(qid);
+        const qTitle = q?.text || `Question ${i + 1}`;
+
+        if (y > pageHeight - 35) {
+          doc.addPage();
+          y = margin;
+        }
+
+        doc.setFont('times', 'bold');
+        doc.setFontSize(11);
+        const qLines = doc.splitTextToSize(`Q${i + 1}: ${qTitle}`, pageWidth - 2 * margin);
+        qLines.forEach((line: string) => {
+          if (y > pageHeight - margin) {
+            doc.addPage();
+            y = margin;
+          }
+          doc.text(line, margin, y);
+          y += 6;
+        });
+
+        doc.setFont('times', 'normal');
+        doc.setFontSize(10);
+        const answerText = ans == null || ans === '' ? '(No response provided)' : String(ans);
+        const aLines = doc.splitTextToSize(answerText, pageWidth - 2 * margin - 6);
+        aLines.forEach((line: string) => {
+          if (y > pageHeight - margin) {
+            doc.addPage();
+            y = margin;
+          }
+          doc.text(line, margin + 4, y);
+          y += 5.5;
+        });
+        y += 4;
+      }
+
+      const blob = doc.output('blob');
+      const fileName = `${student.name}_${student.prfId}_${assessment.type}_${course.code}_TypedAnswers.pdf`.replace(
+        /[^a-z0-9._-]/gi,
+        '_',
+      );
+      const category = `TypedAnswers_${sanitizeDrivePathSegment(assessment.type)}`;
+      const path = buildCanonicalDrivePath(user?.name || 'Unknown Faculty', course, category);
+
+      const driveId = await syncFileWithRetry(
+        blob,
+        fileName,
+        path,
+        settings.googleAppsScriptUrl,
+        submission.driveFileId,
+        {
+          maxAttempts: 3,
+          baseDelayMs: 1000,
+          onRetry: (attempt, maxAttempts) => {
+            toastInfo(`Generating typed PDF... retry ${attempt}/${maxAttempts}`);
+          },
+        },
+      );
+
+      if (!driveId) {
+        toastError('Could not generate typed answers PDF.');
+        return null;
+      }
+
+      await updateSubmissions({
+        id: submission.id,
+        driveFileId: driveId,
+      });
+
+      setTypedPdfDriveId(driveId);
+      toastSuccess('Typed answers PDF generated and saved to Drive.');
+      return driveId;
+    } catch {
+      toastError('Failed to generate typed answers PDF.');
+      return null;
+    } finally {
+      setIsGeneratingTypedPdf(false);
+    }
+  };
+
+  const handleTypedPdfAction = async () => {
+    const existingId = typedPdfDriveId || submission?.driveFileId;
+    if (existingId) {
+      window.open(`https://drive.google.com/uc?export=download&id=${existingId}`, '_blank');
+      return;
+    }
+
+    const generatedId = await createAndStoreTypedPdf();
+    if (generatedId) {
+      window.open(`https://drive.google.com/uc?export=download&id=${generatedId}`, '_blank');
     }
   };
 
@@ -535,7 +720,7 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
         <div className="flex-1 bg-slate-50/50 overflow-y-auto relative z-[90] pb-32">
           <div
             ref={contentRef}
-            className="w-[95%] max-w-[1500px] mx-auto my-10 bg-white p-[40px] md:p-[60px] mb-20 md:mb-10 shadow-xl shadow-slate-200/50 min-h-[1100px] text-black font-serif border border-slate-100 rounded-3xl"
+            className="w-[95%] max-w-[1500px] mx-auto my-10 bg-white p-[40px] md:p-[60px] mb-20 md:mb-10 shadow-xl shadow-slate-200/50 min-h-[1100px] text-black font-serif border border-slate-100 rounded-3xl relative"
           >
             <header className="text-center mb-8">
               {settings.headerImageUrl && (
@@ -572,25 +757,53 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                 </div>
               </div>
 
-              {submission?.notesDriveFileId && (
-                <a
-                  href={`https://drive.google.com/file/d/${submission.notesDriveFileId}/view`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2 px-5 py-2.5 bg-blue-50 border-2 border-blue-200 text-blue-700 rounded-2xl text-[10px] font-semibold uppercase tracking-wide hover:bg-blue-100 transition-all shadow-sm"
+              <div className="flex flex-wrap items-center gap-3">
+                {submission?.notesDriveFileId && (
+                  <a
+                    href={`https://drive.google.com/file/d/${submission.notesDriveFileId}/view`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2 px-5 py-2.5 bg-blue-50 border-2 border-blue-200 text-blue-700 rounded-2xl text-[10px] font-semibold uppercase tracking-wide hover:bg-blue-100 transition-all shadow-sm"
+                  >
+                    <span className="material-symbols-outlined text-sm">description</span>
+                    View Handwritten Notes
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleTypedPdfAction}
+                  disabled={isGeneratingTypedPdf || !submission}
+                  title={
+                    typedPdfDriveId || submission?.driveFileId
+                      ? "Download student's typed answers PDF"
+                      : 'Generate and download typed answers PDF from saved responses'
+                  }
+                  className={`flex items-center gap-2 px-5 py-2.5 border-2 rounded-2xl text-[10px] font-semibold uppercase tracking-wide transition-all shadow-sm ${
+                    isGeneratingTypedPdf || !submission 
+                      ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed' 
+                      : typedPdfDriveId || submission?.driveFileId 
+                        ? 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100' 
+                        : 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100'
+                  }`}
                 >
-                  <span className="material-symbols-outlined text-sm">description</span>
-                  View Handwritten Notes
-                </a>
-              )}
+                  <span className="material-symbols-outlined text-sm">
+                    {isGeneratingTypedPdf ? 'hourglass_top' : 'download_for_offline'}
+                  </span>
+                  <span>
+                    {isGeneratingTypedPdf
+                      ? 'Preparing...'
+                      : typedPdfDriveId || submission?.driveFileId
+                        ? 'Download Typed Answers'
+                        : 'Generate Typed PDF'}
+                  </span>
+                </button>
+              </div>
             </section>
 
             <section className="space-y-6">
               {/* Task Instructions */}
-              {(assessment.type.toLowerCase().includes('field visit') ||
-                assessment.type.toLowerCase().includes('student driven') ||
-                assessment.type.toLowerCase().includes('literature review') ||
-                assessment.type.toLowerCase().includes('book review')) && (
+              {false && (
                 <div className="mb-8 p-6 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 break-inside-avoid">
                   {/* Task Instructions */}
                   <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">

@@ -52,6 +52,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   const [fetchingExamQuestions, setFetchingExamQuestions] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [isUploadingNotes, setIsUploadingNotes] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [tabSwitchCount, setTabSwitchCount] = useState(0);
   const [uploadedNotesDriveId, setUploadedNotesDriveId] = useState<string | null>(null);
   const [, setUploadedNotesName] = useState<string | null>(null);
@@ -116,6 +117,8 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   const handleFinishExam = async () => {
     if (!activeAssessment || !user) return;
 
+    setIsSubmitting(true);
+
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
@@ -131,25 +134,271 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     const latestNotesDriveId = uploadedNotesDriveIdRef.current;
     const answersWithMeta = { ...latestAnswers, _tabSwitchViolations: latestTabSwitchCount };
 
+    // --- Generate typed-answers PDF (best-effort: never blocks submission) ---
+    let typedAnswersDriveId: string | undefined = undefined;
+    const currentActiveQuestions = localQuestions[examState] || questions[examState] || [];
+
+    if (currentActiveQuestions.length > 0 && settings?.googleAppsScriptUrl) {
+      try {
+        const course = courses.find((c) => c.id === activeAssessment.courseId);
+        const courseFaculty = faculty.find((f) => f.id === course?.facultyId);
+        const facultyName = courseFaculty ? courseFaculty.name : 'Unknown Faculty';
+
+        const doc = new jsPDF();
+        const pageWidth = doc.internal.pageSize.getWidth();
+        const pageHeight = doc.internal.pageSize.getHeight();
+        const margin = 20;
+        let y = margin;
+
+        // Header image
+        if (settings.headerImageUrl) {
+          try {
+            const imgData = await new Promise<string>((resolve, reject) => {
+              const img = new Image();
+              img.crossOrigin = 'Anonymous';
+              img.onload = () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = img.width;
+                canvas.height = img.height;
+                const ctx = canvas.getContext('2d');
+                ctx?.drawImage(img, 0, 0);
+                resolve(canvas.toDataURL('image/png'));
+              };
+              img.onerror = () => reject();
+              img.src = settings.headerImageUrl!;
+            });
+            doc.addImage(imgData, 'PNG', (pageWidth - 60) / 2, y, 60, 15);
+            y += 22;
+          } catch {
+            // Continue without header image
+          }
+        }
+
+        doc.setFont('times', 'bold');
+        doc.setFontSize(18);
+        doc.text(settings.name || 'UNIVERSITY NAME', pageWidth / 2, y, { align: 'center' });
+        y += 10;
+        doc.setFontSize(14);
+        doc.text(settings.school || 'SCHOOL NAME', pageWidth / 2, y, { align: 'center' });
+        y += 8;
+        doc.setFontSize(12);
+        doc.text(activeAssessment.type.toUpperCase(), pageWidth / 2, y, { align: 'center' });
+        y += 7;
+        doc.text('STUDENT TYPED SUBMISSION', pageWidth / 2, y, { align: 'center' });
+        doc.line(pageWidth / 2 - 45, y + 2, pageWidth / 2 + 45, y + 2);
+        y += 14;
+
+        const detailsX = 30;
+        const valueX = 75;
+        doc.setFontSize(11);
+        const detailRows: [string, string][] = [
+          ['Student Name:', user.name],
+          ['PRF No:', user.prfId],
+          ['Subject:', course?.title || ''],
+          ['Course Code:', course?.code || ''],
+          ['Semester:', course?.semester || ''],
+          ['Submitted At:', new Date().toLocaleString()],
+        ];
+        for (const [label, value] of detailRows) {
+          doc.setFont('times', 'bold');
+          doc.text(label, detailsX, y);
+          doc.setFont('times', 'normal');
+          doc.text(value, valueX, y);
+          y += 8;
+        }
+        doc.setDrawColor(0, 0, 0);
+        doc.line(margin, y + 2, pageWidth - margin, y + 2);
+        y += 10;
+
+        let autoGradedTotal = 0;
+        let autoGradedMax = 0;
+        const hasCorrectAnswers = currentActiveQuestions.some(
+          (q) => q.correctAnswer != null && q.correctAnswer !== '',
+        );
+
+        for (let i = 0; i < currentActiveQuestions.length; i++) {
+          const q = currentActiveQuestions[i];
+          const studentAnswer = latestAnswers[q.id];
+
+          if (y > pageHeight - 60) {
+            doc.addPage();
+            y = margin;
+          }
+
+          // Question header
+          doc.setFont('times', 'bold');
+          doc.setFontSize(11);
+          doc.text(`Q${i + 1}.  (${q.marks} pts)`, margin, y);
+          y += 7;
+
+          // Question text (word-wrapped)
+          doc.setFont('times', 'normal');
+          doc.setFontSize(11);
+          const qLines = doc.splitTextToSize(q.text, pageWidth - 2 * margin - 6);
+          for (const line of qLines) {
+            if (y > pageHeight - margin) {
+              doc.addPage();
+              y = margin;
+            }
+            doc.text(line, margin + 4, y);
+            y += 6;
+          }
+          y += 3;
+
+          if (q.type === 'mcq' && q.options) {
+            const optionLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+            const hasCorrect = q.correctAnswer != null && q.correctAnswer !== '';
+
+            for (let oi = 0; oi < q.options.length; oi++) {
+              if (y > pageHeight - margin) {
+                doc.addPage();
+                y = margin;
+              }
+              const opt = q.options[oi];
+              const letter = optionLetters[oi] || String(oi + 1);
+              const isChosen = studentAnswer === opt;
+              const isCorrect = hasCorrect && q.correctAnswer === opt;
+
+              let prefix = `   ${letter}. `;
+              let indicator = '';
+              if (isChosen && isCorrect) {
+                prefix = `  \u25CF ${letter}. `;
+                indicator = '  \u2713';
+                doc.setTextColor(0, 140, 0);
+              } else if (isChosen && hasCorrect) {
+                prefix = `  \u25CF ${letter}. `;
+                indicator = '  \u2717';
+                doc.setTextColor(200, 0, 0);
+              } else if (isChosen) {
+                prefix = `  \u25CF ${letter}. `;
+                doc.setTextColor(30, 30, 200);
+              } else if (isCorrect) {
+                indicator = '  \u2713';
+                doc.setTextColor(0, 140, 0);
+              } else {
+                doc.setTextColor(90, 90, 90);
+              }
+
+              const optLines = doc.splitTextToSize(
+                prefix + opt + indicator,
+                pageWidth - 2 * margin - 12,
+              );
+              for (const line of optLines) {
+                if (y > pageHeight - margin) {
+                  doc.addPage();
+                  y = margin;
+                }
+                doc.text(line, margin + 10, y);
+                y += 6;
+              }
+              doc.setTextColor(0, 0, 0);
+            }
+
+            if (hasCorrect) {
+              const earned = studentAnswer === q.correctAnswer ? (q.marks ?? 0) : 0;
+              autoGradedTotal += earned;
+              autoGradedMax += q.marks ?? 0;
+              doc.setFont('times', 'italic');
+              doc.setFontSize(10);
+              doc.setTextColor(earned > 0 ? 0 : 180, earned > 0 ? 128 : 0, 0);
+              if (y > pageHeight - margin) {
+                doc.addPage();
+                y = margin;
+              }
+              doc.text(`Score: ${earned} / ${q.marks}`, margin + 10, y);
+              doc.setTextColor(0, 0, 0);
+              y += 7;
+            } else {
+              y += 2;
+            }
+          } else {
+            // Essay / short-answer
+            const responseText = studentAnswer ? String(studentAnswer) : '(No response provided)';
+            doc.setFont('times', 'normal');
+            doc.setFontSize(10);
+            doc.setTextColor(40, 40, 40);
+            const ansLines = doc.splitTextToSize(responseText, pageWidth - 2 * margin - 10);
+            for (const line of ansLines) {
+              if (y > pageHeight - margin) {
+                doc.addPage();
+                y = margin;
+              }
+              doc.text(line, margin + 8, y);
+              y += 5.5;
+            }
+            doc.setTextColor(0, 0, 0);
+            y += 4;
+          }
+
+          // Light divider between questions
+          if (y > pageHeight - margin) {
+            doc.addPage();
+            y = margin;
+          }
+          doc.setDrawColor(210, 210, 210);
+          doc.line(margin, y, pageWidth - margin, y);
+          doc.setDrawColor(0, 0, 0);
+          y += 7;
+        }
+
+        // Footer total
+        if (hasCorrectAnswers) {
+          if (y > pageHeight - 20) {
+            doc.addPage();
+            y = margin;
+          }
+          doc.setFont('times', 'bold');
+          doc.setFontSize(13);
+          doc.text(
+            `AUTO-GRADED TOTAL: ${autoGradedTotal} / ${autoGradedMax}`,
+            pageWidth / 2,
+            y + 6,
+            { align: 'center' },
+          );
+        }
+
+        const typedBlob = doc.output('blob');
+        const typedFileName = `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course?.code || ''}_TypedAnswers`
+          .replace(/[^a-z0-9._-]/gi, '_')
+          .concat('.pdf');
+        const typedCategory = `TypedAnswers_${sanitizeDrivePathSegment(activeAssessment.type || 'Typed')}`;
+        const typedPath = buildCanonicalDrivePath(facultyName, course || null, typedCategory);
+
+        const uploadedId = await syncFileWithRetry(
+          typedBlob,
+          typedFileName,
+          typedPath,
+          settings.googleAppsScriptUrl,
+          undefined,
+          {
+            maxAttempts: 3,
+            baseDelayMs: 1000,
+            onRetry: (attempt, maxAttempts) => {
+              toastInfo(`Saving answers to Drive... (${attempt}/${maxAttempts})`);
+            },
+          },
+        );
+        if (uploadedId) typedAnswersDriveId = uploadedId;
+      } catch {
+        // Best-effort — don't block submission if PDF generation or upload fails
+      }
+    }
+
     try {
       await onAttemptExam(
         examState,
         user.id,
         answersWithMeta,
-        undefined,
+        typedAnswersDriveId,
         latestTimeLeft !== null ? latestTimeLeft : undefined,
         nextAttempt,
         latestNotesDriveId || undefined,
       );
       await clearExamAttempt(examState, user.id);
       setExamState(null);
-      setAnswers({});
-      setTimeLeft(null);
-      setUploadedNotesDriveId(null);
-      setUploadedNotesName(null);
-      setNotesUploadError(null);
       toastSuccess('Submission recorded successfully.');
     } catch {
+      setIsSubmitting(false);
       toastError('Unable to finalize your submission. Please try again.');
     }
   };
@@ -201,147 +450,194 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       const courseFaculty = faculty.find((f) => f.id === course?.facultyId);
       const facultyName = courseFaculty ? courseFaculty.name : 'Unknown Faculty';
 
-      let finalFile: File | Blob;
-      let finalFileName: string;
+      // --- Build header/cover page in jsPDF ---
+      const doc = new jsPDF();
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 20;
+      let y = margin;
 
-      const pdfFiles = files.filter((f) => f.type === 'application/pdf');
-      const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+      if (settings.headerImageUrl) {
+        try {
+          const imgData = await new Promise<string>((resolve, reject) => {
+            const img = new Image();
+            img.crossOrigin = 'Anonymous';
+            img.onload = () => {
+              const canvas = document.createElement('canvas');
+              canvas.width = img.width;
+              canvas.height = img.height;
+              const ctx = canvas.getContext('2d');
+              ctx?.drawImage(img, 0, 0);
+              resolve(canvas.toDataURL('image/png'));
+            };
+            img.onerror = () => reject();
+            img.src = settings.headerImageUrl!;
+          });
+          doc.addImage(imgData, 'PNG', (pageWidth - 60) / 2, y, 60, 15);
+          y += 22;
+        } catch {
+          // Continue without header image when loading fails.
+        }
+      }
 
-      if (imageFiles.length === 0 && files.length === 1) {
-        // Single non-image file (PDF, doc, docx) - pass through to Drive as-is
-        finalFile = files[0];
-        const fileExt = (files[0].name.split('.').pop() || 'pdf').toLowerCase();
-        finalFileName = `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course?.code || ''}_Notes.${fileExt}`;
-      } else if (imageFiles.length > 0) {
-        const doc = new jsPDF();
-        const pageWidth = doc.internal.pageSize.getWidth();
-        const pageHeight = doc.internal.pageSize.getHeight();
-        let y = 20;
+      doc.setFont('times', 'bold');
+      doc.setFontSize(18);
+      doc.text(settings.name || 'UNIVERSITY NAME', pageWidth / 2, y, { align: 'center' });
+      y += 10;
+      doc.setFontSize(14);
+      doc.text(settings.school || 'SCHOOL NAME', pageWidth / 2, y, { align: 'center' });
+      y += 8;
+      doc.setFontSize(12);
+      doc.text(activeAssessment.type.toUpperCase(), pageWidth / 2, y, { align: 'center' });
+      y += 7;
+      doc.text('STUDENT HANDWRITTEN SUBMISSION', pageWidth / 2, y, { align: 'center' });
+      doc.line(pageWidth / 2 - 48, y + 2, pageWidth / 2 + 48, y + 2);
+      y += 14;
 
-        if (settings.headerImageUrl) {
+      const detailsX = 30;
+      const valueX = 75;
+      doc.setFontSize(11);
+      const detailRows: [string, string][] = [
+        ['Student Name:', user.name],
+        ['PRF No:', user.prfId],
+        ['Subject:', course?.title || ''],
+        ['Course Code:', course?.code || ''],
+        ['Semester:', course?.semester || ''],
+        ['Upload Date:', new Date().toLocaleString()],
+      ];
+      for (const [label, value] of detailRows) {
+        doc.setFont('times', 'bold');
+        doc.text(label, detailsX, y);
+        doc.setFont('times', 'normal');
+        doc.text(value, valueX, y);
+        y += 8;
+      }
+
+      // --- Process each uploaded file and add content into doc / collect PDFs ---
+      const pdfPageBuffers: ArrayBuffer[] = [];
+
+      for (const file of files) {
+        const ext = (file.name.split('.').pop() || '').toLowerCase();
+        const isImage =
+          file.type.startsWith('image/') ||
+          ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tiff', 'heic', 'heif'].includes(ext);
+        const isPdf = file.type === 'application/pdf' || ext === 'pdf';
+        const isDocx = ['doc', 'docx'].includes(ext);
+
+        if (isImage) {
+          const imageData = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = (ev) => resolve(ev.target?.result as string);
+            reader.readAsDataURL(file);
+          });
+          doc.addPage();
           try {
-            const imgData = await new Promise<string>((resolve, reject) => {
-              const img = new Image();
-              img.crossOrigin = 'Anonymous';
-              img.onload = () => {
-                const canvas = document.createElement('canvas');
-                canvas.width = img.width;
-                canvas.height = img.height;
-                const ctx = canvas.getContext('2d');
-                ctx?.drawImage(img, 0, 0);
-                resolve(canvas.toDataURL('image/png'));
-              };
-              img.onerror = () => reject();
-              img.src = settings.headerImageUrl!;
-            });
-            const imgW = 60;
-            const imgH = 15;
-            doc.addImage(imgData, 'PNG', (pageWidth - imgW) / 2, y, imgW, imgH);
-            y += 20;
+            const imgProps = doc.getImageProperties(imageData);
+            const ratio = Math.min(
+              (pageWidth - 2 * margin) / imgProps.width,
+              (pageHeight - 2 * margin) / imgProps.height,
+            );
+            const w = imgProps.width * ratio;
+            const h = imgProps.height * ratio;
+            doc.addImage(imageData, 'JPEG', (pageWidth - w) / 2, (pageHeight - h) / 2, w, h);
           } catch {
-            // Continue without header image when loading fails.
+            doc.setFont('times', 'normal');
+            doc.setFontSize(11);
+            doc.text(
+              `[Image: ${file.name} — format not supported on this device]`,
+              margin,
+              margin + 12,
+            );
+          }
+        } else if (isPdf) {
+          // Collect PDF buffers to merge later via pdf-lib
+          const buf = await file.arrayBuffer();
+          pdfPageBuffers.push(buf);
+        } else if (isDocx) {
+          // Extract raw text via mammoth, render into jsPDF pages
+          try {
+            const buf = await file.arrayBuffer();
+            const mammothModule = await import('mammoth');
+            const mammoth = mammothModule.default ?? (mammothModule as any);
+            const { value: rawText } = await mammoth.extractRawText({ arrayBuffer: buf });
+            doc.addPage();
+            let ty = margin;
+            doc.setFont('times', 'bold');
+            doc.setFontSize(11);
+            doc.text(`Document: ${file.name}`, margin, ty);
+            ty += 10;
+            doc.setFont('times', 'normal');
+            doc.setFontSize(10);
+            const textLines = doc.splitTextToSize(
+              rawText || '(No text content extracted)',
+              pageWidth - 2 * margin,
+            );
+            for (const line of textLines) {
+              if (ty > pageHeight - margin) {
+                doc.addPage();
+                ty = margin;
+              }
+              doc.text(line, margin, ty);
+              ty += 5.5;
+            }
+          } catch {
+            doc.addPage();
+            doc.setFont('times', 'normal');
+            doc.setFontSize(11);
+            doc.text(`[${file.name}: could not extract text content]`, margin, margin + 12);
+          }
+        }
+      }
+
+      // --- Merge jsPDF cover+content with any uploaded PDFs via pdf-lib ---
+      let finalBlob: Blob;
+
+      if (pdfPageBuffers.length > 0) {
+        const { PDFDocument } = await import('pdf-lib');
+        const mergedDoc = await PDFDocument.create();
+
+        // Copy pages from jsPDF master (cover + images + DOCX text)
+        const masterPdf = await PDFDocument.load(doc.output('arraybuffer'));
+        const masterPages = await mergedDoc.copyPages(masterPdf, masterPdf.getPageIndices());
+        masterPages.forEach((p) => mergedDoc.addPage(p));
+
+        // Append each uploaded PDF's pages
+        for (const pdfBuf of pdfPageBuffers) {
+          try {
+            const srcPdf = await PDFDocument.load(pdfBuf);
+            const srcPages = await mergedDoc.copyPages(srcPdf, srcPdf.getPageIndices());
+            srcPages.forEach((p) => mergedDoc.addPage(p));
+          } catch {
+            // Skip malformed or password-protected PDFs
           }
         }
 
-        doc.setFont('times', 'bold');
-        doc.setFontSize(18);
-        doc.text(settings.name || 'UNIVERSITY NAME', pageWidth / 2, y, { align: 'center' });
-        y += 10;
-        doc.setFontSize(14);
-        doc.text(settings.school || 'SCHOOL NAME', pageWidth / 2, y, { align: 'center' });
-        y += 8;
-        doc.setFontSize(12);
-        doc.text(activeAssessment.type.toUpperCase() || 'ASSESSMENT', pageWidth / 2, y, {
-          align: 'center',
-        });
-        y += 10;
-        doc.text('STUDENT SUBMISSION REPORT (HANDWRITTEN)', pageWidth / 2, y, { align: 'center' });
-        doc.line(pageWidth / 2 - 40, y + 2, pageWidth / 2 + 40, y + 2);
-        y += 30;
-
-        const detailsX = 30;
-        const valueX = 70;
-        doc.setFontSize(11);
-        doc.text('Student Name:', detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(user.name, valueX, y);
-        y += 10;
-        doc.setFont('times', 'bold');
-        doc.text('PRF No:', detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(user.prfId, valueX, y);
-        y += 10;
-        doc.setFont('times', 'bold');
-        doc.text('Subject:', detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(course?.title || '', valueX, y);
-        y += 10;
-        doc.setFont('times', 'bold');
-        doc.text('Course Code:', detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(course?.code || '', valueX, y);
-        y += 10;
-        doc.setFont('times', 'bold');
-        doc.text('Semester:', detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(course?.semester || '', valueX, y);
-        y += 10;
-        doc.setFont('times', 'bold');
-        doc.text('Upload Date:', detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(new Date().toLocaleDateString(), valueX, y);
-
-        for (const imgFile of imageFiles) {
-          const imageData = await new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = (e) => resolve(e.target?.result as string);
-            reader.readAsDataURL(imgFile);
-          });
-          doc.addPage();
-          const imgProps = doc.getImageProperties(imageData);
-          const ratio = Math.min(pageWidth / imgProps.width, pageHeight / imgProps.height);
-          const width = imgProps.width * ratio;
-          const height = imgProps.height * ratio;
-          doc.addImage(
-            imageData,
-            'JPEG',
-            (pageWidth - width) / 2,
-            (pageHeight - height) / 2,
-            width,
-            height,
-          );
-        }
-        finalFile = doc.output('blob');
-        finalFileName = `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course?.code || ''}_Notes.pdf`;
+        const mergedBytes = await mergedDoc.save();
+        finalBlob = new Blob([mergedBytes], { type: 'application/pdf' });
       } else {
-        throw new Error('Please upload a single PDF/doc file, or one or more image files.');
+        finalBlob = doc.output('blob');
       }
 
-      const payloadSizeValidation = validateAppsScriptPayloadSize(finalFile.size);
+      const payloadSizeValidation = validateAppsScriptPayloadSize(finalBlob.size);
       if (!payloadSizeValidation.ok) {
         throw new Error(
           `${payloadSizeValidation.error} Current upload backend cannot safely handle large payloads.`,
         );
       }
 
-      const fileName = finalFileName.replace(/[^a-z0-9._-]/gi, '_');
-      const category = `Submissions_${sanitizeDrivePathSegment(activeAssessment.type || 'Handwritten')}`;
+      const baseName = `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course?.code || ''}_Handwritten`;
+      const fileName = baseName.replace(/[^a-z0-9._-]/gi, '_') + '.pdf';
+      const category = `Handwritten_${sanitizeDrivePathSegment(activeAssessment.type || 'Notes')}`;
       const path = buildCanonicalDrivePath(facultyName, course || null, category);
 
-      const driveId = await syncFileWithRetry(
-        finalFile,
-        fileName,
-        path,
-        settings.googleAppsScriptUrl,
-        undefined,
-        {
-          maxAttempts: 3,
-          baseDelayMs: 1000,
-          onRetry: (attempt, maxAttempts) => {
-            toastInfo(`Upload interrupted. Retrying (${attempt}/${maxAttempts})...`);
-          },
+      const driveId = await syncFileWithRetry(finalBlob, fileName, path, settings.googleAppsScriptUrl, undefined, {
+        maxAttempts: 3,
+        baseDelayMs: 1000,
+        onRetry: (attempt, maxAttempts) => {
+          toastInfo(`Upload interrupted. Retrying (${attempt}/${maxAttempts})...`);
         },
-      );
+      });
+
       if (driveId) {
         setUploadedNotesDriveId(driveId);
         setUploadedNotesName(files.length > 1 ? `${files.length} Files Merged` : files[0].name);
@@ -666,34 +962,48 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
           <div className="relative w-full md:w-auto max-w-[95vw] p-8 md:p-10 rounded-[2rem] shadow-2xl bg-[#131b2c] border border-white/5">
             <div className="flex flex-col items-center text-center gap-4">
               <div className="size-16 rounded-full bg-[#1e2332] flex items-center justify-center mb-1 shrink-0">
-                <span className="material-symbols-outlined text-[32px] text-amber-500">
-                  warning
-                </span>
+                {isSubmitting ? (
+                  <div className="size-8 border-4 border-[#34d399] border-t-transparent rounded-full animate-spin"></div>
+                ) : (
+                  <span className="material-symbols-outlined text-[32px] text-amber-500">
+                    warning
+                  </span>
+                )}
               </div>
-              <h3 className="text-2xl font-bold text-white tracking-wide">Finalize Submission?</h3>
-              <p className="text-[#9ca3af] text-sm md:text-base font-medium md:whitespace-nowrap px-4">
-                Warning: After submitting, you{' '}
-                <span className="text-amber-500 font-bold">cannot re-attempt</span> this assessment
-                without explicit faculty permission.
-              </p>
+              <h3 className="text-2xl font-bold text-white tracking-wide">
+                {isSubmitting ? 'Submitting…' : 'Finalize Submission?'}
+              </h3>
+              {isSubmitting ? (
+                <p className="text-[#9ca3af] text-sm md:text-base font-medium px-4">
+                  Generating your answer document and uploading to Drive. Please wait…
+                </p>
+              ) : (
+                <p className="text-[#9ca3af] text-sm md:text-base font-medium md:whitespace-nowrap px-4">
+                  Warning: After submitting, you{' '}
+                  <span className="text-amber-500 font-bold">cannot re-attempt</span> this assessment
+                  without explicit faculty permission.
+                </p>
+              )}
 
               <div className="flex gap-4 w-full mt-6 md:mt-8 px-4">
                 <button
-                  onClick={() => setShowSubmitConfirm(false)}
-                  className="flex-1 py-5 px-6 rounded-[1rem] font-bold text-[13px] uppercase tracking-wide transition-colors bg-[#232a3b] text-slate-300 hover:bg-[#2d364b] hover:text-white whitespace-nowrap"
+                  onClick={() => {
+                    if (!isSubmitting) setShowSubmitConfirm(false);
+                  }}
+                  disabled={isSubmitting}
+                  className="flex-1 py-5 px-6 rounded-[1rem] font-bold text-[13px] uppercase tracking-wide transition-colors bg-[#232a3b] text-slate-300 hover:bg-[#2d364b] hover:text-white whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={() => {
-                    if (isUploadingNotes) return;
-                    setShowSubmitConfirm(false);
+                    if (isUploadingNotes || isSubmitting) return;
                     handleFinishExam();
                   }}
-                  disabled={isUploadingNotes}
-                  className={`flex-1 py-5 px-6 rounded-[1rem] font-bold text-[13px] uppercase tracking-wide transition-all flex items-center justify-center gap-2 whitespace-nowrap ${isUploadingNotes ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-[#34d399] text-slate-950 hover:brightness-110 shadow-[0_0_20px_rgba(52,211,153,0.3)] hover:shadow-[0_0_25px_rgba(52,211,153,0.4)]'}`}
+                  disabled={isUploadingNotes || isSubmitting}
+                  className={`flex-1 py-5 px-6 rounded-[1rem] font-bold text-[13px] uppercase tracking-wide transition-all flex items-center justify-center gap-2 whitespace-nowrap ${isUploadingNotes || isSubmitting ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-[#34d399] text-slate-950 hover:brightness-110 shadow-[0_0_20px_rgba(52,211,153,0.3)] hover:shadow-[0_0_25px_rgba(52,211,153,0.4)]'}`}
                 >
-                  {isUploadingNotes ? 'Uploading...' : 'Confirm Submit'}
+                  {isSubmitting ? 'Please wait…' : isUploadingNotes ? 'Uploading…' : 'Confirm Submit'}
                 </button>
               </div>
             </div>
