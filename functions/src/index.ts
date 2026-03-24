@@ -199,7 +199,10 @@ export const unlockSubmissionAttempt = functions.https.onCall(async (request) =>
   const assessmentRef = db.collection('assessments').doc(assessmentId);
   const activeAttemptRef = db.collection('activeAttempts').doc(submissionId);
 
-  const [submissionSnap, assessmentSnap] = await Promise.all([submissionRef.get(), assessmentRef.get()]);
+  const [submissionSnap, assessmentSnap] = await Promise.all([
+    submissionRef.get(),
+    assessmentRef.get(),
+  ]);
 
   if (!submissionSnap.exists) {
     throw new Error('Submission record not found.');
@@ -234,13 +237,18 @@ export const unlockSubmissionAttempt = functions.https.onCall(async (request) =>
   if (authEmail) {
     let facultyRecord: Record<string, any> | null = null;
 
-    const exactMatch = await db.collection('faculty').where('email', '==', authEmail).limit(1).get();
+    const exactMatch = await db
+      .collection('faculty')
+      .where('email', '==', authEmail)
+      .limit(1)
+      .get();
     if (!exactMatch.empty) {
       facultyRecord = exactMatch.docs[0].data() as Record<string, any>;
     } else {
       const fallbackFaculty = await db.collection('faculty').limit(300).get();
       const found = fallbackFaculty.docs.find(
-        (doc) => String((doc.data() as Record<string, any>).email || '').toLowerCase() === authEmail,
+        (doc) =>
+          String((doc.data() as Record<string, any>).email || '').toLowerCase() === authEmail,
       );
       if (found) {
         facultyRecord = found.data() as Record<string, any>;

@@ -1,0 +1,1872 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { jsPDF } from 'jspdf';
+import {
+  Course,
+  Student,
+  Assessment,
+  Mark,
+  Submission,
+  Question,
+  UniversitySettings,
+  Faculty,
+} from '../../../shared/types/types';
+import { syncFile, getFileContent } from '../../../shared/services/googleDriveService';
+import { useDeviceType } from '../../../shared/hooks/useDeviceType';
+import BottomNav from '../components/BottomNav';
+import { useLocation, useNavigate } from 'react-router-dom';
+import {
+  uploadPolicies,
+  validateAppsScriptPayloadSize,
+  validateManyFiles,
+} from '../../../shared/utils/fileValidator';
+import { buildCanonicalDrivePath, sanitizeDrivePathSegment } from '../../../shared/utils/drivePaths';
+
+interface StudentPortalProps {
+  user: Student;
+  courses: Course[];
+  assessments: Assessment[];
+  marks: Record<string, Mark>;
+  submissions: Record<string, Submission>;
+  questions: Record<string, Question[]>;
+  faculty: Faculty[];
+  isDarkMode: boolean;
+  onToggleTheme: () => void;
+  onLogout: () => void;
+  onAttemptExam: (
+    aId: string,
+    sId: string,
+    answers: Record<string, any>,
+    driveFileId?: string,
+    remainingTime?: number,
+    attemptCount?: number,
+    notesDriveFileId?: string,
+  ) => void;
+  onChangePassword: (newPass: string) => void;
+  settings: UniversitySettings;
+}
+
+const StudentPortal: React.FC<StudentPortalProps> = ({
+  user,
+  courses,
+  assessments,
+  marks,
+  submissions,
+  questions,
+  faculty,
+  isDarkMode,
+  onToggleTheme,
+  onLogout,
+  onAttemptExam,
+  onChangePassword,
+  settings,
+}) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [examState, setExamState] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<Record<string, any>>({});
+  const [activeTab, setActiveTab] = useState<'tracks' | 'settings'>('tracks');
+  const [activeSubjectFilter, setActiveSubjectFilter] = useState<string>('');
+  const deviceType = useDeviceType();
+  const isMobile = deviceType === 'mobile';
+  const isTablet = deviceType === 'tablet';
+  const [newPassword, setNewPassword] = useState('');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [showInstructions, setShowInstructions] = useState<string | null>(null);
+  const [timeLeft, setTimeLeft] = useState<number | null>(null);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const [pasteWarning, setPasteWarning] = useState(false);
+  const [showTimerWarning, setShowTimerWarning] = useState(false);
+  const [isTimerRunning, setIsTimerRunning] = useState(false);
+  const [_isSubmitting, _setIsSubmitting] = useState(false);
+  const [localQuestions, setLocalQuestions] = useState<Record<string, Question[]>>({});
+  const [fetchingExamQuestions, setFetchingExamQuestions] = useState(false);
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const [isUploadingNotes, setIsUploadingNotes] = useState(false);
+  const [uploadedNotesDriveId, setUploadedNotesDriveId] = useState<string | null>(null);
+  const [uploadedNotesName, setUploadedNotesName] = useState<string | null>(null);
+  const [, setUploadedNotesSize] = useState<string | null>(null);
+  const [notesUploadError, setNotesUploadError] = useState<string | null>(null);
+  const [viewingResultId, setViewingResultId] = useState<string | null>(null);
+  const [instructionCountdown, setInstructionCountdown] = useState<number>(0);
+  const examStateRef = useRef<string | null>(null);
+  const answersRef = useRef<Record<string, any>>({});
+  const timeLeftRef = useRef<number | null>(null);
+  const uploadedNotesDriveIdRef = useRef<string | null>(null);
+  const hasLocalAnswerEditsRef = useRef(false);
+
+  useEffect(() => {
+    examStateRef.current = examState;
+  }, [examState]);
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
+
+  useEffect(() => {
+    timeLeftRef.current = timeLeft;
+  }, [timeLeft]);
+
+  useEffect(() => {
+    uploadedNotesDriveIdRef.current = uploadedNotesDriveId;
+  }, [uploadedNotesDriveId]);
+
+  useEffect(() => {
+    hasLocalAnswerEditsRef.current = false;
+  }, [examState]);
+
+  useEffect(() => {
+    if (!examState) return;
+
+    const activeSubmission = submissions[`${examState}_${user.id}`];
+    const shouldRestore =
+      !!activeSubmission &&
+      ((activeSubmission.attempts ?? 0) === 0 || activeSubmission.status === 'in_progress');
+
+    if (shouldRestore) {
+      const restoredAnswers =
+        activeSubmission.answers && typeof activeSubmission.answers === 'object'
+          ? activeSubmission.answers
+          : {};
+      if (!hasLocalAnswerEditsRef.current) {
+        setAnswers(restoredAnswers);
+      }
+
+      if (typeof activeSubmission.remainingTime === 'number') {
+        setTimeLeft(activeSubmission.remainingTime);
+      }
+      return;
+    }
+
+    setAnswers({});
+  }, [examState, submissions, user.id]);
+
+  useEffect(() => {
+    const segments = location.pathname.split('/').filter(Boolean);
+    if (segments[0] !== 'student') return;
+
+    if (segments[1] === 'settings') {
+      setActiveTab('settings');
+      setShowInstructions(null);
+      setExamState(null);
+      return;
+    }
+
+    if (segments[1] === 'instructions' && segments[2]) {
+      const targetAssessment = assessments.find((a) => a.id === segments[2]);
+      if (!targetAssessment?.published) {
+        navigate('/student');
+        return;
+      }
+      setActiveTab('tracks');
+      setShowInstructions(segments[2]);
+      setExamState(null);
+      return;
+    }
+
+    if (segments[1] === 'exam' && segments[2]) {
+      const targetAssessment = assessments.find((a) => a.id === segments[2]);
+      if (!targetAssessment?.published) {
+        navigate('/student');
+        return;
+      }
+      setActiveTab('tracks');
+      setShowInstructions(null);
+      setExamState(segments[2]);
+      return;
+    }
+
+    setActiveTab('tracks');
+    setShowInstructions(null);
+    setExamState(null);
+  }, [location.pathname, assessments, navigate]);
+
+  const handleNotesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []) as File[];
+    if (files.length === 0 || !settings?.googleAppsScriptUrl) return;
+
+    const fileValidation = validateManyFiles(files, uploadPolicies.notes, 'Notes file');
+    if (!fileValidation.ok) {
+      setNotesUploadError(fileValidation.error || 'Invalid notes file.');
+      return;
+    }
+
+    setNotesUploadError(null);
+    setIsUploadingNotes(true);
+
+    try {
+      const assessment = assessments.find((a) => a.id === examState);
+      const course = courses.find((c) => c.id === assessment?.courseId);
+      const courseFaculty = faculty.find((f) => f.id === course?.facultyId);
+      const facultyName = courseFaculty ? courseFaculty.name : 'Unknown Faculty';
+
+      let finalFile: File | Blob;
+      let finalFileName: string;
+
+      // 1. Process Files
+      const pdfFiles = files.filter((f) => f.type === 'application/pdf');
+      const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+
+      if (imageFiles.length === 0 && files.length === 1) {
+        // Single non-image file (PDF, doc, docx) - pass through to Drive as-is
+        finalFile = files[0];
+        const fileExt = (files[0].name.split('.').pop() || 'pdf').toLowerCase();
+        finalFileName = `${user.name}_${user.prfId}_${assessment?.type || 'Assessment'}_${course?.code || ''}_Notes.${fileExt}`;
+      } else if (imageFiles.length > 0) {
+        // Convert images to PDF with Cover Page
+        const doc = new jsPDF();
+        const pageWidth = doc.internal.pageSize.getWidth();
+        const pageHeight = doc.internal.pageSize.getHeight();
+        let y = 20;
+
+        // 1. Cover Page - Header Image
+        if (settings.headerImageUrl) {
+          try {
+            const imgData = await new Promise<string>((resolve, reject) => {
+              const img = new Image();
+              img.crossOrigin = 'Anonymous';
+              img.onload = () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = img.width;
+                canvas.height = img.height;
+                const ctx = canvas.getContext('2d');
+                ctx?.drawImage(img, 0, 0);
+                resolve(canvas.toDataURL('image/png'));
+              };
+              img.onerror = () => reject();
+              img.src = settings.headerImageUrl!;
+            });
+            const imgW = 60;
+            const imgH = 15;
+            doc.addImage(imgData, 'PNG', (pageWidth - imgW) / 2, y, imgW, imgH);
+            y += 20;
+          } catch {
+            /* skip if image fails */
+          }
+        }
+
+        // 2. Cover Page - Text Details
+        doc.setFont('times', 'bold');
+        doc.setFontSize(18);
+        doc.text(settings.name || 'UNIVERSITY NAME', pageWidth / 2, y, { align: 'center' });
+        y += 10;
+
+        doc.setFontSize(14);
+        doc.text(settings.school || 'SCHOOL NAME', pageWidth / 2, y, { align: 'center' });
+        y += 8;
+
+        doc.setFontSize(12);
+        doc.text(assessment?.type.toUpperCase() || 'ASSESSMENT', pageWidth / 2, y, {
+          align: 'center',
+        });
+        y += 10;
+
+        doc.text('STUDENT SUBMISSION REPORT (HANDWRITTEN)', pageWidth / 2, y, { align: 'center' });
+        doc.line(pageWidth / 2 - 40, y + 2, pageWidth / 2 + 40, y + 2);
+        y += 30;
+
+        // Student Details Grid
+        const detailsX = 30;
+        const valueX = 70;
+        doc.setFontSize(11);
+
+        doc.text('Student Name:', detailsX, y);
+        doc.setFont('times', 'normal');
+        doc.text(user.name, valueX, y);
+        y += 10;
+        doc.setFont('times', 'bold');
+        doc.text('PRF No:', detailsX, y);
+        doc.setFont('times', 'normal');
+        doc.text(user.prfId, valueX, y);
+        y += 10;
+        doc.setFont('times', 'bold');
+        doc.text('Subject:', detailsX, y);
+        doc.setFont('times', 'normal');
+        doc.text(course?.title || '', valueX, y);
+        y += 10;
+        doc.setFont('times', 'bold');
+        doc.text('Course Code:', detailsX, y);
+        doc.setFont('times', 'normal');
+        doc.text(course?.code || '', valueX, y);
+        y += 10;
+        doc.setFont('times', 'bold');
+        doc.text('Semester:', detailsX, y);
+        doc.setFont('times', 'normal');
+        doc.text(course?.semester || '', valueX, y);
+        y += 10;
+        doc.setFont('times', 'bold');
+        doc.text('Upload Date:', detailsX, y);
+        doc.setFont('times', 'normal');
+        doc.text(new Date().toLocaleDateString(), valueX, y);
+
+        // 3. Add Images as subsequent pages
+        for (let i = 0; i < imageFiles.length; i++) {
+          const imgFile = imageFiles[i];
+
+          const imageData = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(e.target?.result as string);
+            reader.readAsDataURL(imgFile);
+          });
+
+          doc.addPage();
+          const imgProps = doc.getImageProperties(imageData);
+          const ratio = Math.min(pageWidth / imgProps.width, pageHeight / imgProps.height);
+          const width = imgProps.width * ratio;
+          const height = imgProps.height * ratio;
+
+          doc.addImage(
+            imageData,
+            'JPEG',
+            (pageWidth - width) / 2,
+            (pageHeight - height) / 2,
+            width,
+            height,
+          );
+        }
+
+        finalFile = doc.output('blob');
+        finalFileName = `${user.name}_${user.prfId}_${assessment?.type || 'Assessment'}_${course?.code || ''}_Notes.pdf`;
+      } else {
+        throw new Error('Please upload a single PDF/doc file, or one or more image files.');
+      }
+
+      const payloadValidation = validateAppsScriptPayloadSize(finalFile.size);
+      if (!payloadValidation.ok) {
+        setNotesUploadError(payloadValidation.error || 'Final file is too large for upload.');
+        setIsUploadingNotes(false);
+        return;
+      }
+
+      const fileName = finalFileName.replace(/[^a-z0-9._-]/gi, '_');
+      const category = `Submissions_${sanitizeDrivePathSegment(assessment?.type || 'Handwritten')}`;
+      const path = buildCanonicalDrivePath(facultyName, course || null, category);
+
+      const driveId = await syncFile(finalFile, fileName, path, settings.googleAppsScriptUrl);
+      if (driveId) {
+        setUploadedNotesDriveId(driveId);
+        setUploadedNotesName(files.length > 1 ? `${files.length} Files Merged` : files[0].name);
+        setUploadedNotesSize((finalFile.size / (1024 * 1024)).toFixed(2) + ' MB');
+      }
+    } catch (error: any) {
+      console.error('Notes Upload Error:', error);
+      setNotesUploadError(error.message || 'Upload failed. Please try again.');
+    } finally {
+      setIsUploadingNotes(false);
+    }
+  };
+
+  // Helper function to get initials from name
+  const getInitials = (name: string) => {
+    return name
+      .split(' ')
+      .map((word) => word.charAt(0).toUpperCase())
+      .slice(0, 2)
+      .join('');
+  };
+
+  // Helper to check assessment type
+  const isDirectMarkingComponent = (type: string) => {
+    const directTypes = ['viva', 'attendance', 'internal viva-voce'];
+    return directTypes.some((t) => type.toLowerCase().includes(t));
+  };
+
+  const isReportComponent = (type: string) => {
+    const reportTypes = [
+      'field visit',
+      'student driven',
+      'literature review',
+      'book review',
+      'student activities',
+    ];
+    return reportTypes.some((t) => type.toLowerCase().includes(t));
+  };
+
+  const renderTextWithLinks = (text: string) => {
+    if (!text) return null;
+    const urlRegex = /(https?:\/\/[^\s]+)/g;
+    return text.split(urlRegex).map((part, i) => {
+      if (part.match(urlRegex)) {
+        return (
+          <a
+            key={i}
+            href={part}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary hover:underline underline-offset-4 decoration-2"
+          >
+            {part}
+          </a>
+        );
+      }
+      return part;
+    });
+  };
+
+  const handleFinishExam = async () => {
+    const currentExamState = examStateRef.current;
+    const assessment = assessments.find((a) => a.id === currentExamState);
+    if (!assessment) return; // Should not happen based on examState check
+
+    if (currentExamState) {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+
+      const driveFileId: string | undefined = undefined;
+      // Note: All Drive synchronization (PDF generation and linking) is now handled
+      // in the background via handleAttemptExam in App.tsx to ensure a zero-delay submission process.
+
+      // Calculate attempt count explicitly in the UI to ensure deterministic behavior
+      const subId = `${assessment.id}_${user.id}`;
+      const existingSub = submissions[subId];
+      // If it exists, count is attempts + 1. If not (first time), it's 1.
+      // We accept 0 as a valid existing attempt count if it happened to be initialized that way.
+      const currentAttempts = existingSub?.attempts ?? 0;
+      const nextAttempt = currentAttempts + 1;
+      const latestAnswers = answersRef.current;
+      const latestTimeLeft = timeLeftRef.current;
+      const latestNotesDriveId = uploadedNotesDriveIdRef.current;
+
+      onAttemptExam(
+        currentExamState,
+        user.id,
+        latestAnswers,
+        driveFileId,
+        latestTimeLeft !== null ? latestTimeLeft : undefined,
+        nextAttempt,
+        latestNotesDriveId || undefined,
+      );
+      navigate('/student');
+      setAnswers({});
+      hasLocalAnswerEditsRef.current = false;
+      setTimeLeft(null);
+      setUploadedNotesDriveId(null);
+      setUploadedNotesName(null);
+      setUploadedNotesSize(null);
+      setNotesUploadError(null);
+      alert('Submission Recorded Successfully.');
+    }
+  };
+
+  const handleApplySettings = async () => {
+    if (newPassword) {
+      if (newPassword.length < 4) return alert('Password must be 4+ characters.');
+      onChangePassword(newPassword);
+      setNewPassword('');
+    }
+  };
+
+  const startTimerCountdown = () => {
+    if (timerRef.current) return;
+
+    setIsTimerRunning(true);
+    setShowTimerWarning(false);
+
+    timerRef.current = setInterval(() => {
+      setTimeLeft((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          if (timerRef.current) {
+            clearInterval(timerRef.current);
+            timerRef.current = null;
+          }
+          handleFinishExam();
+          return 0;
+        }
+        if (prev === 61) {
+          // 1 minute left (next tick is 60)
+          setShowTimerWarning(true);
+          setTimeout(() => setShowTimerWarning(false), 5000);
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  };
+
+  const handleStartExam = (assessmentId: string) => {
+    const assessment = assessments.find((a) => a.id === assessmentId);
+    if (assessment) {
+      navigate(`/student/exam/${assessmentId}`);
+      // Ensure timeLimit is parsed as integer
+      const limit = assessment.timeLimit ? parseInt(assessment.timeLimit.toString()) : 0;
+      if (limit > 0) {
+        setTimeLeft(limit * 60);
+        setIsTimerRunning(false); // Don't start yet
+      } else {
+        setTimeLeft(null);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (showInstructions) {
+      setInstructionCountdown(10);
+      const interval = setInterval(() => {
+        setInstructionCountdown((prev) => {
+          if (prev <= 1) {
+            clearInterval(interval);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+      return () => clearInterval(interval);
+    }
+  }, [showInstructions]);
+
+  useEffect(() => {
+    const handlePaste = (e: ClipboardEvent) => {
+      if (examState) {
+        const activeAssessment = assessments.find((a) => a.id === examState);
+        // Allow paste only for report-based components
+        if (activeAssessment && isReportComponent(activeAssessment.type)) {
+          return; // Allow paste
+        }
+        e.preventDefault();
+        // Show warning toast
+        setPasteWarning(true);
+        setTimeout(() => setPasteWarning(false), 3000);
+      }
+    };
+
+    document.addEventListener('paste', handlePaste);
+
+    // Fetch questions if missing
+    if (
+      examState &&
+      (!questions[examState] || questions[examState].length === 0) &&
+      !localQuestions[examState]
+    ) {
+      const assessment = assessments.find((a) => a.id === examState);
+      if (assessment?.driveFileId && settings?.googleAppsScriptUrl) {
+        const fetchQs = async () => {
+          setFetchingExamQuestions(true);
+          try {
+            const fetched = await getFileContent(
+              assessment.driveFileId!,
+              settings.googleAppsScriptUrl!,
+            );
+            if (fetched) {
+              setLocalQuestions((prev) => ({ ...prev, [examState]: fetched }));
+            }
+          } catch {
+            alert('Error loading question paper from Drive.');
+          } finally {
+            setFetchingExamQuestions(false);
+          }
+        };
+        fetchQs();
+      }
+    }
+
+    return () => {
+      document.removeEventListener('paste', handlePaste);
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [examState, questions, settings, assessments, localQuestions]);
+
+  const safeCourses = Array.isArray(courses) ? courses : [];
+  const safeAssessments = Array.isArray(assessments) ? assessments : [];
+  const allStudentCourses = safeCourses.filter((c) => {
+    if (c.programId !== user.programId) return false;
+    if (c.semester !== user.semester) return false;
+    if (user.specialization && c.specialization && c.specialization !== user.specialization)
+      return false;
+    if (user.year && c.year && c.year !== user.year) return false;
+    return true;
+  });
+  const assignedCourseIds = new Set(allStudentCourses.map((c) => c.id));
+
+  useEffect(() => {
+    if (allStudentCourses.length === 0) {
+      if (activeSubjectFilter !== '') setActiveSubjectFilter('');
+      return;
+    }
+
+    const filterIsAssigned = allStudentCourses.some((c) => c.id === activeSubjectFilter);
+    if (!filterIsAssigned) {
+      setActiveSubjectFilter(allStudentCourses[0].id);
+    }
+  }, [allStudentCourses, activeSubjectFilter]);
+
+  const pendingAssessmentsUnfiltered = safeAssessments.filter((a) => {
+    if (!assignedCourseIds.has(a.courseId)) return false;
+    if (!a.published) return false;
+    const course = safeCourses.find((c) => c.id === a.courseId);
+    if (!course || isDirectMarkingComponent(a.type)) return false;
+    const sub = submissions[`${a.id}_${user.id}`];
+    const mark = marks[`${a.id}_${user.id}`];
+    const isAttemptLocked = sub && sub.attempts >= 1;
+    const isPastDeadline = a.deadline ? new Date(a.deadline) < new Date() : false;
+    const isReopenedInProgress = !!sub && (sub.attempts ?? 0) === 0 && sub.status === 'in_progress';
+    return !mark && !isAttemptLocked && (!isPastDeadline || !sub || isReopenedInProgress);
+  });
+
+  const completedAssessmentsUnfiltered = safeAssessments.filter((a) => {
+    if (!assignedCourseIds.has(a.courseId)) return false;
+    if (!a.published) return false;
+    const course = safeCourses.find((c) => c.id === a.courseId);
+    if (!course || isDirectMarkingComponent(a.type)) return false;
+    const sub = submissions[`${a.id}_${user.id}`];
+    const mark = marks[`${a.id}_${user.id}`];
+    const isAttemptLocked = sub && sub.attempts >= 1;
+    return !!mark || !!(sub && isAttemptLocked);
+  });
+
+  if (viewingResultId) {
+    const assessment = assessments.find((a) => a.id === viewingResultId);
+    const course = courses.find((c) => c.id === assessment?.courseId);
+    const sub = submissions[`${viewingResultId}_${user.id}`];
+    const qList = localQuestions[viewingResultId] || questions[viewingResultId] || [];
+
+    return (
+      <div
+        className={`fixed inset-0 z-[200] overflow-y-auto ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-slate-50 text-slate-800'}`}
+      >
+        <div
+          className={`sticky top-0 z-50 px-6 py-4 flex flex-wrap justify-between items-center backdrop-blur-3xl border-b gap-4 ${isDarkMode ? 'bg-slate-900/80 border-slate-800' : 'bg-white/80 border-slate-200'}`}
+        >
+          <div className="flex items-center gap-4">
+            <button
+              onClick={() => setViewingResultId(null)}
+              className={`size-10 rounded-full flex items-center justify-center transition-colors ${isDarkMode ? 'hover:bg-slate-800 text-slate-400' : 'hover:bg-slate-100 text-slate-500'}`}
+            >
+              <span className="material-symbols-outlined">arrow_back</span>
+            </button>
+            <div>
+              <h2 className="font-black text-lg tracking-tight uppercase tracking-tight">
+                {assessment?.title} Report
+              </h2>
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">
+                {course?.title} • SEM {user.semester}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-4 ml-auto">
+            <div
+              className={`px-5 py-2 rounded-2xl border flex flex-col items-center ${isDarkMode ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 'bg-emerald-50 border-emerald-100 text-emerald-600'}`}
+            >
+              <span className="text-[9px] font-semibold uppercase tracking-wide opacity-60">
+                Evaluation Status
+              </span>
+              <span className="text-xl font-black">Completed</span>
+            </div>
+            <button
+              onClick={() => setViewingResultId(null)}
+              className="hidden md:block bg-slate-900 dark:bg-primary text-white dark:text-slate-950 px-8 py-3 rounded-2xl font-semibold text-xs uppercase tracking-wide shadow-xl transition-all hover:-translate-y-1"
+            >
+              Close Report
+            </button>
+          </div>
+        </div>
+
+        <div className="max-w-4xl mx-auto py-12 px-6 space-y-8 pb-24">
+          {qList.length === 0 ? (
+            <div className="py-20 flex flex-col items-center text-slate-400 text-center">
+              <span className="material-symbols-outlined text-6xl mb-4 opacity-20">
+                inventory_2
+              </span>
+              <p className="font-bold text-sm uppercase tracking-wide">
+                Question paper details not cached.
+              </p>
+              <p className="text-xs mt-2 italic px-8">
+                Full report requires recent assessment sync.
+              </p>
+            </div>
+          ) : (
+            qList.map((q, i) => {
+              const response = sub?.answers?.[q.id];
+              const isCorrect = q.type === 'mcq' ? response === q.correctAnswer : null;
+
+              return (
+                <div
+                  key={q.id}
+                  className={`p-8 md:p-10 rounded-[2.5rem] border shadow-sm transition-all hover:shadow-md ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}
+                >
+                  <div className="flex flex-col md:flex-row justify-between items-start gap-6 mb-8">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-3 mb-3">
+                        <span
+                          className={`size-7 rounded-lg flex items-center justify-center font-black text-xs ${isDarkMode ? 'bg-primary/20 text-primary' : 'bg-primary/10 text-primary'}`}
+                        >
+                          {i + 1}
+                        </span>
+                        <span
+                          className={`text-[10px] font-black uppercase tracking-[0.2em] ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
+                        >
+                          Evaluation Task
+                        </span>
+                      </div>
+                      <h4 className="text-xl font-black leading-snug">
+                        {renderTextWithLinks(q.text)}
+                      </h4>
+                    </div>
+                    <div
+                      className={`px-6 py-3 rounded-2xl border-2 flex flex-col items-center min-w-[120px] ${isDarkMode ? 'bg-slate-950 border-slate-800 text-slate-400' : 'bg-slate-50 border-slate-100 text-slate-600'}`}
+                    >
+                      <span className="text-[9px] font-semibold uppercase tracking-wide opacity-60">
+                        Question Weight
+                      </span>
+                      <span className="text-lg font-black">{q.marks}</span>
+                    </div>
+                  </div>
+
+                  {q.imageUrl && (
+                    <div className="mb-8 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 max-w-2xl">
+                      <img
+                        src={q.imageUrl}
+                        alt=""
+                        className="w-full h-auto object-contain max-h-[500px]"
+                      />
+                    </div>
+                  )}
+
+                  <div className="space-y-6">
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2">
+                        <span className="material-symbols-outlined text-sm text-slate-400">
+                          history_edu
+                        </span>
+                        <h5 className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                          Your Recorded Response
+                        </h5>
+                      </div>
+                      <div
+                        className={`p-6 rounded-2xl border leading-relaxed text-sm ${isDarkMode ? 'bg-slate-950/50 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'} whitespace-pre-wrap font-medium`}
+                      >
+                        {response || (
+                          <span className="italic opacity-50">
+                            No response provided during attempt.
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {q.type === 'mcq' && q.correctAnswer && (
+                      <div
+                        className={`p-5 rounded-2xl border flex items-start gap-4 ${isCorrect ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600' : 'bg-red-500/10 border-red-500/20 text-red-600'}`}
+                      >
+                        <span
+                          className={`material-symbols-outlined text-xl mt-0.5 ${isCorrect ? 'text-emerald-500' : 'text-red-500'}`}
+                        >
+                          {isCorrect ? 'check_circle' : 'cancel'}
+                        </span>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wide mb-1">
+                            {isCorrect
+                              ? 'Assessment Result: Correct'
+                              : 'Assessment Result: Incorrect'}
+                          </p>
+                          <p className="text-xs font-bold leading-none">
+                            {isCorrect
+                              ? 'The response matches the expected answer.'
+                              : `Correct expected option: ${q.correctAnswer}`}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (showInstructions) {
+    const assessment = assessments.find((a) => a.id === showInstructions)!;
+    return (
+      <div
+        className={`fixed inset-0 z-[200] flex items-center justify-center p-4 ${isDarkMode ? 'bg-slate-950/80' : 'bg-slate-900/60'} backdrop-blur-lg`}
+      >
+        <div
+          className={`max-w-2xl w-full p-8 md:p-12 rounded-[2rem] border animate-in zoom-in duration-300 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-300 shadow-2xl'}`}
+        >
+          <h2
+            className={`text-2xl md:text-3xl font-black tracking-tight text-center ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+          >
+            Exam Instructions
+          </h2>
+          <div
+            className={`my-8 p-6 rounded-2xl border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-100 border-slate-300'}`}
+          >
+            <h3 className={`font-bold mb-4 ${isDarkMode ? 'text-white' : 'text-slate-800'}`}>
+              Assessment: {assessment.title}
+            </h3>
+            <ul
+              className={`space-y-3 text-sm font-medium list-disc list-inside ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}
+            >
+              <li>
+                You have{' '}
+                <span className="font-bold">{assessment.timeLimit || 'unlimited'} minutes</span> to
+                complete this assessment.
+              </li>
+              <li>
+                <span className="font-bold text-primary">All questions are mandatory.</span>
+              </li>
+              <li className="text-red-600 dark:text-red-400 font-bold uppercase tracking-wider">
+                No Exit Policy: Once you start, you cannot go back. You must Finalize & Submit to
+                leave the exam.
+              </li>
+              <li>Please read the question paper carefully before starting.</li>
+              <li>
+                <span className="font-bold">
+                  Timer will start depleting ONLY once you start typing your answers.
+                </span>
+              </li>
+              <li>
+                Pasting content from your clipboard is <span className="font-bold">blocked</span>{' '}
+                during the exam.
+              </li>
+            </ul>
+          </div>
+          <div className="flex flex-col md:flex-row gap-4">
+            <button
+              onClick={() => navigate('/student')}
+              className={`flex-1 py-4 rounded-xl font-bold transition-all ${isDarkMode ? 'bg-slate-800 hover:bg-slate-700 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-900'}`}
+            >
+              Cancel
+            </button>
+            <button
+              disabled={instructionCountdown > 0}
+              onClick={() => handleStartExam(assessment.id)}
+              className={`flex-1 py-4 rounded-xl font-bold transition-all ${instructionCountdown > 0 ? 'bg-slate-300 dark:bg-slate-700 cursor-not-allowed text-slate-500' : 'bg-primary text-slate-900 hover:brightness-110'}`}
+            >
+              Accept & Start {instructionCountdown > 0 ? `(${instructionCountdown}s)` : ''}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (examState) {
+    const activeAssessment = assessments.find((a) => a.id === examState);
+
+    if (!activeAssessment) {
+      return (
+        <div
+          className={`min-h-screen p-8 flex flex-col items-center justify-center ${isDarkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'}`}
+        >
+          <span className="material-symbols-outlined text-6xl text-red-500 mb-4">error</span>
+          <h2 className="text-2xl font-bold">Assessment Not Found</h2>
+          <p className="text-slate-500 mt-2">
+            The assessment could not be found. It may have been removed.
+          </p>
+          <button
+            onClick={() => navigate('/student')}
+            className="mt-8 px-6 py-3 bg-primary text-slate-900 font-bold rounded-lg"
+          >
+            Go Back
+          </button>
+        </div>
+      );
+    }
+    const activeQuestions = localQuestions[examState] || questions[examState] || [];
+    const formatTime = (seconds: number) => {
+      const positiveSeconds = Math.max(0, seconds);
+      const mins = Math.floor(positiveSeconds / 60);
+      const secs = positiveSeconds % 60;
+      return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    };
+
+    return (
+      <div
+        className={`min-h-screen p-4 md:p-8 font-display transition-colors duration-300 ${isDarkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'}`}
+      >
+        {timeLeft !== null && (
+          <div className="fixed top-4 right-4 md:top-6 md:right-6 z-[950]">
+            <div
+              className={`text-base md:text-lg font-black px-4 py-2 rounded-xl md:rounded-2xl flex items-center shadow-2xl border backdrop-blur-md ${
+                timeLeft <= 60
+                  ? isDarkMode
+                    ? 'bg-red-500/20 text-red-300 border-red-400/40'
+                    : 'bg-red-100 text-red-700 border-red-300'
+                  : isDarkMode
+                    ? 'bg-primary/15 text-primary border-primary/30'
+                    : 'bg-primary/20 text-primary border-primary/30'
+              }`}
+            >
+              <span className="material-symbols-outlined mr-2">timer</span>
+              {formatTime(timeLeft)}
+            </div>
+          </div>
+        )}
+
+        {/* Paste Warning Toast */}
+        {pasteWarning && (
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[999] animate-in slide-in-from-top duration-300">
+            <div className="flex items-center gap-3 px-6 py-4 bg-gradient-to-r from-red-500 to-rose-500 text-white rounded-2xl shadow-2xl shadow-red-500/30">
+              <span className="material-symbols-outlined animate-pulse">block</span>
+              <div>
+                <p className="font-bold text-sm">Pasting is not allowed!</p>
+                <p className="text-xs text-white/80">You cannot paste content during the exam.</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Timer Warning Toast */}
+        {showTimerWarning && (
+          <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[999] animate-in slide-in-from-top duration-300">
+            <div className="flex items-center gap-3 px-6 py-4 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-2xl shadow-2xl shadow-amber-500/30">
+              <span className="material-symbols-outlined animate-bounce">timer</span>
+              <div>
+                <p className="font-bold text-sm">1 Minute Remaining!</p>
+                <p className="text-xs text-white/80">Please wrap up your answers and submit.</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div
+          className={`w-full max-w-[98%] mx-auto p-6 md:p-14 rounded-[2.5rem] md:rounded-[3.5rem] border shadow-2xl ${isDarkMode ? 'bg-slate-900 border-primary/10' : 'bg-white border-primary/20'}`}
+        >
+          <div
+            className={`flex flex-col md:flex-row items-center justify-between mb-10 border-b pb-8 gap-6 ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}
+          >
+            <div className="w-full md:w-1/4">
+              <h1 className="text-2xl md:text-3xl font-black tracking-tight leading-tight">
+                {activeAssessment.title}
+              </h1>
+              <div className="flex items-center gap-3 mt-3">
+                <span
+                  className={`text-[10px] font-semibold uppercase text-primary bg-primary/10 px-3 py-1.5 rounded-full tracking-wide inline-block border ${isDarkMode ? 'border-primary/20' : 'border-primary/10'}`}
+                >
+                  Attempting CIE Unit
+                </span>
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                  {activeQuestions.length} Questions
+                </span>
+              </div>
+            </div>
+
+            {/* Top Center Upload Button - Always visible, conditionally active */}
+            <div className="w-full md:flex-1 flex md:justify-center order-3 md:order-2 mt-2 md:mt-0">
+              {(['field', 'student', 'literature', 'book'].some((t) =>
+                activeAssessment.type.toLowerCase().includes(t),
+              ) ||
+                !['viva', 'attendance', 'quiz'].some((t) =>
+                  activeAssessment.type.toLowerCase().includes(t),
+                )) && (
+                <div className="flex flex-col md:items-center gap-1 group relative w-full md:w-auto">
+                  <label
+                    className={`flex items-center justify-center gap-3 border-2 transition-all shadow-lg 
+                    ${isMobile ? 'w-full py-4 rounded-2xl' : 'px-6 py-2.5 rounded-2xl h-[52px]'} 
+                    ${
+                      !activeAssessment.allowNotesUpload
+                        ? 'border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 opacity-50 grayscale cursor-not-allowed text-slate-400'
+                        : isUploadingNotes
+                          ? 'border-amber-300 bg-amber-50 text-amber-700 animate-pulse cursor-wait'
+                          : uploadedNotesDriveId
+                            ? 'border-emerald-500 bg-emerald-500 text-white cursor-default'
+                            : notesUploadError
+                              ? 'border-red-400 bg-red-50 text-red-700 cursor-pointer'
+                              : 'border-emerald-500 bg-emerald-500 text-white hover:scale-105 hover:shadow-emerald-500/20 cursor-pointer'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-lg">
+                      {isUploadingNotes
+                        ? 'hourglass_empty'
+                        : uploadedNotesDriveId
+                          ? 'verified'
+                          : notesUploadError
+                            ? 'error'
+                            : 'add_photo_alternate'}
+                    </span>
+                    <div className="flex flex-col">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide leading-none">
+                        {isUploadingNotes
+                          ? 'Uploading...'
+                          : uploadedNotesDriveId
+                            ? 'Handwritten Notes Attached'
+                            : isMobile
+                              ? 'Upload Notes via Camera/Files'
+                              : 'Upload Handwritten Notes'}
+                      </span>
+                      {!isUploadingNotes &&
+                        !uploadedNotesDriveId &&
+                        !notesUploadError &&
+                        !isMobile && (
+                          <span className="text-[8px] font-bold opacity-80 uppercase mt-0.5">
+                            PDF or IMAGES • Multi-Select OK
+                          </span>
+                        )}
+                      {uploadedNotesName && (
+                        <span className="text-[9px] font-bold truncate max-w-[150px]">
+                          {uploadedNotesName}
+                        </span>
+                      )}
+                      {notesUploadError && (
+                        <span className="text-[8px] font-bold text-red-500">
+                          {notesUploadError}
+                        </span>
+                      )}
+                    </div>
+                    {activeAssessment.allowNotesUpload && (
+                      <input
+                        type="file"
+                        multiple
+                        accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tiff,capture=camera"
+                        className="hidden"
+                        disabled={isUploadingNotes}
+                        onChange={handleNotesUpload}
+                      />
+                    )}
+                  </label>
+
+                  {!activeAssessment.allowNotesUpload && (
+                    <div className="absolute top-full mt-3 left-1/2 -translate-x-1/2 w-56 p-4 bg-slate-900 text-white text-[10px] font-bold rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none text-center shadow-2xl border border-white/10 z-[1000]">
+                      The faculty has not enabled handwritten notes upload for this unit.
+                      <div className="absolute bottom-full left-1/2 -translate-x-1/2 border-8 border-transparent border-b-slate-900"></div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="w-full md:w-1/4 flex justify-between md:justify-end order-2 md:order-3">
+              {isMobile && (
+                <div className="text-right flex flex-col justify-center">
+                  <span
+                    className={`text-[10px] font-semibold uppercase text-primary bg-primary/10 px-3 py-1.5 rounded-full tracking-wide inline-block border ${isDarkMode ? 'border-primary/20' : 'border-primary/10'}`}
+                  >
+                    Unit Check
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {fetchingExamQuestions ? (
+            <div className="py-32 flex flex-col items-center justify-center">
+              <div className="size-16 border-4 border-primary border-t-transparent rounded-full animate-spin mb-8"></div>
+              <p className="font-black text-slate-400 uppercase tracking-[0.3em] text-xs">
+                Securing Question Paper...
+              </p>
+              <p className="text-[10px] text-slate-500 mt-2">
+                Fetching assessment data from University Drive
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-12 md:space-y-16">
+              {activeQuestions.length === 0 ? (
+                <div className="py-20 text-center border-4 border-dashed rounded-[3rem] border-slate-200">
+                  <span className="material-symbols-outlined text-6xl text-slate-300 mb-6">
+                    inventory_2
+                  </span>
+                  <p className="text-slate-400 font-bold uppercase tracking-wide">
+                    No questions found for this assessment.
+                  </p>
+                </div>
+              ) : (
+                activeQuestions.map((q, idx) => (
+                  <div key={q.id} className="space-y-6">
+                    <div className="flex items-start gap-4">
+                      <div
+                        className={`size-8 rounded-lg ${isDarkMode ? 'bg-primary/20 text-primary' : 'bg-primary text-slate-900'} flex items-center justify-center font-black text-xs shrink-0`}
+                      >
+                        {idx + 1}
+                      </div>
+                      <div className="flex-1 space-y-4">
+                        <h3 className="text-lg md:text-2xl font-black leading-snug">
+                          {renderTextWithLinks(q.text)}
+                        </h3>
+                        {q.imageUrl && (
+                          <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 max-w-2xl">
+                            <img
+                              src={q.imageUrl}
+                              alt={`Question ${idx + 1}`}
+                              className="w-full h-auto object-contain max-h-[500px]"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).parentElement!.style.display =
+                                  'none';
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {q.type === 'mcq' && q.options ? (
+                      <div className="space-y-3">
+                        {q.options.map((opt, optIdx) => (
+                          <label
+                            key={optIdx}
+                            className={`flex items-center gap-4 p-4 rounded-xl border-2 transition-all cursor-pointer ${
+                              answers[q.id] === opt
+                                ? isDarkMode
+                                  ? 'border-primary bg-primary/20'
+                                  : 'border-primary bg-primary/10'
+                                : isDarkMode
+                                  ? 'border-slate-800 bg-slate-900 hover:bg-slate-800'
+                                  : 'border-slate-200 bg-white hover:bg-slate-50'
+                            }`}
+                          >
+                            <div
+                              className={`size-6 rounded-full border-2 flex items-center justify-center ${answers[q.id] === opt ? 'border-primary' : 'border-slate-400'}`}
+                            >
+                              {answers[q.id] === opt && (
+                                <div className="size-3 rounded-full bg-primary"></div>
+                              )}
+                            </div>
+                            <input
+                              type="radio"
+                              name={`question_${q.id}`}
+                              value={opt}
+                              checked={answers[q.id] === opt}
+                              onChange={() => {
+                                if (!isTimerRunning && timeLeft !== null && timeLeft > 0) {
+                                  startTimerCountdown();
+                                }
+                                hasLocalAnswerEditsRef.current = true;
+                                setAnswers({ ...answers, [q.id]: opt });
+                              }}
+                              className="hidden"
+                            />
+                            <span
+                              className={`font-bold ${isDarkMode ? 'text-slate-200' : 'text-slate-700'}`}
+                            >
+                              {opt}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : (
+                      <textarea
+                        className={`w-full p-5 md:p-10 rounded-[1.5rem] md:rounded-[2rem] border-2 outline-none font-bold text-sm md:text-lg transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-200 focus:border-primary' : 'bg-slate-50 border-slate-200 text-slate-800 focus:border-primary'}`}
+                        rows={isMobile || isTablet ? 4 : 6}
+                        placeholder="Draft your academic response here..."
+                        value={answers[q.id] || ''}
+                        onChange={(e) => {
+                          if (!isTimerRunning && timeLeft !== null && timeLeft > 0) {
+                            startTimerCountdown();
+                          }
+                          hasLocalAnswerEditsRef.current = true;
+                          setAnswers({ ...answers, [q.id]: e.target.value });
+                        }}
+                      />
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          <div
+            className={`mt-12 md:mt-20 pt-8 pb-4 border-t flex justify-center sticky bottom-4 z-20 ${isDarkMode ? 'border-slate-800 bg-slate-950/90 md:bg-transparent backdrop-blur-3xl md:backdrop-filter-none' : 'border-slate-200 bg-slate-100/90 md:bg-transparent backdrop-blur-3xl md:backdrop-filter-none'}`}
+          >
+            <button
+              onClick={() => setShowSubmitConfirm(true)}
+              disabled={isUploadingNotes}
+              className={`font-semibold px-12 py-5 md:px-24 md:py-6 rounded-[1.5rem] md:rounded-[2rem] shadow-2xl transition-all text-xs md:text-sm uppercase tracking-wide w-full md:w-auto flex items-center justify-center gap-2
+                ${isUploadingNotes ? 'bg-slate-300 text-slate-500 cursor-not-allowed opacity-50' : 'bg-primary text-slate-950 shadow-primary/20 hover:scale-[1.03]'}`}
+            >
+              {isUploadingNotes ? (
+                <>
+                  <span className="animate-spin material-symbols-outlined text-sm">sync</span>
+                  Upload in Progress...
+                </>
+              ) : (
+                'Finalize & Submit'
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Custom Confirmation Dialog */}
+        {showSubmitConfirm && (
+          <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+            <div
+              className={`w-full max-w-md p-8 rounded-[2rem] shadow-2xl animate-in zoom-in-95 duration-200 ${isDarkMode ? 'bg-slate-900 border border-slate-800' : 'bg-white'}`}
+            >
+              <div className="flex flex-col items-center text-center gap-4">
+                <div className="size-16 rounded-full bg-amber-500/10 text-amber-500 flex items-center justify-center mb-2">
+                  <span className="material-symbols-outlined text-3xl">warning</span>
+                </div>
+                <h3
+                  className={`text-xl font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                >
+                  Finalize Submission?
+                </h3>
+                <p
+                  className={`text-sm font-medium leading-relaxed ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
+                >
+                  Warning: After submitting, you{' '}
+                  <span className="text-amber-500 font-bold">cannot re-attempt</span> this
+                  assessment without explicit faculty permission.
+                </p>
+
+                <div className="flex gap-3 w-full mt-6">
+                  <button
+                    onClick={() => setShowSubmitConfirm(false)}
+                    className={`flex-1 py-4 rounded-xl font-semibold text-[10px] uppercase tracking-wide transition-colors ${isDarkMode ? 'bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-900'}`}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (isUploadingNotes) return;
+                      setShowSubmitConfirm(false);
+                      handleFinishExam();
+                    }}
+                    disabled={isUploadingNotes}
+                    className={`flex-1 py-4 rounded-xl font-semibold text-[10px] uppercase tracking-wide transition-all flex items-center justify-center gap-2
+                      ${isUploadingNotes ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-primary text-slate-900 hover:brightness-110 shadow-lg shadow-primary/20'}`}
+                  >
+                    {isUploadingNotes ? 'Waiting for Upload...' : 'Confirm Submit'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`min-h-screen font-display transition-colors duration-300 ${isDarkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-800'}`}
+    >
+      <header
+        className={`flex items-center justify-between border-b backdrop-blur-3xl px-5 md:px-12 py-5 sticky top-0 z-50 ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white/60 border-slate-200'}`}
+      >
+        <div className="flex items-center gap-3">
+          <div className="size-10 bg-primary rounded-xl flex items-center justify-center shadow-lg text-slate-950 font-bold text-sm shrink-0">
+            CA
+          </div>
+          <div>
+            <h2 className="text-lg md:text-xl font-black tracking-tighter">Student Portal</h2>
+            <p className="text-[10px] md:text-xs font-bold uppercase tracking-widest text-slate-500">
+              Hi, {user.name.split(' ')[0]}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-6">
+          <div
+            className={`hidden lg:flex p-1 rounded-xl ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200/50'}`}
+          >
+            <button
+              onClick={() => navigate('/student')}
+              className={`px-4 py-2 rounded-lg text-[10px] font-semibold uppercase tracking-wide transition-all ${activeTab === 'tracks' ? (isDarkMode ? 'bg-slate-700 text-white' : 'bg-white text-slate-900 shadow-sm') : 'text-slate-500'}`}
+            >
+              Academic Tracks
+            </button>
+            <button
+              onClick={() => navigate('/student/settings')}
+              className={`px-4 py-2 rounded-lg text-[10px] font-semibold uppercase tracking-wide transition-all ${activeTab === 'settings' ? (isDarkMode ? 'bg-slate-700 text-white' : 'bg-white text-slate-900 shadow-sm') : 'text-slate-500'}`}
+            >
+              Profile & Security
+            </button>
+          </div>
+          <button
+            onClick={onLogout}
+            className="hidden lg:block text-slate-500 text-[10px] font-semibold uppercase tracking-wide"
+          >
+            Sign Out
+          </button>
+
+          {!(isMobile || isTablet) && (
+            <button
+              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              className="lg:hidden p-2 rounded-xl hover:bg-slate-200 transition-all flex items-center justify-center"
+            >
+              <span className="material-symbols-outlined text-3xl">
+                {isMobileMenuOpen ? 'close' : 'menu'}
+              </span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {isMobileMenuOpen && !(isMobile || isTablet) && (
+        <div
+          className={`lg:hidden fixed inset-0 z-[100] p-6 pt-24 ${isDarkMode ? 'bg-slate-950' : 'bg-white'} animate-in fade-in zoom-in duration-300`}
+        >
+          <div className="flex flex-col gap-3">
+            <button
+              onClick={() => {
+                navigate('/student');
+                setIsMobileMenuOpen(false);
+              }}
+              className={`p-5 rounded-2xl text-left font-semibold uppercase tracking-wide text-[11px] flex items-center gap-4 transition-all ${activeTab === 'tracks' ? 'bg-primary text-slate-900 shadow-xl' : isDarkMode ? 'bg-slate-900 text-slate-400' : 'bg-slate-100 text-slate-500'}`}
+            >
+              <span className="material-symbols-outlined">analytics</span> Academic Tracks
+            </button>
+            <button
+              onClick={() => {
+                navigate('/student/settings');
+                setIsMobileMenuOpen(false);
+              }}
+              className={`p-5 rounded-2xl text-left font-semibold uppercase tracking-wide text-[11px] flex items-center gap-4 transition-all ${activeTab === 'settings' ? 'bg-primary text-slate-900 shadow-xl' : isDarkMode ? 'bg-slate-900 text-slate-400' : 'bg-slate-100 text-slate-500'}`}
+            >
+              <span className="material-symbols-outlined">manage_accounts</span> Profile & Security
+            </button>
+            <div
+              className={`h-px my-4 w-full ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}
+            ></div>
+            <button
+              onClick={onLogout}
+              className="p-5 rounded-2xl bg-red-500/10 text-red-500 text-left font-semibold uppercase tracking-wide text-[11px] flex items-center gap-4 border border-red-500/10"
+            >
+              <span className="material-symbols-outlined">logout</span> Sign Out
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main className="w-full px-5 md:px-12 py-8 md:py-12 space-y-10 md:space-y-12">
+        <div className="flex flex-col lg:flex-row justify-between items-start gap-8">
+          <div className="w-full lg:flex-1 relative">
+            <div className="flex gap-3 overflow-x-auto pt-2 pb-4 px-1 custom-scrollbar items-center">
+              {allStudentCourses.map((course: any) => {
+                const hasPending = pendingAssessmentsUnfiltered.some(
+                  (a: any) => a.courseId === course.id,
+                );
+                return (
+                  <button
+                    key={course.id}
+                    onClick={() => setActiveSubjectFilter(course.id)}
+                    className={`relative shrink-0 px-6 py-3 rounded-full font-bold text-xs transition-all flex items-center gap-2 ${activeSubjectFilter === course.id ? 'bg-primary text-slate-900 shadow-md' : isDarkMode ? 'bg-slate-800 text-slate-400 hover:bg-slate-700' : 'bg-white text-slate-500 hover:bg-slate-200 border border-slate-200'}`}
+                  >
+                    {hasPending && (
+                      <span className="absolute top-0 right-0 -mt-1 -mr-1 flex h-3 w-3">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
+                      </span>
+                    )}
+                    {course.title}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Exam Instructions Panel */}
+          <div
+            className={`w-full lg:w-[550px] xl:w-[750px] shrink-0 p-5 rounded-[1.5rem] border animate-in slide-in-from-right duration-500 delay-200 ${isDarkMode ? 'bg-red-500/10 border-red-500/20' : 'bg-red-50 border-red-100 shadow-sm'}`}
+          >
+            <div className="flex items-center gap-2 mb-3">
+              <span
+                className={`material-symbols-outlined text-lg ${isDarkMode ? 'text-red-400' : 'text-red-500'}`}
+              >
+                gpp_maybe
+              </span>
+              <h4
+                className={`text-[10px] font-semibold uppercase tracking-wide ${isDarkMode ? 'text-red-400/80' : 'text-red-600/80'}`}
+              >
+                Mandatory Exam Guidelines
+              </h4>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-3">
+              {[
+                { icon: 'priority_high', text: 'All questions are mandatory' },
+                { icon: 'schedule', text: 'Timer starts on first keystroke' },
+                { icon: 'content_paste_off', text: 'Clipboard pasting is disabled' },
+                {
+                  icon: 'upload_file',
+                  text: 'Incase of hand written notes, take a photo of your notes and upload it using the green button on the top in .pdf or .png',
+                },
+                { icon: 'menu_book', text: 'Read question paper carefully before writing' },
+              ].map((item, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <span
+                    className={`material-symbols-outlined text-[14px] ${isDarkMode ? 'text-red-400/60' : 'text-red-500/60'}`}
+                  >
+                    {item.icon}
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold ${isDarkMode ? 'text-red-300/60' : 'text-red-700/60'}`}
+                  >
+                    {item.text}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {activeTab === 'tracks' ? (
+          (() => {
+            const selectedCourseId = activeSubjectFilter || allStudentCourses[0]?.id || '';
+            const pendingAssessments = selectedCourseId
+              ? pendingAssessmentsUnfiltered.filter((a) => a.courseId === selectedCourseId)
+              : [];
+            const completedAssessments = selectedCourseId
+              ? completedAssessmentsUnfiltered.filter((a) => a.courseId === selectedCourseId)
+              : [];
+
+            if (allStudentCourses.length === 0) {
+              return (
+                <div
+                  className={`p-8 md:p-12 rounded-[2rem] border text-center ${isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-300' : 'bg-white border-slate-200 text-slate-600'}`}
+                >
+                  <span className="material-symbols-outlined text-5xl opacity-50">menu_book</span>
+                  <h3 className="mt-4 text-lg font-black">No Assigned Subjects</h3>
+                  <p className="mt-2 text-sm">
+                    No courses are currently assigned to your program, semester, specialization, and
+                    session.
+                  </p>
+                </div>
+              );
+            }
+
+            return (
+              <div className="space-y-8">
+                {/* Side by side cards for Pending and Completed exams */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                  {/* Pending Exams Card */}
+                  <div
+                    className={`p-6 md:p-8 rounded-[2rem] border transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}
+                  >
+                    <div className="flex items-center gap-3 mb-6">
+                      <div
+                        className={`size-10 rounded-xl flex items-center justify-center ${isDarkMode ? 'bg-amber-500/20 text-amber-400' : 'bg-amber-100 text-amber-600'}`}
+                      >
+                        <span className="material-symbols-outlined">pending_actions</span>
+                      </div>
+                      <div>
+                        <h3
+                          className={`text-lg font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                        >
+                          Pending Exams
+                        </h3>
+                        <p
+                          className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
+                        >
+                          Awaiting Submission
+                        </p>
+                      </div>
+                    </div>
+
+                    {isMobile || isTablet ? (
+                      <div className="flex flex-col gap-4">
+                        {pendingAssessments.length === 0 ? (
+                          <div
+                            className={`py-8 text-center rounded-[1.5rem] border ${isDarkMode ? 'border-slate-800 text-slate-600 bg-slate-900/50' : 'border-slate-100 text-slate-400 bg-slate-50'}`}
+                          >
+                            <span className="material-symbols-outlined text-3xl mb-2 block opacity-50">
+                              check_circle
+                            </span>
+                            <p className="text-xs font-bold">No pending exams</p>
+                          </div>
+                        ) : (
+                          pendingAssessments.map((ass) => {
+                            const course = courses.find((c) => c.id === ass.courseId);
+                            const sub = submissions[`${ass.id}_${user.id}`];
+                            const isReopened =
+                              !!sub && (sub.attempts ?? 0) === 0 && sub.status === 'in_progress';
+                            const isPastDeadline = ass.deadline
+                              ? new Date(ass.deadline) < new Date()
+                              : false;
+                            const missedDeadline = isPastDeadline && !sub;
+
+                            return (
+                              <div
+                                key={ass.id}
+                                className={`p-4 rounded-[1.5rem] border flex flex-col gap-4 ${isDarkMode ? 'bg-slate-800/50 border-slate-700/50' : 'bg-slate-50 border-slate-100'}`}
+                              >
+                                <div className="flex justify-between items-start gap-3">
+                                  <div>
+                                    <h4
+                                      className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                                    >
+                                      {ass.title}
+                                    </h4>
+                                    <p
+                                      className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
+                                    >
+                                      {ass.type} • {course?.code}
+                                    </p>
+                                    {isReopened && (
+                                      <span
+                                        className={`mt-2 inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wide px-2 py-1 rounded-md border ${isDarkMode ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40' : 'bg-emerald-100 text-emerald-700 border-emerald-300'}`}
+                                      >
+                                        <span className="material-symbols-outlined text-[12px]">
+                                          replay
+                                        </span>
+                                        Reopened
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span
+                                    className={`text-[10px] font-bold px-2 py-1 rounded-md ${isPastDeadline ? (isDarkMode ? 'bg-red-500/20 text-red-400' : 'bg-red-100 text-red-600') : isDarkMode ? 'bg-amber-500/20 text-amber-400' : 'bg-amber-100 text-amber-600'}`}
+                                  >
+                                    {ass.deadline
+                                      ? new Date(ass.deadline).toLocaleDateString()
+                                      : 'No Deadline'}
+                                  </span>
+                                </div>
+                                <button
+                                  onClick={() => {
+                                    if (!missedDeadline) {
+                                      if (sub && sub.attempts >= 1) return;
+                                      navigate(`/student/instructions/${ass.id}`);
+                                    }
+                                  }}
+                                  disabled={missedDeadline}
+                                  className={`w-full py-3 rounded-xl font-semibold text-[10px] uppercase tracking-wide transition-all ${missedDeadline ? 'bg-red-500/10 text-red-500 border border-red-500/20' : 'bg-primary text-slate-950 shadow-sm hover:brightness-110'}`}
+                                >
+                                  {missedDeadline ? 'Missed Deadline' : 'Start Exam'}
+                                </button>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left">
+                          <thead>
+                            <tr
+                              className={`text-[9px] font-semibold uppercase tracking-wide border-b ${isDarkMode ? 'border-slate-800 text-slate-500' : 'border-slate-200 text-slate-400'}`}
+                            >
+                              <th className="pb-3 pr-4">Sr.</th>
+                              <th className="pb-3 pr-4">Assessment</th>
+                              <th className="pb-3 pr-4">Course</th>
+                              <th className="pb-3 pr-4">Deadline</th>
+                              <th className="pb-3 text-right">Action</th>
+                            </tr>
+                          </thead>
+                          <tbody
+                            className={`divide-y ${isDarkMode ? 'divide-slate-800' : 'divide-slate-100'}`}
+                          >
+                            {pendingAssessments.length === 0 ? (
+                              <tr>
+                                <td
+                                  colSpan={5}
+                                  className={`py-8 text-center ${isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}
+                                >
+                                  <span className="material-symbols-outlined text-3xl mb-2 block opacity-50">
+                                    check_circle
+                                  </span>
+                                  <p className="text-xs font-bold">No pending exams</p>
+                                </td>
+                              </tr>
+                            ) : (
+                              pendingAssessments.map((ass, idx) => {
+                                const course = courses.find((c) => c.id === ass.courseId);
+                                const sub = submissions[`${ass.id}_${user.id}`];
+                                const isReopened =
+                                  !!sub &&
+                                  (sub.attempts ?? 0) === 0 &&
+                                  sub.status === 'in_progress';
+                                const isPastDeadline = ass.deadline
+                                  ? new Date(ass.deadline) < new Date()
+                                  : false;
+                                const missedDeadline = isPastDeadline && !sub;
+
+                                return (
+                                  <tr
+                                    key={ass.id}
+                                    className={`${isDarkMode ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}
+                                  >
+                                    <td
+                                      className={`py-4 pr-4 font-bold ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
+                                    >
+                                      {idx + 1}
+                                    </td>
+                                    <td className="py-4 pr-4">
+                                      <p
+                                        className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                                      >
+                                        {ass.title}
+                                      </p>
+                                      <p
+                                        className={`text-[9px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
+                                      >
+                                        {ass.type}
+                                      </p>
+                                      {isReopened && (
+                                        <span
+                                          className={`mt-1 inline-flex items-center gap-1 text-[8px] font-black uppercase tracking-wide px-2 py-1 rounded-md border ${isDarkMode ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40' : 'bg-emerald-100 text-emerald-700 border-emerald-300'}`}
+                                        >
+                                          <span className="material-symbols-outlined text-[10px]">
+                                            replay
+                                          </span>
+                                          Reopened
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td
+                                      className={`py-4 pr-4 text-xs font-bold truncate max-w-[150px] cursor-help ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
+                                      title={`Course Code: ${course?.code || 'N/A'}`}
+                                    >
+                                      {course?.title || 'N/A'}
+                                    </td>
+                                    <td className="py-4 pr-4">
+                                      {ass.deadline ? (
+                                        <span
+                                          className={`text-[10px] font-bold ${isPastDeadline ? 'text-red-500' : 'text-amber-500'}`}
+                                        >
+                                          {new Date(ass.deadline).toLocaleDateString()}
+                                        </span>
+                                      ) : (
+                                        <span
+                                          className={`text-[10px] font-bold ${isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}
+                                        >
+                                          No deadline
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-4 text-right">
+                                      <button
+                                        onClick={() => {
+                                          if (!missedDeadline) {
+                                            if (sub && sub.attempts >= 1) return;
+                                            navigate(`/student/instructions/${ass.id}`);
+                                          }
+                                        }}
+                                        disabled={missedDeadline}
+                                        className={`px-4 py-2 rounded-lg font-semibold text-[9px] uppercase tracking-wide transition-all ${
+                                          missedDeadline
+                                            ? 'bg-red-500/10 text-red-500 border border-red-500/20'
+                                            : 'bg-primary text-slate-950 shadow-sm hover:brightness-110'
+                                        }`}
+                                      >
+                                        {missedDeadline ? 'Missed' : 'Start'}
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Completed Exams Card */}
+                  <div
+                    className={`p-6 md:p-8 rounded-[2rem] border transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}
+                  >
+                    <div className="flex items-center gap-3 mb-6">
+                      <div
+                        className={`size-10 rounded-xl flex items-center justify-center ${isDarkMode ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-100 text-emerald-600'}`}
+                      >
+                        <span className="material-symbols-outlined">task_alt</span>
+                      </div>
+                      <div>
+                        <h3
+                          className={`text-lg font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                        >
+                          Completed Exams
+                        </h3>
+                        <p
+                          className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
+                        >
+                          Submitted & Evaluated
+                        </p>
+                      </div>
+                    </div>
+
+                    {isMobile || isTablet ? (
+                      <div className="flex flex-col gap-4">
+                        {completedAssessments.length === 0 ? (
+                          <div
+                            className={`py-8 text-center rounded-[1.5rem] border ${isDarkMode ? 'border-slate-800 text-slate-600 bg-slate-900/50' : 'border-slate-100 text-slate-400 bg-slate-50'}`}
+                          >
+                            <span className="material-symbols-outlined text-3xl mb-2 block opacity-50">
+                              quiz
+                            </span>
+                            <p className="text-xs font-bold">No completed exams yet</p>
+                          </div>
+                        ) : (
+                          completedAssessments.map((ass) => {
+                            const course = courses.find((c) => c.id === ass.courseId);
+
+                            return (
+                              <div
+                                key={ass.id}
+                                className={`p-4 rounded-[1.5rem] border flex items-center justify-between gap-3 ${isDarkMode ? 'bg-slate-800/50 border-slate-700/50' : 'bg-slate-50 border-slate-100'}`}
+                              >
+                                <div>
+                                  <h4
+                                    className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                                  >
+                                    {ass.title}
+                                  </h4>
+                                  <p
+                                    className={`text-[10px] font-bold uppercase tracking-wide mt-1 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
+                                  >
+                                    {ass.type} • {course?.code || 'N/A'}
+                                  </p>
+                                </div>
+                                <div
+                                  className={`size-8 rounded-full flex items-center justify-center shrink-0 ${isDarkMode ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-100 text-emerald-600'}`}
+                                >
+                                  <span className="material-symbols-outlined text-[16px]">
+                                    check
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left">
+                          <thead>
+                            <tr
+                              className={`text-[9px] font-semibold uppercase tracking-wide border-b ${isDarkMode ? 'border-slate-800 text-slate-500' : 'border-slate-200 text-slate-400'}`}
+                            >
+                              <th className="pb-3 pr-4">Sr.</th>
+                              <th className="pb-3 pr-4">Assessment</th>
+                              <th className="pb-3 pr-4">Course</th>
+                            </tr>
+                          </thead>
+                          <tbody
+                            className={`divide-y ${isDarkMode ? 'divide-slate-800' : 'divide-slate-100'}`}
+                          >
+                            {completedAssessments.length === 0 ? (
+                              <tr>
+                                <td
+                                  colSpan={3}
+                                  className={`py-8 text-center ${isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}
+                                >
+                                  <span className="material-symbols-outlined text-3xl mb-2 block opacity-50">
+                                    quiz
+                                  </span>
+                                  <p className="text-xs font-bold">No completed exams yet</p>
+                                </td>
+                              </tr>
+                            ) : (
+                              completedAssessments.map((ass, idx) => {
+                                const course = courses.find((c) => c.id === ass.courseId);
+
+                                return (
+                                  <tr
+                                    key={ass.id}
+                                    className={`${isDarkMode ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}
+                                  >
+                                    <td
+                                      className={`py-4 pr-4 font-bold ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
+                                    >
+                                      {idx + 1}
+                                    </td>
+                                    <td className="py-4 pr-4">
+                                      <p
+                                        className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                                      >
+                                        {ass.title}
+                                      </p>
+                                      <p
+                                        className={`text-[9px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
+                                      >
+                                        {ass.type}
+                                      </p>
+                                    </td>
+                                    <td
+                                      className={`py-4 pr-4 text-xs font-bold truncate max-w-[150px] cursor-help ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
+                                      title={`Course Code: ${course?.code || 'N/A'}`}
+                                    >
+                                      {course?.title || 'N/A'}
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()
+        ) : (
+          <div className="max-w-2xl mx-auto space-y-10 animate-in slide-in-from-bottom-6 duration-500">
+            <div
+              className={`p-8 md:p-12 rounded-[2.5rem] md:rounded-[3.5rem] border shadow-2xl space-y-10 md:space-y-12 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}
+            >
+              <div className="space-y-8">
+                <h2 className="text-2xl md:text-3xl font-black tracking-tight text-center md:text-left">
+                  Identity Management
+                </h2>
+
+                <div className="space-y-6">
+                  <div className="space-y-3">
+                    <label
+                      className={`text-[10px] font-semibold uppercase tracking-wide ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
+                    >
+                      Security
+                    </label>
+                  </div>
+
+                  <div className="space-y-3">
+                    <label
+                      className={`text-[10px] font-semibold uppercase tracking-wide ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
+                    >
+                      Update Security Password
+                    </label>
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className={`w-full rounded-2xl px-6 py-4 outline-none border-2 font-bold text-sm transition-all ${isDarkMode ? 'bg-slate-950 border-slate-700 text-white focus:border-primary' : 'bg-slate-50 border-slate-200 text-slate-800 focus:border-primary'}`}
+                      placeholder="Enter minimum 4 digits"
+                    />
+                  </div>
+
+                  <button
+                    onClick={handleApplySettings}
+                    className="w-full bg-primary text-slate-950 py-5 rounded-[1.5rem] md:rounded-[2rem] font-semibold text-[11px] uppercase tracking-wide shadow-2xl shadow-primary/20 hover:brightness-110 active:scale-[0.98] transition-all mt-6"
+                  >
+                    Apply Profile Updates
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Add space at the bottom to prevent content being hidden by nav */}
+        {(isMobile || isTablet) && (
+          <div className={isMobile ? 'mobile-bottom-nav-spacer' : 'tablet-bottom-nav-spacer'}></div>
+        )}
+      </main>
+
+      {/* Floating Bottom Navigation for Mobile & Tablet */}
+      {(isMobile || isTablet) && (
+        <BottomNav
+          isDarkMode={isDarkMode}
+          activeItemId={activeTab}
+          onItemSelect={(id) => {
+            if (id === 'tracks') navigate('/student');
+            if (id === 'settings') navigate('/student/settings');
+          }}
+          items={[
+            { id: 'tracks', label: 'Dashboard', icon: 'space_dashboard' },
+            { id: 'settings', label: 'Profile', icon: 'person' },
+            { id: 'logout', label: 'Sign Out', icon: 'logout', onClick: onLogout },
+          ]}
+        />
+      )}
+
+      {/* Floating Theme Toggle (Desktop only) */}
+      {!isMobile && (
+        <button
+          onClick={onToggleTheme}
+          className={`fixed bottom-8 right-8 z-[100] size-16 rounded-full flex items-center justify-center shadow-2xl transition-all duration-300 ${isDarkMode ? 'bg-white text-slate-900' : 'bg-slate-900 text-white'}`}
+        >
+          <span className="material-symbols-outlined text-2xl animate-in fade-in zoom-in">
+            {isDarkMode ? 'light_mode' : 'dark_mode'}
+          </span>
+        </button>
+      )}
+    </div>
+  );
+};
+
+export default StudentPortal;
