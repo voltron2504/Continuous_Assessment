@@ -20,7 +20,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
   questionsForAssessment,
   defaultSubjectMaxScore = 40,
 }) => {
-  const { assessmentTemplates } = useAppContext();
+  const { assessmentTemplates, settings } = useAppContext();
   const initialTemplate = assessmentTemplates[0] || {
     id: 'custom',
     name: 'Custom',
@@ -403,6 +403,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
       deadline: group === 'B' ? null : meta.deadline || null,
       allowNotesUpload: meta.allowNotesUpload,
       published: assessmentToEdit?.published ?? false,
+      session: assessmentToEdit?.session || settings?.academicSession || '',
     } as any;
 
     onSave?.(a, validQuestions);

@@ -75,6 +75,17 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   const isTablet = deviceType === 'tablet';
   const [newPassword, setNewPassword] = useState('');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  // Session & Semester Switch (mirrors Admin portal logic)
+  // Default to the school's running global session, not the student's enrollment batch year.
+  const [viewFilter, setViewFilter] = useState({
+    type: (user.semester && parseInt(user.semester) % 2 !== 0 ? 'Odd' : 'Even') as
+      | 'All'
+      | 'Odd'
+      | 'Even',
+    session: settings?.academicSession || '2025-26',
+  });
+
   const [showInstructions, setShowInstructions] = useState<string | null>(null);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
@@ -207,7 +218,6 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
       let finalFileName: string;
 
       // 1. Process Files
-      const pdfFiles = files.filter((f) => f.type === 'application/pdf');
       const imageFiles = files.filter((f) => f.type.startsWith('image/'));
 
       if (imageFiles.length === 0 && files.length === 1) {
@@ -357,15 +367,6 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
     } finally {
       setIsUploadingNotes(false);
     }
-  };
-
-  // Helper function to get initials from name
-  const getInitials = (name: string) => {
-    return name
-      .split(' ')
-      .map((word) => word.charAt(0).toUpperCase())
-      .slice(0, 2)
-      .join('');
   };
 
   // Helper to check assessment type
@@ -575,12 +576,40 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
 
   const safeCourses = Array.isArray(courses) ? courses : [];
   const safeAssessments = Array.isArray(assessments) ? assessments : [];
+
+  // Calculate which semester the student would be in for the selected session.
+  // As sessions advance, students get promoted: each year = 2 semesters forward.
+  const targetSemester = (() => {
+    if (viewFilter.session === 'All') return user.semester;
+    const currentSem = parseInt(user.semester);
+    const currentSessionYear = parseInt((settings?.academicSession || '2025-26').split('-')[0]);
+    const selectedSessionYear = parseInt(viewFilter.session.split('-')[0]);
+    if (isNaN(currentSem) || isNaN(currentSessionYear) || isNaN(selectedSessionYear))
+      return user.semester;
+    const yearDiff = selectedSessionYear - currentSessionYear;
+    const currentParity = currentSem % 2 === 0 ? 'Even' : 'Odd';
+    let target: number;
+    if (viewFilter.type === currentParity) {
+      target = currentSem + yearDiff * 2;
+    } else if (viewFilter.type === 'Odd') {
+      // Student is Even-parity, viewing Odd (which comes before Even in the same session)
+      target = currentSem - 1 + yearDiff * 2;
+    } else {
+      // Student is Odd-parity, viewing Even (which comes after Odd in the same session)
+      target = currentSem + 1 + yearDiff * 2;
+    }
+    return target > 0 ? target.toString() : '0';
+  })();
+
   const allStudentCourses = safeCourses.filter((c) => {
     if (c.programId !== user.programId) return false;
-    if (c.semester !== user.semester) return false;
+    // Match the projected semester for the selected session
+    if (c.semester !== targetSemester) return false;
     if (user.specialization && c.specialization && c.specialization !== user.specialization)
       return false;
-    if (user.year && c.year && c.year !== user.year) return false;
+    // Session filter: only exclude when the course HAS a year that doesn't match the
+    // selected global session. Courses without a year are visible in all sessions.
+    if (viewFilter.session !== 'All' && c.year && c.year !== viewFilter.session) return false;
     return true;
   });
   const assignedCourseIds = new Set(allStudentCourses.map((c) => c.id));
@@ -600,6 +629,8 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   const pendingAssessmentsUnfiltered = safeAssessments.filter((a) => {
     if (!assignedCourseIds.has(a.courseId)) return false;
     if (!a.published) return false;
+    // Session filter: legacy assessments without session pass through
+    if (viewFilter.session !== 'All' && a.session && a.session !== viewFilter.session) return false;
     const course = safeCourses.find((c) => c.id === a.courseId);
     if (!course || isDirectMarkingComponent(a.type)) return false;
     const sub = submissions[`${a.id}_${user.id}`];
@@ -613,6 +644,8 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   const completedAssessmentsUnfiltered = safeAssessments.filter((a) => {
     if (!assignedCourseIds.has(a.courseId)) return false;
     if (!a.published) return false;
+    // Session filter: legacy assessments without session pass through
+    if (viewFilter.session !== 'All' && a.session && a.session !== viewFilter.session) return false;
     const course = safeCourses.find((c) => c.id === a.courseId);
     if (!course || isDirectMarkingComponent(a.type)) return false;
     const sub = submissions[`${a.id}_${user.id}`];
@@ -1254,6 +1287,45 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
         </div>
 
         <div className="flex items-center gap-6">
+          <select
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold outline-none border transition-all ${isDarkMode ? 'bg-slate-900 border-white/20 text-white' : 'bg-white border-slate-200 text-slate-900 shadow-sm'}`}
+            value={`${viewFilter.type}|${viewFilter.session}`}
+            onChange={(e) => {
+              const [type, session] = e.target.value.split('|');
+              setViewFilter({ type, session });
+            }}
+          >
+            {(() => {
+              const currentYear = new Date().getFullYear();
+              const currentMonth = new Date().getMonth();
+              const startYear = 2025;
+              const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
+              const sessions: string[] = [];
+              for (let y = startYear; y <= endYear; y++) {
+                sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
+              }
+              const allSessions = [
+                ...new Set([
+                  ...sessions,
+                  ...(user.year
+                    ? [
+                        /^\d{4}$/.test(user.year)
+                          ? `${user.year}-${(parseInt(user.year) + 1).toString().slice(-2)}`
+                          : user.year,
+                      ]
+                    : []),
+                ]),
+              ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
+              allSessions.sort();
+              return allSessions.map((sess) => (
+                <React.Fragment key={sess}>
+                  <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
+                  <option value={`Even|${sess}`}>Even Sem ({sess})</option>
+                </React.Fragment>
+              ));
+            })()}
+            <option value="All|All">Full History</option>
+          </select>
           <div
             className={`hidden lg:flex p-1 rounded-xl ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200/50'}`}
           >

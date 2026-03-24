@@ -10,9 +10,10 @@ import { toastError, toastInfo, toastSuccess } from '../../../shared/utils/toast
 interface DataDownloadsTabProps {
   isDarkMode: boolean;
   viewCourses: Course[];
+  viewSession?: string;
 }
 
-const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({ isDarkMode, viewCourses }) => {
+const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({ isDarkMode, viewCourses, viewSession }) => {
   const {
     faculty,
     students,
@@ -24,9 +25,13 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({ isDarkMode, viewCou
     marksMap: marks,
     settings,
     programs,
-    updateMarks: onUpdateMarks,
     unlockExamAttempt: onUnlockExamAttempt,
   } = useAppContext();
+
+  // Filter assessments by session (legacy assessments without session pass through)
+  const viewAssessments = viewSession && viewSession !== 'All'
+    ? assessments.filter((a) => !a.session || a.session === viewSession)
+    : assessments;
 
   const [dataCenterTab, setDataCenterTab] = useState<'QP' | 'SUB' | 'MARKS'>('QP');
   const [showBulkModal, setShowBulkModal] = useState(false);
@@ -209,7 +214,7 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({ isDarkMode, viewCou
                           </p>
                           <div className="grid grid-cols-2 gap-3">
                             {scheme.map((comp) => {
-                              const ass = assessments.find(
+                              const ass = viewAssessments.find(
                                 (a) => a.courseId === course.id && a.type === comp.name,
                               );
                               const hasQ = ass && (questions[ass.id] || []).length > 0;
@@ -218,7 +223,7 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({ isDarkMode, viewCou
                                   <button
                                     disabled={!hasQ}
                                     onClick={() => {
-                                      const ass = assessments.find(
+                                      const ass = viewAssessments.find(
                                         (a) => a.courseId === course.id && a.type === comp.name,
                                       );
                                       if (!ass) return;
@@ -499,7 +504,7 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({ isDarkMode, viewCou
                   </div>
                   <div className="p-8 space-y-6 max-h-[400px] overflow-y-auto custom-scrollbar">
                     {facCourses.map((course) => {
-                      const courseAss = assessments.filter((a) => a.courseId === course.id);
+                      const courseAss = viewAssessments.filter((a) => a.courseId === course.id);
                       const hasM = courseAss.some((a) =>
                         Object.keys(marks).some((k) => k.startsWith(`${a.id}_`)),
                       );
@@ -522,7 +527,7 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({ isDarkMode, viewCou
                               const courseFacultyName =
                                 faculty.find((f) => f.id === course.facultyId)?.name ||
                                 'Unassigned';
-                              const courseAssessments = assessments.filter(
+                              const courseAssessments = viewAssessments.filter(
                                 (a) => a.courseId === course.id,
                               );
                               generateStudentEvaluationReport(
@@ -541,7 +546,7 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({ isDarkMode, viewCou
                           </button>
 
                           {(() => {
-                            const courseAss2 = assessments.filter((a) => a.courseId === course.id);
+                            const courseAss2 = viewAssessments.filter((a) => a.courseId === course.id);
                             const courseStudents = students.filter(
                               (s) =>
                                 s.programId === course.programId && s.semester === course.semester,
@@ -754,7 +759,7 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({ isDarkMode, viewCou
                   );
                   let hasData = false;
                   for (const c of targetCourses) {
-                    const courseAss = assessments.filter(
+                    const courseAss = viewAssessments.filter(
                       (a) =>
                         a.courseId === c.id &&
                         (!bulkSelection.compId || a.type === bulkSelection.compId),

@@ -47,6 +47,12 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
   const [gradingState, setGradingState] = useState<{ aId: string; sId: string } | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
+  // Session & Semester Switch (mirrors Admin portal logic)
+  const [viewFilter, setViewFilter] = useState({
+    type: 'Even' as 'All' | 'Odd' | 'Even',
+    session: settings?.academicSession || '2025-26',
+  });
+
   useEffect(() => {
     const segments = location.pathname.split('/').filter(Boolean);
     if (segments[0] !== 'faculty') return;
@@ -80,13 +86,27 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
   const deviceType = useDeviceType();
   const isMobile = deviceType === 'mobile' || deviceType === 'tablet';
 
-  // Only show courses assigned to this faculty member in the selection grid
-  const myCourses = courses.filter((c) => c.facultyId === user.id);
+  // Only show courses assigned to this faculty member, filtered by session & semester
+  const myCourses = courses.filter((c) => {
+    if (c.facultyId !== user.id) return false;
+    if (viewFilter.session !== 'All' && c.year && c.year !== viewFilter.session) return false;
+    if (viewFilter.type === 'All') return true;
+    const sem = parseInt(c.semester);
+    if (isNaN(sem)) return true;
+    return viewFilter.type === 'Odd' ? sem % 2 !== 0 : sem % 2 === 0;
+  });
 
   // Use full courses list to resolve the active course � prevents losing the course view
   // if there's any facultyId data inconsistency after the user has already navigated in
   const activeCourse = courses.find((c) => c.id === activeCourseId);
-  const courseAssessments = assessments.filter((a) => a.courseId === activeCourseId);
+  const courseAssessments = assessments.filter((a) => {
+    if (a.courseId !== activeCourseId) return false;
+    // Session filter: legacy assessments without session pass through
+    if (viewFilter.session !== 'All' && a.session && a.session !== viewFilter.session) return false;
+    return true;
+  });
+  // Students belong to a course by program + semester only.
+  // Their user.year is their enrollment batch, not the running global session.
   const enrolledStudents = students.filter(
     (s) => s.programId === activeCourse?.programId && s.semester === activeCourse?.semester,
   );
@@ -135,9 +155,9 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
   };
 
   const handleSaveAssessment = (a: Assessment, q: Question[]) => {
-    // Duplicate check: One component type can be generated only once per subject
+    // Duplicate check: One component type can be generated only once per subject per session
     const isDuplicate = courseAssessments.some(
-      (existing) => existing.type === a.type && existing.id !== a.id,
+      (existing) => existing.type === a.type && existing.id !== a.id && existing.session === a.session,
     );
 
     if (isDuplicate) {
@@ -333,6 +353,43 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                       </p>
                     </div>
                   </div>
+                  <select
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold outline-none border transition-all ${isDarkMode ? 'bg-slate-900 border-white/20 text-white' : 'bg-white border-slate-200 text-slate-900 shadow-sm'}`}
+                    value={`${viewFilter.type}|${viewFilter.session}`}
+                    onChange={(e) => {
+                      const [type, session] = e.target.value.split('|');
+                      setViewFilter({ type, session });
+                    }}
+                  >
+                    {(() => {
+                      const currentYear = new Date().getFullYear();
+                      const currentMonth = new Date().getMonth();
+                      const startYear = 2025;
+                      const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
+                      const sessions: string[] = [];
+                      for (let y = startYear; y <= endYear; y++) {
+                        sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
+                      }
+                      const allSessions = [
+                        ...new Set([
+                          ...sessions,
+                          ...students.map((s) => {
+                            if (s.year && /^\d{4}$/.test(s.year))
+                              return `${s.year}-${(parseInt(s.year) + 1).toString().slice(-2)}`;
+                            return s.year;
+                          }),
+                        ]),
+                      ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
+                      allSessions.sort();
+                      return allSessions.map((sess) => (
+                        <React.Fragment key={sess}>
+                          <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
+                          <option value={`Even|${sess}`}>Even Sem ({sess})</option>
+                        </React.Fragment>
+                      ));
+                    })()}
+                    <option value="All|All">Full History</option>
+                  </select>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 gap-4 md:gap-6">

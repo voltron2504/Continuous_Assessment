@@ -327,8 +327,6 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
   const handleSaveStudent = () => {
     if (!studentForm.name || !studentForm.prf) return;
 
-    const existingStudent = students.find((s) => s.id === editId);
-
     const data: Student = {
       id: editId || `s_${Date.now()}`,
       name: studentForm.name,

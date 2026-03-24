@@ -107,6 +107,7 @@ export interface Assessment {
   pdfFileId?: string; // ID of the PDF Question Paper on Google Drive
   allowNotesUpload?: boolean; // Faculty can allow students to upload a handwritten PDF
   published?: boolean; // Students can only see components once published by faculty
+  session?: string; // Academic session this assessment belongs to (e.g. '2025-26')
 }
 
 export interface Question {
