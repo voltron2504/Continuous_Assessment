@@ -15,16 +15,16 @@ function doPost(e) {
   if (payload.action === 'migrateCanonicalFolders') {
     var dryRun = payload.dryRun !== false;
     var result = migrateCanonicalFolders_(dryRun);
-    return ContentService
-      .createTextOutput(JSON.stringify({
+    return ContentService.createTextOutput(
+      JSON.stringify({
         status: 'success',
         dryRun: dryRun,
         migrated: result.migrated,
         skipped: result.skipped,
         errors: result.errors,
-        message: 'Canonical migration completed.'
-      }))
-      .setMimeType(ContentService.MimeType.JSON);
+        message: 'Canonical migration completed.',
+      }),
+    ).setMimeType(ContentService.MimeType.JSON);
   }
 
   // existing branches: save, read, deleteFolder, ...

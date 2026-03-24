@@ -10,7 +10,10 @@ import {
   validateAppsScriptPayloadSize,
   validateManyFiles,
 } from '../../../shared/utils/fileValidator';
-import { buildCanonicalDrivePath, sanitizeDrivePathSegment } from '../../../shared/utils/drivePaths';
+import {
+  buildCanonicalDrivePath,
+  sanitizeDrivePathSegment,
+} from '../../../shared/utils/drivePaths';
 
 interface ExamInterfaceProps {
   isDarkMode: boolean;
@@ -358,9 +361,10 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
         }
 
         const typedBlob = doc.output('blob');
-        const typedFileName = `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course?.code || ''}_TypedAnswers`
-          .replace(/[^a-z0-9._-]/gi, '_')
-          .concat('.pdf');
+        const typedFileName =
+          `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course?.code || ''}_TypedAnswers`
+            .replace(/[^a-z0-9._-]/gi, '_')
+            .concat('.pdf');
         const typedCategory = `TypedAnswers_${sanitizeDrivePathSegment(activeAssessment.type || 'Typed')}`;
         const typedPath = buildCanonicalDrivePath(facultyName, course || null, typedCategory);
 
@@ -630,13 +634,20 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       const category = `Handwritten_${sanitizeDrivePathSegment(activeAssessment.type || 'Notes')}`;
       const path = buildCanonicalDrivePath(facultyName, course || null, category);
 
-      const driveId = await syncFileWithRetry(finalBlob, fileName, path, settings.googleAppsScriptUrl, undefined, {
-        maxAttempts: 3,
-        baseDelayMs: 1000,
-        onRetry: (attempt, maxAttempts) => {
-          toastInfo(`Upload interrupted. Retrying (${attempt}/${maxAttempts})...`);
+      const driveId = await syncFileWithRetry(
+        finalBlob,
+        fileName,
+        path,
+        settings.googleAppsScriptUrl,
+        undefined,
+        {
+          maxAttempts: 3,
+          baseDelayMs: 1000,
+          onRetry: (attempt, maxAttempts) => {
+            toastInfo(`Upload interrupted. Retrying (${attempt}/${maxAttempts})...`);
+          },
         },
-      });
+      );
 
       if (driveId) {
         setUploadedNotesDriveId(driveId);
@@ -854,10 +865,10 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                     className={`text-[10px] max-w-[200px] leading-tight opacity-70 space-y-1.5 ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}
                   >
                     <p>Upload handwritten answers here before finalizing your submission.</p>
-                    <p className="font-bold text-amber-500">Formats: .pdf, .doc, .docx, .jpg, .png, .webp, .heic, .gif</p>
                     <p className="font-bold text-amber-500">
-                      Max: 30MB per file.
+                      Formats: .pdf, .doc, .docx, .jpg, .png, .webp, .heic, .gif
                     </p>
+                    <p className="font-bold text-amber-500">Max: 30MB per file.</p>
                   </div>
                 )}
                 {isMobile && (
@@ -980,8 +991,8 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
               ) : (
                 <p className="text-[#9ca3af] text-sm md:text-base font-medium md:whitespace-nowrap px-4">
                   Warning: After submitting, you{' '}
-                  <span className="text-amber-500 font-bold">cannot re-attempt</span> this assessment
-                  without explicit faculty permission.
+                  <span className="text-amber-500 font-bold">cannot re-attempt</span> this
+                  assessment without explicit faculty permission.
                 </p>
               )}
 
@@ -1003,7 +1014,11 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                   disabled={isUploadingNotes || isSubmitting}
                   className={`flex-1 py-5 px-6 rounded-[1rem] font-bold text-[13px] uppercase tracking-wide transition-all flex items-center justify-center gap-2 whitespace-nowrap ${isUploadingNotes || isSubmitting ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-[#34d399] text-slate-950 hover:brightness-110 shadow-[0_0_20px_rgba(52,211,153,0.3)] hover:shadow-[0_0_25px_rgba(52,211,153,0.4)]'}`}
                 >
-                  {isSubmitting ? 'Please wait…' : isUploadingNotes ? 'Uploading…' : 'Confirm Submit'}
+                  {isSubmitting
+                    ? 'Please wait…'
+                    : isUploadingNotes
+                      ? 'Uploading…'
+                      : 'Confirm Submit'}
                 </button>
               </div>
             </div>

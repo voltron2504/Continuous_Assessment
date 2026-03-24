@@ -1254,107 +1254,156 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
               ))}
 
             {/* Students */}
-            {activeTab === 'Students' && (() => {
-              const grouped: Record<string, Record<string, Record<string, Student[]>>> = {};
-              students.forEach((s) => {
-                const pName = programs.find((p) => p.id === s.programId)?.name || 'Unassigned Program';
-                const spec = s.specialization || 'General';
-                const sem = `Semester ${s.semester}`;
-                if (!grouped[pName]) grouped[pName] = {};
-                if (!grouped[pName][spec]) grouped[pName][spec] = {};
-                if (!grouped[pName][spec][sem]) grouped[pName][spec][sem] = [];
-                grouped[pName][spec][sem].push(s);
-              });
+            {activeTab === 'Students' &&
+              (() => {
+                const grouped: Record<string, Record<string, Record<string, Student[]>>> = {};
+                students.forEach((s) => {
+                  const pName =
+                    programs.find((p) => p.id === s.programId)?.name || 'Unassigned Program';
+                  const spec = s.specialization || 'General';
+                  const sem = `Semester ${s.semester}`;
+                  if (!grouped[pName]) grouped[pName] = {};
+                  if (!grouped[pName][spec]) grouped[pName][spec] = {};
+                  if (!grouped[pName][spec][sem]) grouped[pName][spec][sem] = [];
+                  grouped[pName][spec][sem].push(s);
+                });
 
-              return (
-                <div className="space-y-3">
-                  {Object.entries(grouped).sort().map(([pName, specs]) => (
-                    <div key={pName} className={`rounded-2xl border overflow-hidden ${isDarkMode ? 'border-white/10 bg-primary/5' : 'border-slate-200 bg-slate-100/50'}`}>
-                      {/* Program header */}
-                      <button
-                        onClick={() => toggleGroup(pName)}
-                        className="w-full flex items-center gap-3 px-4 py-3 text-left"
-                      >
-                        <span className="material-symbols-outlined text-primary text-lg">
-                          {expandedGroups.has(pName) ? 'expand_more' : 'chevron_right'}
-                        </span>
-                        <span className="font-semibold uppercase tracking-wide text-sm text-primary flex-1 truncate">{pName}</span>
-                        <span className="text-[10px] font-bold opacity-50 shrink-0">
-                          ({Object.values(specs).reduce((acc, semObj) => acc + Object.values(semObj).flat().length, 0)} Students)
-                        </span>
-                      </button>
-
-                      {expandedGroups.has(pName) && Object.entries(specs).sort().map(([specName, semesters]) => (
-                        <div key={specName} className={`mx-3 mb-2 rounded-xl border overflow-hidden ${isDarkMode ? 'border-white/5 bg-white/5' : 'border-slate-200 bg-white'}`}>
-                          {/* Specialization header */}
+                return (
+                  <div className="space-y-3">
+                    {Object.entries(grouped)
+                      .sort()
+                      .map(([pName, specs]) => (
+                        <div
+                          key={pName}
+                          className={`rounded-2xl border overflow-hidden ${isDarkMode ? 'border-white/10 bg-primary/5' : 'border-slate-200 bg-slate-100/50'}`}
+                        >
+                          {/* Program header */}
                           <button
-                            onClick={() => toggleGroup(`${pName}-${specName}`)}
-                            className="w-full flex items-center gap-2 px-3 py-2 text-left"
+                            onClick={() => toggleGroup(pName)}
+                            className="w-full flex items-center gap-3 px-4 py-3 text-left"
                           >
-                            <span className="material-symbols-outlined text-glass-violet text-base">
-                              {expandedGroups.has(`${pName}-${specName}`) ? 'expand_more' : 'chevron_right'}
+                            <span className="material-symbols-outlined text-primary text-lg">
+                              {expandedGroups.has(pName) ? 'expand_more' : 'chevron_right'}
                             </span>
-                            <span className="font-bold uppercase tracking-wide text-xs text-glass-violet flex-1 truncate">{specName}</span>
+                            <span className="font-semibold uppercase tracking-wide text-sm text-primary flex-1 truncate">
+                              {pName}
+                            </span>
+                            <span className="text-[10px] font-bold opacity-50 shrink-0">
+                              (
+                              {Object.values(specs).reduce(
+                                (acc, semObj) => acc + Object.values(semObj).flat().length,
+                                0,
+                              )}{' '}
+                              Students)
+                            </span>
                           </button>
 
-                          {expandedGroups.has(`${pName}-${specName}`) && Object.entries(semesters).sort().map(([semName, semStudents]) => (
-                            <div key={semName} className="px-2 pb-2">
-                              {/* Semester header */}
-                              <button
-                                onClick={() => toggleGroup(`${pName}-${specName}-${semName}`)}
-                                className="w-full flex items-center gap-2 px-2 py-1.5 text-left"
-                              >
-                                <span className="material-symbols-outlined text-glass-teal text-sm">
-                                  {expandedGroups.has(`${pName}-${specName}-${semName}`) ? 'expand_more' : 'chevron_right'}
-                                </span>
-                                <span className="font-bold text-[11px] uppercase tracking-wide text-glass-teal">{semName}</span>
-                              </button>
+                          {expandedGroups.has(pName) &&
+                            Object.entries(specs)
+                              .sort()
+                              .map(([specName, semesters]) => (
+                                <div
+                                  key={specName}
+                                  className={`mx-3 mb-2 rounded-xl border overflow-hidden ${isDarkMode ? 'border-white/5 bg-white/5' : 'border-slate-200 bg-white'}`}
+                                >
+                                  {/* Specialization header */}
+                                  <button
+                                    onClick={() => toggleGroup(`${pName}-${specName}`)}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-left"
+                                  >
+                                    <span className="material-symbols-outlined text-glass-violet text-base">
+                                      {expandedGroups.has(`${pName}-${specName}`)
+                                        ? 'expand_more'
+                                        : 'chevron_right'}
+                                    </span>
+                                    <span className="font-bold uppercase tracking-wide text-xs text-glass-violet flex-1 truncate">
+                                      {specName}
+                                    </span>
+                                  </button>
 
-                              {expandedGroups.has(`${pName}-${specName}-${semName}`) && (
-                                <div className="space-y-2 pt-1">
-                                  {semStudents.sort((a, b) => a.name.localeCompare(b.name)).map((s, idx) => (
-                                    <div
-                                      key={s.id}
-                                      className={`p-3 rounded-xl border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200'}`}
-                                    >
-                                      <div className="flex items-center gap-3 mb-3">
-                                        <div className={`size-9 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 ${isDarkMode ? 'bg-glass-violet/20 text-glass-violet' : 'bg-violet-100 text-violet-600'}`}>
-                                          {getInitials(s.name)}
+                                  {expandedGroups.has(`${pName}-${specName}`) &&
+                                    Object.entries(semesters)
+                                      .sort()
+                                      .map(([semName, semStudents]) => (
+                                        <div key={semName} className="px-2 pb-2">
+                                          {/* Semester header */}
+                                          <button
+                                            onClick={() =>
+                                              toggleGroup(`${pName}-${specName}-${semName}`)
+                                            }
+                                            className="w-full flex items-center gap-2 px-2 py-1.5 text-left"
+                                          >
+                                            <span className="material-symbols-outlined text-glass-teal text-sm">
+                                              {expandedGroups.has(`${pName}-${specName}-${semName}`)
+                                                ? 'expand_more'
+                                                : 'chevron_right'}
+                                            </span>
+                                            <span className="font-bold text-[11px] uppercase tracking-wide text-glass-teal">
+                                              {semName}
+                                            </span>
+                                          </button>
+
+                                          {expandedGroups.has(
+                                            `${pName}-${specName}-${semName}`,
+                                          ) && (
+                                            <div className="space-y-2 pt-1">
+                                              {semStudents
+                                                .sort((a, b) => a.name.localeCompare(b.name))
+                                                .map((s, idx) => (
+                                                  <div
+                                                    key={s.id}
+                                                    className={`p-3 rounded-xl border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200'}`}
+                                                  >
+                                                    <div className="flex items-center gap-3 mb-3">
+                                                      <div
+                                                        className={`size-9 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 ${isDarkMode ? 'bg-glass-violet/20 text-glass-violet' : 'bg-violet-100 text-violet-600'}`}
+                                                      >
+                                                        {getInitials(s.name)}
+                                                      </div>
+                                                      <div className="flex-1 min-w-0">
+                                                        <p
+                                                          className={`font-black text-sm truncate ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                                                        >
+                                                          {idx + 1}. {s.name}
+                                                        </p>
+                                                        <p className="text-[10px] opacity-60 font-bold uppercase tracking-wide truncate">
+                                                          {s.prfId}
+                                                        </p>
+                                                      </div>
+                                                    </div>
+                                                    <div className="flex gap-2 pt-2 border-t border-slate-500/10">
+                                                      <button
+                                                        onClick={() => handleEditStudent(s)}
+                                                        className="flex-1 py-2 rounded-lg bg-glass-teal/10 text-glass-teal font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-1.5"
+                                                      >
+                                                        <span className="material-symbols-outlined text-sm">
+                                                          edit
+                                                        </span>{' '}
+                                                        Edit
+                                                      </button>
+                                                      <button
+                                                        onClick={() => onDeleteStudent(s.id)}
+                                                        className="flex-1 py-2 rounded-lg bg-glass-rose/10 text-glass-rose font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-1.5"
+                                                      >
+                                                        <span className="material-symbols-outlined text-sm">
+                                                          person_remove
+                                                        </span>{' '}
+                                                        Remove
+                                                      </button>
+                                                    </div>
+                                                  </div>
+                                                ))}
+                                            </div>
+                                          )}
                                         </div>
-                                        <div className="flex-1 min-w-0">
-                                          <p className={`font-black text-sm truncate ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
-                                            {idx + 1}. {s.name}
-                                          </p>
-                                          <p className="text-[10px] opacity-60 font-bold uppercase tracking-wide truncate">{s.prfId}</p>
-                                        </div>
-                                      </div>
-                                      <div className="flex gap-2 pt-2 border-t border-slate-500/10">
-                                        <button
-                                          onClick={() => handleEditStudent(s)}
-                                          className="flex-1 py-2 rounded-lg bg-glass-teal/10 text-glass-teal font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-1.5"
-                                        >
-                                          <span className="material-symbols-outlined text-sm">edit</span> Edit
-                                        </button>
-                                        <button
-                                          onClick={() => onDeleteStudent(s.id)}
-                                          className="flex-1 py-2 rounded-lg bg-glass-rose/10 text-glass-rose font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-1.5"
-                                        >
-                                          <span className="material-symbols-outlined text-sm">person_remove</span> Remove
-                                        </button>
-                                      </div>
-                                    </div>
-                                  ))}
+                                      ))}
                                 </div>
-                              )}
-                            </div>
-                          ))}
+                              ))}
                         </div>
                       ))}
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
+                  </div>
+                );
+              })()}
           </div>
         </div>
       </div>

@@ -19,7 +19,10 @@ import {
   validateAppsScriptPayloadSize,
   validateManyFiles,
 } from '../../../shared/utils/fileValidator';
-import { buildCanonicalDrivePath, sanitizeDrivePathSegment } from '../../../shared/utils/drivePaths';
+import {
+  buildCanonicalDrivePath,
+  sanitizeDrivePathSegment,
+} from '../../../shared/utils/drivePaths';
 
 interface StudentPortalProps {
   user: Student;

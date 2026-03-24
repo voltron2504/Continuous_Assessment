@@ -14,8 +14,26 @@ export const MB = 1024 * 1024;
 export const uploadPolicies = {
   notes: {
     maxBytes: 50 * MB,
-    allowedExtensions: ['pdf', 'doc', 'docx', 'png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'gif', 'bmp', 'tiff'],
-    allowedMimePrefixes: ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument', 'image/'],
+    allowedExtensions: [
+      'pdf',
+      'doc',
+      'docx',
+      'png',
+      'jpg',
+      'jpeg',
+      'webp',
+      'heic',
+      'heif',
+      'gif',
+      'bmp',
+      'tiff',
+    ],
+    allowedMimePrefixes: [
+      'application/pdf',
+      'application/msword',
+      'application/vnd.openxmlformats-officedocument',
+      'image/',
+    ],
   } as FileValidationPolicy,
   gradingDocument: {
     maxBytes: 50 * MB,

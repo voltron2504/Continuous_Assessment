@@ -14,7 +14,10 @@ import { useDeviceType } from '../../../shared/hooks/useDeviceType';
 import { toastError, toastSuccess, toastInfo } from '../../../shared/utils/toast';
 import { uploadPolicies, validateSingleFile } from '../../../shared/utils/fileValidator';
 import { useAppContext } from '../../../shared/context/AppContext';
-import { buildCanonicalDrivePath, sanitizeDrivePathSegment } from '../../../shared/utils/drivePaths';
+import {
+  buildCanonicalDrivePath,
+  sanitizeDrivePathSegment,
+} from '../../../shared/utils/drivePaths';
 
 interface DocumentGraderProps {
   assessment: Assessment;
@@ -66,7 +69,9 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
   const [isDirty, setIsDirty] = useState(false);
   const [reportText, setReportText] = useState('');
   const { user, updateSubmissions } = useAppContext();
-  const [typedPdfDriveId, setTypedPdfDriveId] = useState<string | null>(submission?.driveFileId || null);
+  const [typedPdfDriveId, setTypedPdfDriveId] = useState<string | null>(
+    submission?.driveFileId || null,
+  );
   const [isGeneratingTypedPdf, setIsGeneratingTypedPdf] = useState(false);
 
   // Notes Score Feature
@@ -340,10 +345,11 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
       }
 
       const blob = doc.output('blob');
-      const fileName = `${student.name}_${student.prfId}_${assessment.type}_${course.code}_TypedAnswers.pdf`.replace(
-        /[^a-z0-9._-]/gi,
-        '_',
-      );
+      const fileName =
+        `${student.name}_${student.prfId}_${assessment.type}_${course.code}_TypedAnswers.pdf`.replace(
+          /[^a-z0-9._-]/gi,
+          '_',
+        );
       const category = `TypedAnswers_${sanitizeDrivePathSegment(assessment.type)}`;
       const path = buildCanonicalDrivePath(user?.name || 'Unknown Faculty', course, category);
 
@@ -780,10 +786,10 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                       : 'Generate and download typed answers PDF from saved responses'
                   }
                   className={`flex items-center gap-2 px-5 py-2.5 border-2 rounded-2xl text-[10px] font-semibold uppercase tracking-wide transition-all shadow-sm ${
-                    isGeneratingTypedPdf || !submission 
-                      ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed' 
-                      : typedPdfDriveId || submission?.driveFileId 
-                        ? 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100' 
+                    isGeneratingTypedPdf || !submission
+                      ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
+                      : typedPdfDriveId || submission?.driveFileId
+                        ? 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
                         : 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100'
                   }`}
                 >
