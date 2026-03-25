@@ -464,9 +464,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             faculty.find((f: any) => f.id === courseForSync.facultyId)?.name || 'Unknown Faculty';
 
           const submissionForSync: Submission = {
-            ...(payload as Submission),
+            ...(payload as unknown as Submission),
             driveFileId: payload.driveFileId || before?.driveFileId,
-            questionMarks: {},
+            questionMarks: (payload as unknown as Submission).questionMarks || {},
             attempts: finalAttemptCount,
           };
 
