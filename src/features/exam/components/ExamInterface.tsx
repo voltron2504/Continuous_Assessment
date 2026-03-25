@@ -735,7 +735,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       window.removeEventListener('beforeunload', handleBeforeUnload);
       document.removeEventListener('visibilitychange', handleVisibilitySave);
     };
-  }, [activeAssessment?.id, user?.id, saveExamAttemptDraft]);
+  }, [activeAssessment?.id, user?.id, saveExamAttemptDraft, activeAssessment]);
 
   useEffect(() => {
     const handleVisibilityChange = () => {

@@ -387,7 +387,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const maxScore = Number(assessment?.maxScore ?? total ?? 0);
       const assessmentQuestions = (questionsMap[aId] || []) as Question[];
 
-      let sanitizedQuestionMarks: Record<string, number> = {};
+      const sanitizedQuestionMarks: Record<string, number> = {};
       if (assessmentQuestions.length > 0 && qMarks && typeof qMarks === 'object') {
         const questionById = new Map(assessmentQuestions.map((q) => [String(q.id), q]));
         Object.entries(qMarks as Record<string, number>).forEach(([rawKey, rawValue]) => {
@@ -568,7 +568,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const id = `${aId}_${sId}`;
       return activeAttemptActions.remove(id);
     },
-    unlockExamAttempt: async (aId: string, sId: string, reason: string) => {
+    unlockExamAttempt: async (aId: string, sId: string, _reason: string) => {
       const submissionId = `${aId}_${sId}`;
       const existing = submissions.find((s: any) => s.id === submissionId);
       if (!existing) throw new Error('Submission record not found.');
