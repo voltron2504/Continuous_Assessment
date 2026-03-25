@@ -126,7 +126,23 @@ export const buildStudentEvaluationWorkbook = (
 
   // Row 4-6: Info
   wsData.push(['', 'Name of the Faculty :', facultyName, '', '', '', '']); // R4
-  wsData.push(['', 'Course :', course.title, '', '', '', '']); // R5
+  // Escape commas and newlines for Excel/CSV safety
+  const escapeCell = (val: string | undefined | null) => {
+    if (!val) return '—';
+    return String(val).replace(/,/g, ';').replace(/\r?\n/g, ' ');
+  };
+
+  const safeTitle = escapeCell(course.title);
+  const safeCode = escapeCell(course.code);
+  wsData.push([
+    '',
+    'Course :',
+    `${safeTitle}${course.code ? ` (${safeCode})` : ''}`,
+    '',
+    '',
+    '',
+    '',
+  ]); // R5
   wsData.push(['', 'Semester :', course.semester, '', '', '', '']); // R6
 
   // Row 7-9: Table Headers

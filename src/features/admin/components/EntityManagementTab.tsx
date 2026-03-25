@@ -1495,7 +1495,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                       Select Course from Mapping
                     </label>
                     <select
-                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      className="w-full bg-slate-900 border border-white/20 rounded-xl px-5 py-4 outline-none font-bold text-white placeholder-white/70 dark:bg-slate-900 dark:text-white focus:ring-2 focus:ring-glass-teal/60"
                       value={editId || ''}
                       onChange={(e) => {
                         const c = courses.find((item) => item.id === e.target.value);
@@ -1643,12 +1643,27 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                     <label className="text-[10px] font-semibold uppercase text-slate-500 tracking-wide">
                       Year / Session
                     </label>
-                    <input
+                    <select
                       className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
-                      placeholder="e.g. 2025"
                       value={studentForm.year}
                       onChange={(e) => setStudentForm({ ...studentForm, year: e.target.value })}
-                    />
+                    >
+                      <option value="">Select Session</option>
+                      {Array.from({ length: 6 }).map((_, i) => {
+                        const startYear = 2024 + i;
+                        const endYear = (startYear + 1).toString().slice(-2);
+                        const label = `${startYear}-${endYear}`;
+                        return (
+                          <option
+                            key={label}
+                            value={label}
+                            className="bg-slate-900 text-white dark:bg-slate-900 dark:text-white"
+                          >
+                            {label}
+                          </option>
+                        );
+                      })}
+                    </select>
                   </div>
                   <div className="space-y-2">
                     <label className="text-[10px] font-semibold uppercase text-slate-500 tracking-wide">

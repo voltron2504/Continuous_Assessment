@@ -13,7 +13,11 @@ interface DataDownloadsTabProps {
   viewSession?: string;
 }
 
-const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({ isDarkMode, viewCourses, viewSession }) => {
+const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
+  isDarkMode,
+  viewCourses,
+  viewSession,
+}) => {
   const {
     faculty,
     students,
@@ -29,9 +33,10 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({ isDarkMode, viewCou
   } = useAppContext();
 
   // Filter assessments by session (legacy assessments without session pass through)
-  const viewAssessments = viewSession && viewSession !== 'All'
-    ? assessments.filter((a) => !a.session || a.session === viewSession)
-    : assessments;
+  const viewAssessments =
+    viewSession && viewSession !== 'All'
+      ? assessments.filter((a) => !a.session || a.session === viewSession)
+      : assessments;
 
   const [dataCenterTab, setDataCenterTab] = useState<'QP' | 'SUB' | 'MARKS'>('QP');
   const [showBulkModal, setShowBulkModal] = useState(false);
@@ -546,7 +551,9 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({ isDarkMode, viewCou
                           </button>
 
                           {(() => {
-                            const courseAss2 = viewAssessments.filter((a) => a.courseId === course.id);
+                            const courseAss2 = viewAssessments.filter(
+                              (a) => a.courseId === course.id,
+                            );
                             const courseStudents = students.filter(
                               (s) =>
                                 s.programId === course.programId && s.semester === course.semester,

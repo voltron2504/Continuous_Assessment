@@ -20,10 +20,23 @@ const getRequiredEnv = (key: string): string => {
   return String(value);
 };
 
+/**
+ * Ensures the auth domain is non-empty, lowercased, and stripped of protocol/trailing slash.
+ * REQUIRED: Must be set in deployment environment as VITE_FIREBASE_AUTH_DOMAIN (e.g. project.firebaseapp.com)
+ */
+const normalizeAuthDomain = (value: string): string => {
+  if (!value || !value.trim()) {
+    throw new Error('[Firebase] VITE_FIREBASE_AUTH_DOMAIN is required and must be non-empty.');
+  }
+  const trimmed = value.trim().toLowerCase();
+  // Accept both "project.firebaseapp.com" and accidental URL formats.
+  return trimmed.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+};
+
 // Your web app's Firebase configuration
 const firebaseConfig = {
   apiKey: getRequiredEnv('VITE_FIREBASE_API_KEY'),
-  authDomain: getRequiredEnv('VITE_FIREBASE_AUTH_DOMAIN'),
+  authDomain: normalizeAuthDomain(getRequiredEnv('VITE_FIREBASE_AUTH_DOMAIN')),
   projectId: getRequiredEnv('VITE_FIREBASE_PROJECT_ID'),
   storageBucket: getRequiredEnv('VITE_FIREBASE_STORAGE_BUCKET'),
   messagingSenderId: getRequiredEnv('VITE_FIREBASE_MESSAGING_SENDER_ID'),

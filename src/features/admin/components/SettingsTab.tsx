@@ -305,12 +305,29 @@ const SettingsTab: React.FC<SettingsTabProps> = ({ isDarkMode }) => {
           >
             Current Academic Session
           </label>
-          <input
-            className={`w-full border rounded-xl px-4 py-3 font-bold ${isDarkMode ? 'bg-slate-950/80 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
-            placeholder="e.g. 2025-26"
+          <select
+            className={`w-full border rounded-xl px-4 py-3 font-bold focus:outline-none focus:ring-2 focus:ring-glass-teal/60 ${isDarkMode ? 'bg-slate-900 border-white/20 text-white placeholder-white/70' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
             value={localSettings.academicSession || ''}
             onChange={(e) => setLocalSettings((s) => ({ ...s, academicSession: e.target.value }))}
-          />
+          >
+            <option value="">Select Session</option>
+            {Array.from({ length: 6 }).map((_, i) => {
+              const startYear = 2024 + i;
+              const endYear = (startYear + 1).toString().slice(-2);
+              const label = `${startYear}-${endYear}`;
+              return (
+                <option
+                  key={label}
+                  value={label}
+                  className={
+                    isDarkMode ? 'bg-slate-900 text-white' : 'text-slate-50 text-slate-900'
+                  }
+                >
+                  {label}
+                </option>
+              );
+            })}
+          </select>
         </div>
 
         {/* Support Email */}

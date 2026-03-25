@@ -1,0 +1,2148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Continuous Assessment App — Project Documentation</title>
+    <style>
+      /* ── Base ── */
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      :root {
+        --brand: #1e40af;
+        --brand-lt: #dbeafe;
+        --accent: #0f766e;
+        --accent-lt: #ccfbf1;
+        --warn: #b45309;
+        --warn-lt: #fef3c7;
+        --muted: #6b7280;
+        --border: #e5e7eb;
+        --surface: #f9fafb;
+        --radius: 8px;
+        --font: 'Segoe UI', system-ui, sans-serif;
+        --mono: 'Cascadia Code', 'Consolas', monospace;
+      }
+      html {
+        font-size: 13px;
+      }
+      body {
+        font-family: var(--font);
+        color: #111827;
+        line-height: 1.6;
+        padding: 48px 64px;
+        max-width: 1100px;
+        margin: 0 auto;
+      }
+      @media print {
+        html {
+          font-size: 11px;
+        }
+        body {
+          padding: 0;
+          max-width: 100%;
+        }
+        .page-break {
+          page-break-before: always;
+        }
+        a {
+          color: inherit;
+          text-decoration: none;
+        }
+      }
+
+      /* ── Cover Page ── */
+      .cover {
+        min-height: 92vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        gap: 16px;
+        border-bottom: 3px solid var(--brand);
+        margin-bottom: 56px;
+        padding-bottom: 40px;
+      }
+      .cover .badge {
+        background: var(--brand);
+        color: #fff;
+        font-size: 0.75rem;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        padding: 6px 18px;
+        border-radius: 999px;
+        display: inline-block;
+      }
+      .cover h1 {
+        font-size: 2.6rem;
+        font-weight: 800;
+        color: var(--brand);
+        line-height: 1.2;
+      }
+      .cover h2 {
+        font-size: 1.15rem;
+        font-weight: 500;
+        color: var(--muted);
+        margin-top: 4px;
+      }
+      .cover .meta {
+        margin-top: 24px;
+        font-size: 0.88rem;
+        color: var(--muted);
+      }
+      .cover .meta strong {
+        color: #374151;
+      }
+
+      /* ── Section Headings ── */
+      h1.section {
+        font-size: 1.55rem;
+        font-weight: 800;
+        color: var(--brand);
+        border-bottom: 2px solid var(--brand-lt);
+        padding-bottom: 8px;
+        margin: 48px 0 20px;
+      }
+      h2.sub {
+        font-size: 1.15rem;
+        font-weight: 700;
+        color: #1f2937;
+        margin: 28px 0 10px;
+      }
+      h3.minor {
+        font-size: 1rem;
+        font-weight: 700;
+        color: #374151;
+        margin: 20px 0 8px;
+      }
+
+      /* ── Paragraphs / Lists ── */
+      p {
+        margin-bottom: 10px;
+      }
+      ul,
+      ol {
+        padding-left: 22px;
+        margin-bottom: 12px;
+      }
+      li {
+        margin-bottom: 4px;
+      }
+
+      /* ── Info Chips ── */
+      .chip {
+        display: inline-block;
+        padding: 2px 10px;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+      }
+      .chip-blue {
+        background: var(--brand-lt);
+        color: var(--brand);
+      }
+      .chip-green {
+        background: var(--accent-lt);
+        color: var(--accent);
+      }
+      .chip-yellow {
+        background: var(--warn-lt);
+        color: var(--warn);
+      }
+      .chip-gray {
+        background: #f3f4f6;
+        color: #374151;
+      }
+
+      /* ── Code Blocks ── */
+      pre,
+      code {
+        font-family: var(--mono);
+        background: #1e293b;
+        color: #e2e8f0;
+        border-radius: var(--radius);
+      }
+      code {
+        font-size: 0.78rem;
+        padding: 2px 6px;
+      }
+      pre {
+        font-size: 0.73rem;
+        padding: 16px 20px;
+        overflow-x: auto;
+        margin: 12px 0 18px;
+        white-space: pre-wrap;
+        word-break: break-word;
+        line-height: 1.55;
+      }
+      pre code {
+        background: transparent;
+        padding: 0;
+        font-size: inherit;
+      }
+      p code,
+      li code {
+        background: #eff6ff;
+        color: #1d4ed8;
+        border-radius: 4px;
+      }
+
+      /* ── Tables ── */
+      .tbl-wrap {
+        overflow-x: auto;
+        margin: 14px 0 22px;
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 0.82rem;
+      }
+      thead tr {
+        background: var(--brand);
+        color: #fff;
+      }
+      thead th {
+        padding: 10px 14px;
+        text-align: left;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+      }
+      tbody tr:nth-child(even) {
+        background: var(--surface);
+      }
+      tbody td {
+        padding: 9px 14px;
+        border-top: 1px solid var(--border);
+        vertical-align: top;
+      }
+      tbody td:first-child {
+        font-weight: 600;
+      }
+
+      /* ── Cards ── */
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 18px 22px;
+        margin: 14px 0;
+      }
+      .card-title {
+        font-weight: 700;
+        color: var(--brand);
+        margin-bottom: 8px;
+        font-size: 0.95rem;
+      }
+
+      /* ── Callout ── */
+      .callout {
+        border-left: 4px solid var(--warn);
+        background: var(--warn-lt);
+        padding: 12px 18px;
+        border-radius: 0 var(--radius) var(--radius) 0;
+        margin: 14px 0;
+        font-size: 0.84rem;
+      }
+      .callout strong {
+        color: var(--warn);
+      }
+
+      /* ── ERD Ascii ── */
+      .erd {
+        background: #0f172a;
+        color: #94a3b8;
+        padding: 20px 24px;
+        border-radius: var(--radius);
+        font-family: var(--mono);
+        font-size: 0.74rem;
+        line-height: 1.6;
+        margin: 14px 0;
+      }
+      .erd .kw {
+        color: #38bdf8;
+      }
+      .erd .rel {
+        color: #f472b6;
+      }
+      .erd .ent {
+        color: #4ade80;
+        font-weight: bold;
+      }
+      .erd .attr {
+        color: #fde68a;
+      }
+
+      /* ── TOC ── */
+      .toc {
+        background: var(--brand-lt);
+        border: 1px solid #bfdbfe;
+        border-radius: var(--radius);
+        padding: 20px 28px;
+        margin-bottom: 36px;
+      }
+      .toc h4 {
+        color: var(--brand);
+        margin-bottom: 10px;
+        font-size: 0.95rem;
+      }
+      .toc ol {
+        margin: 0;
+      }
+      .toc li {
+        color: #1d4ed8;
+        font-size: 0.88rem;
+        margin-bottom: 3px;
+      }
+      .toc a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      /* ── Section number label ── */
+      .sec-label {
+        font-size: 0.7rem;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+
+      /* ── Divider ── */
+      hr {
+        border: none;
+        border-top: 1px solid var(--border);
+        margin: 36px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- ══════════════════════════ COVER ══════════════════════════ -->
+    <div class="cover">
+      <div class="badge">Technical Documentation</div>
+      <h1>Continuous Assessment<br />Management System</h1>
+      <h2>Project Architecture &amp; Database Schema Reference</h2>
+      <div class="meta">
+        <strong>Stack:</strong> React 18 · TypeScript · Firebase (Firestore + Auth + Functions) ·
+        Google Drive &nbsp;|&nbsp; <strong>Date:</strong> March 2026
+      </div>
+    </div>
+
+    <!-- ══════════════════════════ TOC ══════════════════════════ -->
+    <div class="toc">
+      <h4>Table of Contents</h4>
+      <ol>
+        <li><a href="#s1">Project Overview</a></li>
+        <li><a href="#s2">Technology Stack</a></li>
+        <li><a href="#s3">Project Folder Structure</a></li>
+        <li><a href="#s4">Current Firestore Database Schema</a></li>
+        <li><a href="#s5">Entity Relationship Diagram</a></li>
+        <li><a href="#s6">Authentication Architecture</a></li>
+        <li><a href="#s7">Cloud Functions</a></li>
+        <li><a href="#s8">Drive Sync Architecture</a></li>
+        <li><a href="#s9">Suggested PostgreSQL Schema</a></li>
+        <li><a href="#s10">Firestore vs. PostgreSQL Comparison</a></li>
+      </ol>
+    </div>
+
+    <!-- ══════════════════════ SECTION 1 ══════════════════════ -->
+    <div class="sec-label">Section 01</div>
+    <h1 class="section" id="s1">Project Overview</h1>
+
+    <p>
+      The <strong>Continuous Assessment Management System</strong> is a full-stack web application
+      that digitises the internal continuous-assessment (CIA) workflow of a university. It replaces
+      paper-based mark registers and manual Google Drive uploads with a structured, role-aware
+      portal for three user types: <span class="chip chip-blue">Admin</span>
+      <span class="chip chip-green">Faculty</span> <span class="chip chip-yellow">Student</span>.
+    </p>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>Core Capabilities</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Admin</td>
+            <td>
+              Manage university settings, programs, faculty, courses, students; view audit logs;
+              download Excel marksheets; oversight analytics dashboard.
+            </td>
+          </tr>
+          <tr>
+            <td>Faculty</td>
+            <td>
+              Create and publish assessments (MCQ, Short Answer, Direct Entry, Report Upload); grade
+              submissions question-by-question; sync marks to Google Drive.
+            </td>
+          </tr>
+          <tr>
+            <td>Student</td>
+            <td>
+              Attempt timed online exams; upload handwritten notes; view per-question marks and
+              faculty remarks across all courses.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ══════════════════════ SECTION 2 ══════════════════════ -->
+    <div class="page-break"></div>
+    <div class="sec-label">Section 02</div>
+    <h1 class="section" id="s2">Technology Stack</h1>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Layer</th>
+            <th>Technology</th>
+            <th>Purpose</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Frontend</td>
+            <td>React 18 + TypeScript</td>
+            <td>Single-page application</td>
+          </tr>
+          <tr>
+            <td>Styling</td>
+            <td>Tailwind CSS</td>
+            <td>Utility-first CSS</td>
+          </tr>
+          <tr>
+            <td>Build</td>
+            <td>Vite</td>
+            <td>Dev server &amp; production bundler</td>
+          </tr>
+          <tr>
+            <td>Database</td>
+            <td>Firebase Firestore</td>
+            <td>NoSQL document store (real-time)</td>
+          </tr>
+          <tr>
+            <td>Auth</td>
+            <td>Firebase Auth (Google OAuth)</td>
+            <td>Faculty sign-in; app-level passwords for Admin &amp; Students</td>
+          </tr>
+          <tr>
+            <td>Backend</td>
+            <td>Firebase Cloud Functions (Node 20)</td>
+            <td>Drive upload, avatar moderation, submission unlock, audit purge</td>
+          </tr>
+          <tr>
+            <td>File Storage</td>
+            <td>Google Drive via Apps Script / Functions</td>
+            <td>PDFs, JSON question data, Excel marksheets</td>
+          </tr>
+          <tr>
+            <td>Testing</td>
+            <td>Vitest</td>
+            <td>Unit tests</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ══════════════════════ SECTION 3 ══════════════════════ -->
+    <div class="page-break"></div>
+    <div class="sec-label">Section 03</div>
+    <h1 class="section" id="s3">Project Folder Structure</h1>
+
+    <p>
+      The project follows a <strong>Feature-Sliced Design</strong> pattern — each feature domain is
+      self-contained under <code>src/features/</code>, while truly cross-cutting code lives in
+      <code>src/shared/</code>.
+    </p>
+
+    <pre><code>Continuous Assessment/        ← Workspace root
+├── firebase.json             ← Firebase project config (hosting, functions, Firestore)
+├── firestore.rules           ← Firestore security rules
+├── firestore.indexes.json    ← Composite index definitions (currently none)
+├── index.html                ← Vite HTML entry point
+├── package.json
+├── tailwind.config.cjs
+├── tsconfig.json
+├── vite.config.ts
+├── vitest.setup.ts
+│
+├── docs/                     ← Project documentation
+├── functions/                ← Firebase Cloud Functions (Node 20)
+│   └── src/
+│       └── index.ts          ← 4 HTTPS callable functions
+│
+├── public/                   ← Static assets served as-is
+├── scripts/                  ← Utility Python scripts (data migration, testing)
+│
+└── src/                      ← All application source code
+    ├── App.tsx               ← Root: routing, session restore, login dispatch
+    ├── main.tsx              ← React entry point
+    │
+    ├── features/             ← Feature-sliced domains
+    │   ├── admin/            ← Admin portal features
+    │   │   ├── components/
+    │   │   │   ├── ActivityAuditTab.tsx    → View / purge audit logs
+    │   │   │   ├── DataDownloadsTab.tsx    → Export Excel marksheets
+    │   │   │   ├── EntityManagementTab.tsx → CRUD programs/faculty/courses/students
+    │   │   │   ├── OversightTab.tsx        → Analytics dashboard
+    │   │   │   └── SettingsTab.tsx         → University settings editor
+    │   │   ├── services/
+    │   │   │   └── auditService.ts         → purgeAuditLogs() helper
+    │   │   └── views/
+    │   │       └── AdminPortal.tsx         → Admin shell with sidebar nav
+    │   │
+    │   ├── faculty/          ← Faculty portal features
+    │   │   ├── components/
+    │   │   │   ├── AssessmentWizard.tsx    → Create/edit assessments &amp; questions
+    │   │   │   └── DocumentGrader.tsx      → Grade student submissions
+    │   │   └── views/
+    │   │       └── FacultyPortal.tsx       → Course list, grading interface
+    │   │
+    │   ├── student/          ← Student portal features
+    │   │   ├── components/
+    │   │   │   ├── AssessmentDetailView.tsx → Marks/feedback per assessment
+    │   │   │   ├── BottomNav.tsx           → Mobile bottom navigation
+    │   │   │   ├── StudentCourseCard.tsx   → Course summary card
+    │   │   │   ├── StudentHeader.tsx       → Top app bar
+    │   │   │   └── StudentSettings.tsx     → Password change &amp; theme
+    │   │   └── views/
+    │   │       └── StudentPortal.tsx       → Dashboard: courses, exams, uploads
+    │   │
+    │   ├── exam/             ← Live exam interface
+    │   │   └── components/
+    │   │       └── ExamInterface.tsx       → Timer, questions, submit
+    │   │
+    │   └── auth/             ← Authentication
+    │       ├── services/
+    │       │   └── authService.ts          → googleSignIn() via Firebase popup
+    │       └── views/
+    │           └── Gateway.tsx             → Login page (all three roles)
+    │
+    ├── pages/                ← Thin route-level wrappers (AdminPortal, FacultyPortal, StudentPortal)
+    │
+    └── shared/               ← Cross-feature, reusable code
+        ├── components/
+        │   ├── DevUI.tsx              → Dev-mode control panel
+        │   ├── ErrorBoundary.tsx      → React error boundary
+        │   └── SplashScreen.tsx       → App loading screen
+        ├── constants/
+        │   └── constants.ts           → Seed data: programs, faculty, courses, students, templates
+        ├── context/
+        │   └── AppContext.tsx         → Central React context + ALL Firestore CRUD operations
+        ├── hooks/
+        │   └── useDeviceType.ts       → Responsive breakpoint hook (mobile/tablet/desktop)
+        ├── router/
+        │   └── ProtectedRoute.tsx     → Auth guard for protected routes
+        ├── services/
+        │   ├── firebase.ts            → Firebase initialisation (Firestore, Auth, Functions)
+        │   └── googleDriveService.ts  → syncFile(), syncFileWithRetry(), getFileContent()
+        ├── types/
+        │   └── types.ts               → All TypeScript interfaces &amp; types
+        └── utils/
+            ├── analyticsCalculator.ts → calculateAnalyticsMetrics()
+            ├── cleanUndefined.ts      → Strip undefined fields before Firestore write
+            ├── errorLogger.ts         → captureError() — console + optional remote logging
+            ├── examTimer.ts           → evaluateTimerTick() — pure timer reducer
+            ├── excelGenerator.ts      → Excel marksheet generation
+            ├── fileValidator.ts       → validateSingleFile(), upload policies
+            ├── markCalculations.ts    → calculateStudentCieTotal(), calculateWeightedScore()
+            ├── sanitize.ts            → sanitizeHtml(), escapeHtml()
+            ├── settingsGuards.ts      → usesDefaultPlaceholderSettings()
+            ├── syncUtils.ts           → syncSubmission() — typed-answer PDF to Drive
+            └── toast.ts               → toastSuccess(), toastError()</code></pre>
+
+    <h2 class="sub">Key Architectural Decisions</h2>
+    <ul>
+      <li>
+        <strong>All Firestore state lives in <code>AppContext.tsx</code></strong> — a single React
+        Context provides all collections, derived maps, and mutation helpers to the entire tree.
+        There is no Redux or other state-management library.
+      </li>
+      <li>
+        <strong>Derived O(1) look-up maps</strong> are computed from the raw Firestore arrays:
+        <code>submissionsMap</code>, <code>marksMap</code>, <code>questionsMap</code>,
+        <code>activeAttemptsMap</code>
+      </li>
+      <li>
+        <strong>No composite Firestore indexes</strong> — all queries are single-field equality
+        filters or full-collection loads, keeping index costs at zero.
+      </li>
+      <li>
+        <strong>Google Apps Script</strong> is used as a billing-free Drive upload proxy; Firebase
+        Cloud Functions are used only where the Apps Script approach is insufficient (avatar
+        moderation, atomic submission unlock).
+      </li>
+    </ul>
+
+    <!-- ══════════════════════ SECTION 4 ══════════════════════ -->
+    <div class="page-break"></div>
+    <div class="sec-label">Section 04</div>
+    <h1 class="section" id="s4">Current Firestore Database Schema</h1>
+
+    <p>
+      Firestore is a document-oriented NoSQL database. Data is stored as JSON documents inside named
+      <em>collections</em>. There is no fixed schema enforcement at the database level — the
+      TypeScript interfaces and Firestore Security Rules act as the schema contract.
+    </p>
+
+    <!-- ── 4.1 settings ── -->
+    <h2 class="sub">4.1 &nbsp; <code>settings</code> Collection</h2>
+    <p>
+      <em>Singleton collection. Only document: <code>university-settings</code></em>
+    </p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Required</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>name</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>University name</td>
+          </tr>
+          <tr>
+            <td>school</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>School / department name</td>
+          </tr>
+          <tr>
+            <td>logoUrl</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>URL to university logo</td>
+          </tr>
+          <tr>
+            <td>logoScale</td>
+            <td>number</td>
+            <td>No</td>
+            <td>Logo display scale factor</td>
+          </tr>
+          <tr>
+            <td>headerImageUrl</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Header banner image URL</td>
+          </tr>
+          <tr>
+            <td>headerImageScale</td>
+            <td>number</td>
+            <td>No</td>
+            <td>Header image scale factor</td>
+          </tr>
+          <tr>
+            <td>supportEmail</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Support contact email</td>
+          </tr>
+          <tr>
+            <td>academicSession</td>
+            <td>string</td>
+            <td>No</td>
+            <td>e.g. "2025-26"</td>
+          </tr>
+          <tr>
+            <td>googleDriveFolderId</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Root Google Drive folder ID</td>
+          </tr>
+          <tr>
+            <td>googleAppsScriptUrl</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Apps Script endpoint for Drive operations</td>
+          </tr>
+          <tr>
+            <td>adminPassword</td>
+            <td>string</td>
+            <td>No</td>
+            <td>⚠ Plain-text admin PIN stored in Firestore</td>
+          </tr>
+          <tr>
+            <td>minAppVersion</td>
+            <td>number</td>
+            <td>No</td>
+            <td>Build timestamp (YYYYMMDDHHmm) — force client refresh if stale</td>
+          </tr>
+          <tr>
+            <td>devModeEnabled</td>
+            <td>boolean</td>
+            <td>No</td>
+            <td>Enables dev-mode bypass UI</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ── 4.2 programs ── -->
+    <h2 class="sub">4.2 &nbsp; <code>programs</code> Collection</h2>
+    <p>
+      <em>Document ID = program ID (e.g. <code>btech-cs</code>)</em>
+    </p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Required</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>id</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Matches document ID</td>
+          </tr>
+          <tr>
+            <td>name</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>e.g. "B.Tech Computer Science"</td>
+          </tr>
+          <tr>
+            <td>totalSemesters</td>
+            <td>integer (1–20)</td>
+            <td>Yes</td>
+            <td>Number of semesters in program</td>
+          </tr>
+          <tr>
+            <td>specializations</td>
+            <td>string[]</td>
+            <td>Yes</td>
+            <td>List of specialization tracks</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ── 4.3 faculty ── -->
+    <h2 class="sub">4.3 &nbsp; <code>faculty</code> Collection</h2>
+    <p><em>Document ID = faculty ID</em></p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Required</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>id</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Matches document ID</td>
+          </tr>
+          <tr>
+            <td>name</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Full display name</td>
+          </tr>
+          <tr>
+            <td>email</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Google account email — used to match Google Sign-In</td>
+          </tr>
+          <tr>
+            <td>dept</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Department / school label</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ── 4.4 courses ── -->
+    <h2 class="sub">4.4 &nbsp; <code>courses</code> Collection</h2>
+    <p>
+      <em>Document ID = course ID (e.g. <code>CS301</code>)</em>
+    </p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Required</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>id</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Unique course ID</td>
+          </tr>
+          <tr>
+            <td>code</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>e.g. "CS301"</td>
+          </tr>
+          <tr>
+            <td>title</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>e.g. "Advanced Machine Learning"</td>
+          </tr>
+          <tr>
+            <td>semester</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>e.g. "5"</td>
+          </tr>
+          <tr>
+            <td>programId</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>FK → programs.id</td>
+          </tr>
+          <tr>
+            <td>specialization</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Specialization track filter</td>
+          </tr>
+          <tr>
+            <td>facultyId</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>FK → faculty.id</td>
+          </tr>
+          <tr>
+            <td>studentCount</td>
+            <td>number</td>
+            <td>No</td>
+            <td>Denormalised student count</td>
+          </tr>
+          <tr>
+            <td>progress</td>
+            <td>number (0–100)</td>
+            <td>No</td>
+            <td>Grading progress percentage</td>
+          </tr>
+          <tr>
+            <td>year</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Academic year e.g. "2025"</td>
+          </tr>
+          <tr>
+            <td>evaluationScheme</td>
+            <td>EvaluationComponent[]</td>
+            <td>No</td>
+            <td>Array of {id, name, maxMarks} evaluation components</td>
+          </tr>
+          <tr>
+            <td>ciaMaxMarks</td>
+            <td>number</td>
+            <td>No</td>
+            <td>Total CIA marks cap (default 40)</td>
+          </tr>
+          <tr>
+            <td>marksheetDriveId</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Google Drive file ID of the Excel marksheet</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ── 4.5 students ── -->
+    <h2 class="sub">4.5 &nbsp; <code>students</code> Collection</h2>
+    <p><em>Document ID = student ID</em></p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Required</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>id</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Unique student ID</td>
+          </tr>
+          <tr>
+            <td>name</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Full display name</td>
+          </tr>
+          <tr>
+            <td>prfId</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>University PRF number (also default password)</td>
+          </tr>
+          <tr>
+            <td>password</td>
+            <td>string</td>
+            <td>No</td>
+            <td>⚠ Plain-text password stored in Firestore</td>
+          </tr>
+          <tr>
+            <td>programId</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>FK → programs.id</td>
+          </tr>
+          <tr>
+            <td>specialization</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Must match a value in programs.specializations</td>
+          </tr>
+          <tr>
+            <td>semester</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Current semester number</td>
+          </tr>
+          <tr>
+            <td>year</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Enrollment cohort year e.g. "2025"</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ── 4.6 assessmentTemplates ── -->
+    <h2 class="sub">4.6 &nbsp; <code>assessmentTemplates</code> Collection</h2>
+    <p>
+      <em
+        >9 seeded templates: Class Test, Open Book Test, Home Written Assignment, Viva Voce,
+        Attendance, Quiz, Field Visit, Student Driven Activity, Literature Review (each 4 marks
+        default).</em
+      >
+    </p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Required</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>id</td>
+            <td>string</td>
+            <td>Yes</td>
+          </tr>
+          <tr>
+            <td>name</td>
+            <td>string</td>
+            <td>Yes</td>
+          </tr>
+          <tr>
+            <td>defaultMaxScore</td>
+            <td>integer</td>
+            <td>Yes</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ── 4.7 assessments ── -->
+    <h2 class="sub">4.7 &nbsp; <code>assessments</code> Collection</h2>
+    <p><em>Requires Firebase Auth (Faculty only). Document ID = auto-generated UUID.</em></p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Required</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>id</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Matches document ID</td>
+          </tr>
+          <tr>
+            <td>courseId</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>FK → courses.id</td>
+          </tr>
+          <tr>
+            <td>title</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>e.g. "Unit 1 Class Test"</td>
+          </tr>
+          <tr>
+            <td>type</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>"Short Answer" | "Direct Entry" | "MCQ" | "Report Upload"</td>
+          </tr>
+          <tr>
+            <td>date</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>ISO date string</td>
+          </tr>
+          <tr>
+            <td>maxScore</td>
+            <td>number</td>
+            <td>Yes</td>
+            <td>Maximum marks for this assessment</td>
+          </tr>
+          <tr>
+            <td>status</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>"draft" | "completed"</td>
+          </tr>
+          <tr>
+            <td>timeLimit</td>
+            <td>number</td>
+            <td>No</td>
+            <td>Time limit in minutes</td>
+          </tr>
+          <tr>
+            <td>deadline</td>
+            <td>string</td>
+            <td>No</td>
+            <td>ISO date — cutoff for student submission</td>
+          </tr>
+          <tr>
+            <td>published</td>
+            <td>boolean</td>
+            <td>No</td>
+            <td>Visible to students when true</td>
+          </tr>
+          <tr>
+            <td>session</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Academic session e.g. "2025-26"</td>
+          </tr>
+          <tr>
+            <td>driveFileId</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Google Drive ID of the questions JSON file</td>
+          </tr>
+          <tr>
+            <td>pdfFileId</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Google Drive ID of the question paper PDF</td>
+          </tr>
+          <tr>
+            <td>allowNotesUpload</td>
+            <td>boolean</td>
+            <td>No</td>
+            <td>Permits handwritten notes upload by students</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ── 4.8 questions ── -->
+    <h2 class="sub">4.8 &nbsp; <code>questions</code> Collection</h2>
+    <p>
+      <em
+        >Requires Firebase Auth. Document ID = <code>assessmentId</code> (one document per
+        assessment).</em
+      >
+    </p>
+    <p>Document structure: <code>&#123; id: assessmentId, questions: Question[] &#125;</code></p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Question Field</th>
+            <th>Type</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>id</td>
+            <td>string | number</td>
+            <td>Question number within assessment</td>
+          </tr>
+          <tr>
+            <td>text</td>
+            <td>string</td>
+            <td>Question body (may contain HTML)</td>
+          </tr>
+          <tr>
+            <td>type</td>
+            <td>string</td>
+            <td>"short" | "long" | "mcq" | "file_upload"</td>
+          </tr>
+          <tr>
+            <td>marks</td>
+            <td>number</td>
+            <td>Maximum marks for this question</td>
+          </tr>
+          <tr>
+            <td>options</td>
+            <td>string[]</td>
+            <td>MCQ answer options (only for type="mcq")</td>
+          </tr>
+          <tr>
+            <td>correctAnswer</td>
+            <td>string</td>
+            <td>Correct MCQ option for auto-grading</td>
+          </tr>
+          <tr>
+            <td>imageUrl</td>
+            <td>string</td>
+            <td>Optional image attachment URL</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ── 4.9 submissions ── -->
+    <h2 class="sub">4.9 &nbsp; <code>submissions</code> Collection</h2>
+    <p>
+      <em>Document ID = <code>&#123;assessmentId&#125;_&#123;studentId&#125;</code></em>
+    </p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Required</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>id</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Composite key: assessmentId_studentId</td>
+          </tr>
+          <tr>
+            <td>assessmentId</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>FK → assessments.id</td>
+          </tr>
+          <tr>
+            <td>studentId</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>FK → students.id</td>
+          </tr>
+          <tr>
+            <td>status</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>"in_progress" | "submitted" | "graded"</td>
+          </tr>
+          <tr>
+            <td>attempts</td>
+            <td>number</td>
+            <td>Yes</td>
+            <td>Submission attempt count</td>
+          </tr>
+          <tr>
+            <td>answers</td>
+            <td>Record&lt;string, any&gt;</td>
+            <td>No</td>
+            <td>questionId → student answer</td>
+          </tr>
+          <tr>
+            <td>questionMarks</td>
+            <td>Record&lt;string, number&gt;</td>
+            <td>No</td>
+            <td>questionId → awarded marks</td>
+          </tr>
+          <tr>
+            <td>startedAt</td>
+            <td>number</td>
+            <td>No</td>
+            <td>Epoch milliseconds when exam started</td>
+          </tr>
+          <tr>
+            <td>remainingTime</td>
+            <td>number</td>
+            <td>No</td>
+            <td>Seconds remaining when last saved</td>
+          </tr>
+          <tr>
+            <td>driveFileId</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Drive ID of typed-answer PDF</td>
+          </tr>
+          <tr>
+            <td>notesDriveFileId</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Drive ID of handwritten notes PDF</td>
+          </tr>
+          <tr>
+            <td>driveFolderId</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Drive folder for this student's files</td>
+          </tr>
+          <tr>
+            <td>driveLinks</td>
+            <td>Record&lt;string, string&gt;</td>
+            <td>No</td>
+            <td>questionId → Drive file URL (for file-upload questions)</td>
+          </tr>
+          <tr>
+            <td>violations</td>
+            <td>object[]</td>
+            <td>No</td>
+            <td>Array of {timestamp, type: "blur"|"paste", detail?} — proctoring events</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ── 4.10 activeAttempts ── -->
+    <h2 class="sub">4.10 &nbsp; <code>activeAttempts</code> Collection</h2>
+    <p>
+      <em
+        >Persists live exam state so browser refresh resumes the exam. Document ID =
+        <code>&#123;assessmentId&#125;_&#123;studentId&#125;</code>. Deleted on submission.</em
+      >
+    </p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Required</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>id</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Composite key</td>
+          </tr>
+          <tr>
+            <td>assessmentId</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>FK → assessments.id</td>
+          </tr>
+          <tr>
+            <td>studentId</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>FK → students.id</td>
+          </tr>
+          <tr>
+            <td>status</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Always "active"</td>
+          </tr>
+          <tr>
+            <td>startedAt</td>
+            <td>integer</td>
+            <td>Yes</td>
+            <td>Epoch ms — exam start time</td>
+          </tr>
+          <tr>
+            <td>lastSavedAt</td>
+            <td>integer</td>
+            <td>Yes</td>
+            <td>Epoch ms — last auto-save</td>
+          </tr>
+          <tr>
+            <td>remainingTime</td>
+            <td>number</td>
+            <td>No</td>
+            <td>Seconds left</td>
+          </tr>
+          <tr>
+            <td>draftAnswers</td>
+            <td>Record&lt;string, any&gt;</td>
+            <td>No</td>
+            <td>Auto-saved in-progress answers</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ── 4.11 marks ── -->
+    <h2 class="sub">4.11 &nbsp; <code>marks</code> Collection</h2>
+    <p>
+      <em
+        >Document ID = <code>&#123;assessmentId&#125;_&#123;studentId&#125;</code>. Deleted when
+        attempt is unlocked.</em
+      >
+    </p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Required</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>id</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Composite key</td>
+          </tr>
+          <tr>
+            <td>score</td>
+            <td>number</td>
+            <td>Yes</td>
+            <td>Total marks awarded</td>
+          </tr>
+          <tr>
+            <td>status</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>"present" | "absent"</td>
+          </tr>
+          <tr>
+            <td>remarks</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Faculty feedback text</td>
+          </tr>
+          <tr>
+            <td>questionMarks</td>
+            <td>Record&lt;string, number&gt;</td>
+            <td>No</td>
+            <td>Per-question marks breakdown</td>
+          </tr>
+          <tr>
+            <td>isFinalized</td>
+            <td>boolean</td>
+            <td>No</td>
+            <td>Locked from further edits when true</td>
+          </tr>
+          <tr>
+            <td>evaluatedBy</td>
+            <td>string</td>
+            <td>No</td>
+            <td>Faculty ID who graded</td>
+          </tr>
+          <tr>
+            <td>evaluatedAt</td>
+            <td>string</td>
+            <td>No</td>
+            <td>ISO timestamp of grading</td>
+          </tr>
+          <tr>
+            <td>updatedAt</td>
+            <td>string</td>
+            <td>No</td>
+            <td>ISO timestamp of last update</td>
+          </tr>
+          <tr>
+            <td>notesScore</td>
+            <td>number</td>
+            <td>No</td>
+            <td>Score awarded for handwritten notes</td>
+          </tr>
+          <tr>
+            <td>useNotesScore</td>
+            <td>boolean</td>
+            <td>No</td>
+            <td>If true, use notesScore instead of questionMarks sum</td>
+          </tr>
+          <tr>
+            <td>total</td>
+            <td>number</td>
+            <td>No</td>
+            <td>Backward-compat alias for score</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ── 4.12 auditLogs ── -->
+    <h2 class="sub">4.12 &nbsp; <code>auditLogs</code> Collection</h2>
+    <p>
+      <em
+        >Append-only. No update or delete allowed via rules. Document ID =
+        <code>audit_&#123;timestamp&#125;_&#123;random&#125;</code></em
+      >
+    </p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Required</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>id</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Matches document ID</td>
+          </tr>
+          <tr>
+            <td>actorId</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>ID of user who performed the action</td>
+          </tr>
+          <tr>
+            <td>actorRole</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>"admin" | "faculty" | "student" | "system"</td>
+          </tr>
+          <tr>
+            <td>action</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>
+              create | update | delete | submit | grade_save | grade_finalize | unlock_marks |
+              unlock_attempt | login | password_change
+            </td>
+          </tr>
+          <tr>
+            <td>entity</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Collection name (e.g. "students")</td>
+          </tr>
+          <tr>
+            <td>entityId</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>ID of the affected document</td>
+          </tr>
+          <tr>
+            <td>summary</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>Human-readable description</td>
+          </tr>
+          <tr>
+            <td>createdAt</td>
+            <td>string</td>
+            <td>Yes</td>
+            <td>ISO 8601 timestamp</td>
+          </tr>
+          <tr>
+            <td>before</td>
+            <td>object | null</td>
+            <td>No</td>
+            <td>Document snapshot before change (passwords redacted)</td>
+          </tr>
+          <tr>
+            <td>after</td>
+            <td>object | null</td>
+            <td>No</td>
+            <td>Document snapshot after change</td>
+          </tr>
+          <tr>
+            <td>metadata</td>
+            <td>Record&lt;string, any&gt;</td>
+            <td>No</td>
+            <td>Additional context (e.g. retentionDays, purgedCount)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ══════════════════════ SECTION 5 ══════════════════════ -->
+    <div class="page-break"></div>
+    <div class="sec-label">Section 05</div>
+    <h1 class="section" id="s5">Entity Relationship Diagram</h1>
+
+    <div class="erd">
+      <span class="ent">UniversitySettings</span> (singleton) └── name, school, logoUrl,
+      adminPassword, googleAppsScriptUrl …
+
+      <span class="ent">Program</span>
+      <span class="rel">───────────────────────────────── 1:N ──►</span>
+      <span class="ent">Course</span>
+      id, name, totalSemesters, id, code, title, semester, specializations[] programId, facultyId,
+      evaluationScheme[], ciaMaxMarks, marksheetDriveId
+
+      <span class="ent">Faculty</span>
+      <span class="rel">────────────────────────────────── 1:N ──►</span>
+      <span class="ent">Course</span>
+      id, name, email, dept (via facultyId)
+
+      <span class="ent">Student</span>
+      id, name, prfId, programId, specialization, semester, year
+      <span class="rel">│</span>
+      <span class="rel"
+        >│ (matched by programId + specialization + semester ─ no explicit enrollment table in
+        Firestore)</span
+      >
+      <span class="rel">▼</span>
+      <span class="ent">Course</span>
+      <span class="rel">──────────────────────────────────── 1:N ──►</span>
+      <span class="ent">Assessment</span>
+      id, courseId, title, type, maxScore, status, timeLimit …
+
+      <span class="ent">Assessment</span>
+      <span class="rel">──────────────────────────────── 1:1 ──►</span>
+      <span class="ent">Questions</span> (doc id = assessmentId) &#123; id, questions: Question[]
+      &#125;
+
+      <span class="ent">Assessment</span> + <span class="ent">Student</span>
+      <span class="rel">──────────────────── 1:1 ──►</span> <span class="ent">Submission</span> (id
+      = assessmentId_studentId) answers, questionMarks, status, violations[]
+
+      <span class="ent">Assessment</span> + <span class="ent">Student</span>
+      <span class="rel">──────────────────── 1:1 ──►</span>
+      <span class="ent">ActiveAttempt</span> (id = assessmentId_studentId) startedAt, remainingTime,
+      draftAnswers
+
+      <span class="ent">Assessment</span> + <span class="ent">Student</span>
+      <span class="rel">──────────────────── 1:1 ──►</span> <span class="ent">Mark</span> (id =
+      assessmentId_studentId) score, status, questionMarks, isFinalized
+
+      <span class="ent">AssessmentTemplate</span> (global reference, not FK-linked) id, name,
+      defaultMaxScore
+
+      <span class="ent">AuditLog</span> (append-only event log) actorId, actorRole, action, entity,
+      entityId, before, after
+    </div>
+
+    <!-- ══════════════════════ SECTION 6 ══════════════════════ -->
+    <div class="page-break"></div>
+    <div class="sec-label">Section 06</div>
+    <h1 class="section" id="s6">Authentication Architecture</h1>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>Login Method</th>
+            <th>Token Issued</th>
+            <th>Session Storage</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Admin</td>
+            <td>
+              PIN entered in UI, checked client-side against <code>settings.adminPassword</code>
+            </td>
+            <td>None (no Firebase token)</td>
+            <td>sessionStorage</td>
+          </tr>
+          <tr>
+            <td>Faculty</td>
+            <td>
+              Google OAuth popup (<code>signInWithPopup</code>), email matched to
+              <code>faculty</code> collection
+            </td>
+            <td>Firebase ID Token</td>
+            <td>sessionStorage</td>
+          </tr>
+          <tr>
+            <td>Student</td>
+            <td>
+              PRF ID + password entered in UI, checked client-side against
+              <code>students</code> collection
+            </td>
+            <td>None (no Firebase token)</td>
+            <td>sessionStorage</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout">
+      <strong>Security Note:</strong> Admin and Student passwords are validated entirely on the
+      client by reading Firestore documents. Firestore rules allow unauthenticated reads on
+      <code>settings</code> and <code>students</code> collections. The <code>assessments</code> and
+      <code>questions</code> collections are the only ones protected by Firebase Auth (Faculty
+      only). Passwords are stored in plain text in Firestore.
+    </div>
+
+    <!-- ══════════════════════ SECTION 7 ══════════════════════ -->
+    <div class="sec-label">Section 07</div>
+    <h1 class="section" id="s7">Cloud Functions</h1>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Function</th>
+            <th>Trigger</th>
+            <th>Purpose</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>uploadToDrive</td>
+            <td>HTTPS Callable</td>
+            <td>
+              Traverse or create folder hierarchy on Google Drive; upload or update a file (PDF /
+              JSON / XLSX)
+            </td>
+          </tr>
+          <tr>
+            <td>moderateAvatarImage</td>
+            <td>HTTPS Callable</td>
+            <td>
+              Google Cloud Vision SafeSearch on base64-encoded avatar image; returns
+              <code>allowed</code>, <code>reasonCode</code>, <code>safeSearch</code>
+            </td>
+          </tr>
+          <tr>
+            <td>unlockSubmissionAttempt</td>
+            <td>HTTPS Callable</td>
+            <td>
+              Atomically resets a submitted/graded attempt back to <code>in_progress</code>;
+              validates Faculty auth or admin role; writes unlock audit log
+            </td>
+          </tr>
+          <tr>
+            <td>purgeAuditLogsByRetention</td>
+            <td>HTTPS Callable</td>
+            <td>
+              Deletes <code>auditLogs</code> older than N days (15 | 30 | 60 | 90 | 120);
+              batch-deletes in groups of 400
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ══════════════════════ SECTION 8 ══════════════════════ -->
+    <div class="sec-label">Section 08</div>
+    <h1 class="section" id="s8">Drive Sync Architecture</h1>
+
+    <pre><code>Faculty Action
+  ├── googleDriveService.syncFile()      ← Via Google Apps Script POST (billing-free path)
+  └── functions/uploadToDrive()          ← Via Firebase Callable (Blaze plan required)
+
+Canonical Drive Path (buildCanonicalDrivePath):
+  {FacultyName} / {CourseTitle}_{CourseCode}({Specialization}) / {Category}
+
+Categories:
+  QuestionPapers_{AssessmentType}        ← PDF question papers
+  QuestionData_{AssessmentType}          ← JSON question data
+  StudentSubmissions / {StudentName}     ← Typed-answer PDFs
+  Marksheets                             ← Excel evaluation workbooks</code></pre>
+
+    <!-- ══════════════════════ SECTION 9 ══════════════════════ -->
+    <div class="page-break"></div>
+    <div class="sec-label">Section 09</div>
+    <h1 class="section" id="s9">Suggested PostgreSQL Schema</h1>
+
+    <p>
+      The following relational schema maps every Firestore collection and embedded object to
+      normalised PostgreSQL tables. Key improvements over the current Firestore design: proper FK
+      constraints, enum types, hashed passwords, indexed composite keys, and separation of
+      denormalised data into proper relations.
+    </p>
+
+    <h2 class="sub">9.1 Enum Types</h2>
+    <pre><code>-- Roles & statuses as proper DB enums
+CREATE TYPE user_role         AS ENUM ('admin', 'faculty', 'student', 'system');
+CREATE TYPE assessment_type   AS ENUM ('Short Answer', 'Direct Entry', 'MCQ', 'Report Upload');
+CREATE TYPE assessment_status AS ENUM ('draft', 'completed');
+CREATE TYPE submission_status AS ENUM ('in_progress', 'submitted', 'graded');
+CREATE TYPE mark_status       AS ENUM ('present', 'absent');
+CREATE TYPE question_type     AS ENUM ('short', 'long', 'mcq', 'file_upload');
+CREATE TYPE audit_action      AS ENUM (
+  'create', 'update', 'delete', 'submit',
+  'grade_save', 'grade_finalize',
+  'unlock_marks', 'unlock_attempt',
+  'login', 'password_change'
+);
+CREATE TYPE attempt_status    AS ENUM ('active');
+</code></pre>
+
+    <h2 class="sub">9.2 Core Tables</h2>
+
+    <pre><code>-- ── University Settings (singleton) ──────────────────────────────
+CREATE TABLE university_settings (
+  id                    SERIAL PRIMARY KEY,
+  name                  TEXT NOT NULL,
+  school                TEXT NOT NULL,
+  logo_url              TEXT NOT NULL,
+  logo_scale            NUMERIC(4,2),
+  header_image_url      TEXT,
+  header_image_scale    NUMERIC(4,2),
+  support_email         TEXT,
+  academic_session      TEXT,                       -- e.g. '2025-26'
+  google_drive_folder_id TEXT,
+  google_apps_script_url TEXT,
+  admin_password_hash   TEXT,                       -- bcrypt hash (NOT plain text)
+  min_app_version       BIGINT,                     -- YYYYMMDDHHmm build timestamp
+  dev_mode_enabled      BOOLEAN DEFAULT FALSE,
+  updated_at            TIMESTAMPTZ DEFAULT NOW()
+);
+-- Enforce singleton: only one row allowed (use application logic or trigger)
+
+
+-- ── Programs ─────────────────────────────────────────────────────
+CREATE TABLE programs (
+  id               TEXT PRIMARY KEY,               -- e.g. 'btech-cs'
+  name             TEXT NOT NULL,
+  total_semesters  SMALLINT NOT NULL CHECK (total_semesters BETWEEN 1 AND 20),
+  created_at       TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE program_specializations (
+  id             SERIAL PRIMARY KEY,
+  program_id     TEXT NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+  specialization TEXT NOT NULL,
+  UNIQUE (program_id, specialization)
+);
+
+
+-- ── Faculty ──────────────────────────────────────────────────────
+CREATE TABLE faculty (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  email      TEXT NOT NULL UNIQUE,
+  dept       TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- ── Courses ──────────────────────────────────────────────────────
+CREATE TABLE courses (
+  id               TEXT PRIMARY KEY,
+  code             TEXT NOT NULL,
+  title            TEXT NOT NULL,
+  semester         SMALLINT NOT NULL,
+  program_id       TEXT NOT NULL REFERENCES programs(id),
+  specialization   TEXT NOT NULL,
+  faculty_id       TEXT NOT NULL REFERENCES faculty(id),
+  cia_max_marks    SMALLINT DEFAULT 40,
+  year             TEXT,                           -- academic year e.g. '2025'
+  marksheet_drive_id TEXT,
+  created_at       TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Evaluation components for a course (replaces embedded evaluationScheme[])
+CREATE TABLE evaluation_components (
+  id          SERIAL PRIMARY KEY,
+  course_id   TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  max_marks   SMALLINT NOT NULL,
+  sort_order  SMALLINT DEFAULT 0,
+  UNIQUE (course_id, name)
+);
+
+
+-- ── Students ─────────────────────────────────────────────────────
+CREATE TABLE students (
+  id               TEXT PRIMARY KEY,
+  name             TEXT NOT NULL,
+  prf_id           TEXT NOT NULL UNIQUE,
+  password_hash    TEXT NOT NULL,                  -- bcrypt hash (NOT plain text)
+  program_id       TEXT NOT NULL REFERENCES programs(id),
+  specialization   TEXT NOT NULL,
+  semester         SMALLINT NOT NULL,
+  year             TEXT NOT NULL,
+  created_at       TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- ── Assessment Templates ──────────────────────────────────────────
+CREATE TABLE assessment_templates (
+  id                TEXT PRIMARY KEY,
+  name              TEXT NOT NULL,
+  default_max_score SMALLINT NOT NULL,
+  created_at        TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- ── Assessments ──────────────────────────────────────────────────
+CREATE TABLE assessments (
+  id                  TEXT PRIMARY KEY,
+  course_id           TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  title               TEXT NOT NULL,
+  type                assessment_type NOT NULL,
+  assessment_date     DATE NOT NULL,
+  max_score           NUMERIC(5,2) NOT NULL,
+  status              assessment_status NOT NULL DEFAULT 'draft',
+  time_limit_minutes  SMALLINT,
+  deadline            TIMESTAMPTZ,
+  published           BOOLEAN DEFAULT FALSE,
+  session             TEXT,                        -- e.g. '2025-26'
+  drive_file_id       TEXT,                        -- Questions JSON on Drive
+  pdf_file_id         TEXT,                        -- Question paper PDF on Drive
+  allow_notes_upload  BOOLEAN DEFAULT FALSE,
+  created_at          TIMESTAMPTZ DEFAULT NOW(),
+  updated_at          TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- ── Questions ────────────────────────────────────────────────────
+CREATE TABLE questions (
+  id             SERIAL PRIMARY KEY,
+  assessment_id  TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
+  sort_order     SMALLINT NOT NULL DEFAULT 0,
+  text           TEXT NOT NULL,
+  type           question_type NOT NULL,
+  marks          NUMERIC(4,2) NOT NULL,
+  image_url      TEXT,
+  created_at     TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- MCQ options stored separately for normalisation
+CREATE TABLE question_options (
+  id          SERIAL PRIMARY KEY,
+  question_id INT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+  option_text TEXT NOT NULL,
+  is_correct  BOOLEAN DEFAULT FALSE,
+  sort_order  SMALLINT DEFAULT 0
+);
+
+
+-- ── Submissions ──────────────────────────────────────────────────
+CREATE TABLE submissions (
+  id              BIGSERIAL PRIMARY KEY,
+  assessment_id   TEXT NOT NULL REFERENCES assessments(id),
+  student_id      TEXT NOT NULL REFERENCES students(id),
+  status          submission_status NOT NULL DEFAULT 'in_progress',
+  attempts        SMALLINT NOT NULL DEFAULT 0,
+  started_at      TIMESTAMPTZ,
+  submitted_at    TIMESTAMPTZ,
+  remaining_time  INT,                             -- seconds
+  drive_file_id   TEXT,                            -- typed-answer PDF
+  notes_drive_file_id TEXT,                        -- handwritten notes PDF
+  drive_folder_id TEXT,
+  created_at      TIMESTAMPTZ DEFAULT NOW(),
+  updated_at      TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (assessment_id, student_id)
+);
+
+-- Per-question answers
+CREATE TABLE submission_answers (
+  id            BIGSERIAL PRIMARY KEY,
+  submission_id BIGINT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+  question_id   INT NOT NULL REFERENCES questions(id),
+  answer_text   TEXT,                              -- typed answer
+  option_id     INT REFERENCES question_options(id), -- MCQ selection
+  drive_url     TEXT,                              -- file upload questions
+  UNIQUE (submission_id, question_id)
+);
+
+-- Proctoring violation events
+CREATE TABLE submission_violations (
+  id             BIGSERIAL PRIMARY KEY,
+  submission_id  BIGINT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+  violation_type TEXT NOT NULL CHECK (violation_type IN ('blur', 'paste')),
+  detail         TEXT,
+  occurred_at    TIMESTAMPTZ NOT NULL
+);
+
+
+-- ── Active Attempts ───────────────────────────────────────────────
+CREATE TABLE active_attempts (
+  id            BIGSERIAL PRIMARY KEY,
+  assessment_id TEXT NOT NULL REFERENCES assessments(id),
+  student_id    TEXT NOT NULL REFERENCES students(id),
+  status        attempt_status NOT NULL DEFAULT 'active',
+  started_at    TIMESTAMPTZ NOT NULL,
+  last_saved_at TIMESTAMPTZ NOT NULL,
+  remaining_time INT,
+  UNIQUE (assessment_id, student_id)
+);
+
+-- Draft answers (auto-saved in-progress answers)
+CREATE TABLE active_attempt_answers (
+  id              BIGSERIAL PRIMARY KEY,
+  active_attempt_id BIGINT NOT NULL REFERENCES active_attempts(id) ON DELETE CASCADE,
+  question_id     INT NOT NULL REFERENCES questions(id),
+  answer_text     TEXT,
+  UNIQUE (active_attempt_id, question_id)
+);
+
+
+-- ── Marks ────────────────────────────────────────────────────────
+CREATE TABLE marks (
+  id              BIGSERIAL PRIMARY KEY,
+  assessment_id   TEXT NOT NULL REFERENCES assessments(id),
+  student_id      TEXT NOT NULL REFERENCES students(id),
+  score           NUMERIC(5,2) NOT NULL,
+  status          mark_status NOT NULL DEFAULT 'present',
+  remarks         TEXT,
+  is_finalized    BOOLEAN DEFAULT FALSE,
+  evaluated_by    TEXT REFERENCES faculty(id),
+  evaluated_at    TIMESTAMPTZ,
+  updated_at      TIMESTAMPTZ DEFAULT NOW(),
+  notes_score     NUMERIC(5,2),
+  use_notes_score BOOLEAN DEFAULT FALSE,
+  UNIQUE (assessment_id, student_id)
+);
+
+-- Per-question marks breakdown
+CREATE TABLE mark_question_scores (
+  id          BIGSERIAL PRIMARY KEY,
+  mark_id     BIGINT NOT NULL REFERENCES marks(id) ON DELETE CASCADE,
+  question_id INT NOT NULL REFERENCES questions(id),
+  awarded     NUMERIC(4,2) NOT NULL,
+  UNIQUE (mark_id, question_id)
+);
+
+
+-- ── Audit Logs ────────────────────────────────────────────────────
+CREATE TABLE audit_logs (
+  id          BIGSERIAL PRIMARY KEY,
+  actor_id    TEXT NOT NULL,
+  actor_role  user_role NOT NULL,
+  action      audit_action NOT NULL,
+  entity      TEXT NOT NULL,                       -- table/collection name
+  entity_id   TEXT NOT NULL,
+  summary     TEXT NOT NULL,
+  before_data JSONB,                               -- snapshot before change
+  after_data  JSONB,                               -- snapshot after change
+  metadata    JSONB,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- Audit logs are append-only — handle with GRANT INSERT only (no UPDATE/DELETE)
+</code></pre>
+
+    <h2 class="sub">9.3 Indexes</h2>
+    <pre><code>-- Course lookups
+CREATE INDEX idx_courses_program   ON courses(program_id);
+CREATE INDEX idx_courses_faculty   ON courses(faculty_id);
+
+-- Assessment lookups
+CREATE INDEX idx_assessments_course  ON assessments(course_id);
+CREATE INDEX idx_assessments_status  ON assessments(status);
+
+-- Question ordering
+CREATE INDEX idx_questions_assessment ON questions(assessment_id, sort_order);
+
+-- Submission lookups
+CREATE INDEX idx_submissions_assessment ON submissions(assessment_id);
+CREATE INDEX idx_submissions_student    ON submissions(student_id);
+CREATE INDEX idx_submissions_status     ON submissions(status);
+
+-- Active attempts
+CREATE INDEX idx_active_attempts_assessment ON active_attempts(assessment_id);
+
+-- Marks lookups
+CREATE INDEX idx_marks_assessment ON marks(assessment_id);
+CREATE INDEX idx_marks_student    ON marks(student_id);
+
+-- Audit log time-series queries
+CREATE INDEX idx_audit_created_at ON audit_logs(created_at DESC);
+CREATE INDEX idx_audit_entity     ON audit_logs(entity, entity_id);
+CREATE INDEX idx_audit_actor      ON audit_logs(actor_id, actor_role);
+
+-- Full-text on audit summary
+CREATE INDEX idx_audit_summary_fts ON audit_logs USING gin(to_tsvector('english', summary));
+</code></pre>
+
+    <h2 class="sub">9.4 Key Design Improvements vs. Firestore</h2>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Concern</th>
+            <th>Current Firestore Design</th>
+            <th>Suggested PostgreSQL Design</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Passwords</td>
+            <td>⚠ Plain text in documents</td>
+            <td>bcrypt hashes in <code>password_hash</code> columns</td>
+          </tr>
+          <tr>
+            <td>MCQ options</td>
+            <td>Embedded string array in question</td>
+            <td>
+              Normalised <code>question_options</code> table with <code>is_correct</code> flag
+            </td>
+          </tr>
+          <tr>
+            <td>Answers / marks</td>
+            <td>JSON map (questionId → value)</td>
+            <td>
+              Row-per-answer in <code>submission_answers</code> / <code>mark_question_scores</code>
+            </td>
+          </tr>
+          <tr>
+            <td>Evaluation scheme</td>
+            <td>Embedded array in course document</td>
+            <td>Normalised <code>evaluation_components</code> table</td>
+          </tr>
+          <tr>
+            <td>Proctoring events</td>
+            <td>Array field in submission</td>
+            <td>Dedicated <code>submission_violations</code> table — queryable, indexable</td>
+          </tr>
+          <tr>
+            <td>Draft answers</td>
+            <td>Single JSON map in activeAttempts</td>
+            <td>Row-per-answer in <code>active_attempt_answers</code></td>
+          </tr>
+          <tr>
+            <td>Referential integrity</td>
+            <td>None (NoSQL)</td>
+            <td>FOREIGN KEY constraints on all relationships</td>
+          </tr>
+          <tr>
+            <td>Type safety</td>
+            <td>Enforced only via TS types + Firestore rules</td>
+            <td>Native SQL enum constraints, CHECK constraints</td>
+          </tr>
+          <tr>
+            <td>Composite keys</td>
+            <td>String concatenation <code>assessmentId_studentId</code></td>
+            <td>UNIQUE constraint on two FK columns</td>
+          </tr>
+          <tr>
+            <td>Analytics queries</td>
+            <td>Requires client-side aggregation</td>
+            <td>Native SQL GROUP BY, window functions, CTEs</td>
+          </tr>
+          <tr>
+            <td>Audit log safety</td>
+            <td>Rules block update/delete (but client-enforced)</td>
+            <td>GRANT only INSERT privilege on <code>audit_logs</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ══════════════════════ SECTION 10 ══════════════════════ -->
+    <div class="page-break"></div>
+    <div class="sec-label">Section 10</div>
+    <h1 class="section" id="s10">Firestore vs. PostgreSQL — Comparison</h1>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Dimension</th>
+            <th>Current (Firestore)</th>
+            <th>PostgreSQL Migration</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Data model</td>
+            <td>Document (JSON), schema-free</td>
+            <td>Relational, strict schema</td>
+          </tr>
+          <tr>
+            <td>Real-time updates</td>
+            <td>Built-in (onSnapshot listeners)</td>
+            <td>Requires Supabase Realtime / WebSockets</td>
+          </tr>
+          <tr>
+            <td>Offline support</td>
+            <td>Built-in (persistentLocalCache)</td>
+            <td>Requires custom service worker / cache</td>
+          </tr>
+          <tr>
+            <td>Scaling</td>
+            <td>Auto-scales to millions of docs</td>
+            <td>Requires managed infra (Cloud SQL, Supabase, etc.)</td>
+          </tr>
+          <tr>
+            <td>Complex queries</td>
+            <td>Limited (no joins, no OR, no !=)</td>
+            <td>Full SQL: JOIN, subqueries, CTEs, window functions</td>
+          </tr>
+          <tr>
+            <td>Transactions</td>
+            <td>Firestore atomic batches (500 ops)</td>
+            <td>Full ACID transactions</td>
+          </tr>
+          <tr>
+            <td>Cost model</td>
+            <td>Pay-per-read/write/delete</td>
+            <td>Pay-per-instance/storage</td>
+          </tr>
+          <tr>
+            <td>Security model</td>
+            <td>Firestore rules (document-level)</td>
+            <td>Row-level security (PostgreSQL RLS)</td>
+          </tr>
+          <tr>
+            <td>Full-text search</td>
+            <td>Not supported natively</td>
+            <td>Native with GIN/tsvector</td>
+          </tr>
+          <tr>
+            <td>Migration effort</td>
+            <td>—</td>
+            <td>High — needs API layer rewrite, auth overhaul</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <hr />
+    <p style="text-align: center; color: var(--muted); font-size: 0.8rem">
+      Continuous Assessment Management System &nbsp;·&nbsp; Technical Documentation &nbsp;·&nbsp;
+      March 2026 &nbsp;·&nbsp; Confidential
+    </p>
+  </body>
+</html>

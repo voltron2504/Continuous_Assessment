@@ -59,7 +59,17 @@ const Gateway: React.FC<GatewayProps> = ({
       }
     } catch (error: any) {
       console.error('Auth Error:', error);
-      if (error.code !== 'auth/popup-closed-by-user') {
+      if (error.code === 'auth/popup-closed-by-user') {
+        // User cancelled intentionally; avoid noisy errors.
+      } else if (error.code === 'auth/network-request-failed') {
+        toastError(
+          `Firebase Auth network check failed. Verify internet/VPN and add this domain to Firebase Authorized Domains: ${window.location.hostname}`,
+        );
+      } else if (error.code === 'auth/unauthorized-domain') {
+        toastError(
+          `This domain is not authorized for Google Sign-In. Add ${window.location.hostname} in Firebase Console -> Authentication -> Settings -> Authorized domains.`,
+        );
+      } else {
         toastError('Authentication failed. Please try again.');
       }
     } finally {

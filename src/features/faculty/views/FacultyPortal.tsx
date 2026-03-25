@@ -157,7 +157,8 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
   const handleSaveAssessment = (a: Assessment, q: Question[]) => {
     // Duplicate check: One component type can be generated only once per subject per session
     const isDuplicate = courseAssessments.some(
-      (existing) => existing.type === a.type && existing.id !== a.id && existing.session === a.session,
+      (existing) =>
+        existing.type === a.type && existing.id !== a.id && existing.session === a.session,
     );
 
     if (isDuplicate) {
@@ -844,7 +845,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                     </div>
                     {isMobile ? (
                       <div
-                        className={`flex flex-col p-4 space-y-4 ${isDarkMode ? 'bg-slate-900/50' : 'bg-slate-50/50'}`}
+                        className={`flex flex-col p-4 space-y-4 ${isDarkMode ? 'bg-slate-900/50' : 'bg-slate-50'}`}
                       >
                         {enrolledStudents.length === 0 ? (
                           <div className="text-center text-slate-500 italic p-6">
@@ -908,7 +909,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                         <table className="w-full text-left">
                           <thead>
                             <tr
-                              className={`text-[10px] font-black uppercase tracking-[0.3em] border-b ${isDarkMode ? 'bg-slate-950/60 text-slate-500 border-slate-800' : 'bg-slate-50/50 text-slate-400 border-slate-100'}`}
+                              className={`text-[10px] font-black uppercase tracking-[0.3em] border-b ${isDarkMode ? 'bg-slate-950/60 text-slate-500 border-slate-800' : 'bg-slate-50 text-slate-400 border-slate-100'}`}
                             >
                               <th className="px-6 py-8 w-16">Sr. No.</th>
                               <th className="px-10 py-8">Student Identity</th>
@@ -932,7 +933,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                               enrolledStudents.map((s, idx) => (
                                 <tr
                                   key={s.id}
-                                  className={`transition-colors ${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}
+                                  className={`transition-colors ${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50'}`}
                                 >
                                   <td className="px-6 py-8 font-bold text-slate-500">{idx + 1}</td>
                                   <td className="px-10 py-8">
@@ -1035,7 +1036,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                     </div>
                     {isMobile ? (
                       <div
-                        className={`flex flex-col p-4 space-y-4 ${isDarkMode ? 'bg-slate-900/50' : 'bg-slate-50/50'}`}
+                        className={`flex flex-col p-4 space-y-4 ${isDarkMode ? 'bg-slate-900/50' : 'bg-slate-50'}`}
                       >
                         {enrolledStudents.length === 0 ? (
                           <div className="text-center text-slate-500 italic p-6">
@@ -1077,10 +1078,22 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                 <div className="grid grid-cols-2 gap-2">
                                   {courseAssessments.map((a) => {
                                     const mark = marks[`${a.id}_${s.id}`];
+                                    const isOverflow = mark != null && mark.score > a.maxScore;
                                     return (
                                       <div
                                         key={a.id}
-                                        className={`p-2 rounded-lg border flex justify-between items-center ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-50/50 border-slate-100'}`}
+                                        className={`p-2 rounded-lg border flex justify-between items-center ${
+                                          isOverflow
+                                            ? 'bg-red-50 border-red-300'
+                                            : isDarkMode
+                                              ? 'bg-slate-900 border-slate-800'
+                                              : 'bg-slate-50 border-slate-100'
+                                        }`}
+                                        title={
+                                          isOverflow
+                                            ? `Warning: score ${mark.score} exceeds max ${a.maxScore}`
+                                            : undefined
+                                        }
                                       >
                                         <span
                                           className="text-[9px] font-bold text-slate-500 uppercase truncate pr-2 flex-1"
@@ -1089,9 +1102,18 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                           {a.type}
                                         </span>
                                         <span
-                                          className={`text-xs font-black ${isDarkMode ? 'text-slate-200' : 'text-slate-700'}`}
+                                          className={`text-xs font-black ${
+                                            isOverflow
+                                              ? 'text-red-600'
+                                              : isDarkMode
+                                                ? 'text-slate-200'
+                                                : 'text-slate-700'
+                                          }`}
                                         >
                                           {mark ? mark.score : '-'}
+                                          {isOverflow && (
+                                            <span className="ml-1 text-red-500 text-[8px]">⚠</span>
+                                          )}
                                         </span>
                                       </div>
                                     );
@@ -1107,7 +1129,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                         <table className="w-full text-left">
                           <thead>
                             <tr
-                              className={`text-[10px] font-black uppercase tracking-[0.3em] border-b ${isDarkMode ? 'bg-slate-950/60 text-slate-500 border-slate-800' : 'bg-slate-50/50 text-slate-400 border-slate-100'}`}
+                              className={`text-[10px] font-black uppercase tracking-[0.3em] border-b ${isDarkMode ? 'bg-slate-950/60 text-slate-500 border-slate-800' : 'bg-slate-50 text-slate-400 border-slate-100'}`}
                             >
                               <th className="px-6 py-8 w-16">Sr. No.</th>
                               <th className="px-10 py-8">Candidate Profile</th>
@@ -1132,7 +1154,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                               return (
                                 <tr
                                   key={s.id}
-                                  className={`transition-colors ${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}
+                                  className={`transition-colors ${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50'}`}
                                 >
                                   <td className="px-6 py-8 font-bold text-slate-500">{idx + 1}</td>
                                   <td className="px-10 py-8">
@@ -1158,14 +1180,42 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                   </td>
                                   {courseAssessments.map((a) => {
                                     const mark = marks[`${a.id}_${s.id}`];
+                                    const isOverflow = mark != null && mark.score > a.maxScore;
                                     return (
-                                      <td key={a.id} className="px-6 py-8">
+                                      <td
+                                        key={a.id}
+                                        className={`px-6 py-8 ${isOverflow ? 'bg-red-50/60' : ''}`}
+                                        title={
+                                          isOverflow
+                                            ? `Warning: score ${mark.score} exceeds max ${a.maxScore}`
+                                            : undefined
+                                        }
+                                      >
                                         <div className="flex flex-col">
                                           <span
-                                            className={`text-sm font-black ${isDarkMode ? 'text-slate-200' : 'text-slate-700'}`}
+                                            className={`text-sm font-black ${
+                                              isOverflow
+                                                ? 'text-red-600'
+                                                : isDarkMode
+                                                  ? 'text-slate-200'
+                                                  : 'text-slate-700'
+                                            }`}
                                           >
                                             {mark ? mark.score : '-'}
+                                            {isOverflow && (
+                                              <span
+                                                className="ml-1 text-[10px] text-red-500"
+                                                title={`Exceeds max (${a.maxScore})`}
+                                              >
+                                                ⚠
+                                              </span>
+                                            )}
                                           </span>
+                                          {isOverflow && (
+                                            <span className="text-[8px] font-bold text-red-500 uppercase tracking-wide mt-0.5">
+                                              Max: {a.maxScore}
+                                            </span>
+                                          )}
                                         </div>
                                       </td>
                                     );

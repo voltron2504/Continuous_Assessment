@@ -46,7 +46,6 @@ export default function App() {
     questionsMap,
     attemptExam,
     changePassword,
-    addAuditLog,
     isLoading: isAppContextLoading,
     logout,
   } = useAppContext();
@@ -140,19 +139,6 @@ export default function App() {
 
   const toggleTheme = () => setIsDarkMode(!isDarkMode);
 
-  const writeLoginAudit = async (actor: User) => {
-    await addAuditLog({
-      id: `audit_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      actorId: actor.id || actor.role,
-      actorRole: actor.role,
-      action: 'login',
-      entity: 'auth',
-      entityId: actor.id || actor.role,
-      summary: `${actor.role} login successful`,
-      createdAt: new Date().toISOString(),
-    });
-  };
-
   const handleLogin = async (
     role: Role,
     data: any,
@@ -162,7 +148,6 @@ export default function App() {
       setUser(devRes.user as User);
       setView(devRes.view);
       sessionStorage.setItem('session', JSON.stringify({ user: devRes.user, view: devRes.view }));
-      await writeLoginAudit(devRes.user as User);
       navigate(`/${devRes.view}`);
       return { success: true };
     }
@@ -177,7 +162,6 @@ export default function App() {
         setUser(u);
         setView('admin');
         sessionStorage.setItem('session', JSON.stringify({ user: u, view: 'admin' }));
-        await writeLoginAudit(u);
         navigate('/admin');
         return { success: true };
       }
@@ -189,7 +173,6 @@ export default function App() {
         setUser(u);
         setView('faculty');
         sessionStorage.setItem('session', JSON.stringify({ user: u, view: 'faculty' }));
-        await writeLoginAudit(u);
         navigate('/faculty');
         return { success: true };
       }
@@ -203,7 +186,6 @@ export default function App() {
         setUser(u);
         setView('student');
         sessionStorage.setItem('session', JSON.stringify({ user: u, view: 'student' }));
-        await writeLoginAudit(u);
         navigate('/student');
         return { success: true };
       }

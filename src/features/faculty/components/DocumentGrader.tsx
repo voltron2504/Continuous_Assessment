@@ -84,9 +84,52 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
 
   const contentRef = useRef<HTMLDivElement>(null);
 
+  const sanitizeQuestionMarks = (
+    marksToSanitize: Record<string, number> | undefined,
+    sourceQuestions: Question[],
+  ): Record<string, number> => {
+    if (!marksToSanitize) return {};
+    const validIds = new Set(sourceQuestions.map((q) => String(q.id)));
+    const cleaned: Record<string, number> = {};
+    Object.entries(marksToSanitize).forEach(([key, value]) => {
+      if (!validIds.has(String(key))) return;
+      cleaned[String(key)] = Number(value) || 0;
+    });
+    return cleaned;
+  };
+
+  const computeQuestionTotal = (
+    marksToCompute: Record<string, number>,
+    sourceQuestions: Question[],
+  ): number => {
+    const validIds = new Set(sourceQuestions.map((q) => String(q.id)));
+    return Object.entries(marksToCompute).reduce((sum, [key, value]) => {
+      if (!validIds.has(String(key))) return sum;
+      return sum + (Number(value) || 0);
+    }, 0);
+  };
+
   // Initialize state when student changes
   useEffect(() => {
-    setLocalMarks(submission?.questionMarks || (mark ? { total: mark.score } : {}));
+    const sourceQuestions = questions || [];
+    const hasQuestionStructure = sourceQuestions.length > 0;
+    const sanitizedFromSubmission = sanitizeQuestionMarks(
+      submission?.questionMarks,
+      sourceQuestions,
+    );
+    const sanitizedFromMark = sanitizeQuestionMarks(mark?.questionMarks, sourceQuestions);
+
+    if (hasQuestionStructure) {
+      // For question-based assessments, never hydrate synthetic keys like "total".
+      setLocalMarks(
+        Object.keys(sanitizedFromSubmission).length > 0
+          ? sanitizedFromSubmission
+          : sanitizedFromMark,
+      );
+    } else {
+      // Direct grading mode uses a single local "total" input.
+      setLocalMarks({ total: mark?.score ?? 0 });
+    }
     setAnswers(submission?.answers || {});
     setLocalQuestions(questions || []);
     setTypedPdfDriveId(submission?.driveFileId || null);
@@ -152,21 +195,29 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
     }
   }, [assessment.type, localQuestions, answers]);
 
-  const totalScore = (Object.values(localMarks) as number[]).reduce(
-    (a: number, b: number) => a + (b || 0),
-    0,
-  );
+  const totalScore =
+    localQuestions.length > 0
+      ? computeQuestionTotal(localMarks, localQuestions)
+      : Number(localMarks.total || 0);
   const isFinalized = mark?.isFinalized || false;
 
   const effectiveScore = useNotesScore ? notesScore : totalScore;
 
   const handleSave = (finalize: boolean = false) => {
+    if (effectiveScore > assessment.maxScore) {
+      toastError(
+        `Cannot save. Total score (${effectiveScore}) exceeds max marks (${assessment.maxScore}) for this component.`,
+      );
+      return;
+    }
     if (
       finalize &&
       !window.confirm('Are you sure you want to FINALIZE this evaluation? Marks will be locked.')
     )
       return;
-    onSaveMarks(assessment.id, student.id, localMarks, effectiveScore, finalize, {
+    const marksToPersist =
+      localQuestions.length > 0 ? sanitizeQuestionMarks(localMarks, localQuestions) : {};
+    onSaveMarks(assessment.id, student.id, marksToPersist, effectiveScore, finalize, {
       useNotesScore,
       notesScore,
     });
@@ -599,9 +650,25 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
         )}
 
         <div className="flex gap-2 md:gap-4 items-center w-full lg:w-auto justify-between lg:justify-end">
-          <div className="bg-slate-100 px-3 md:px-4 py-2 rounded-xl text-[10px] font-semibold uppercase tracking-wide border border-slate-200 flex-1 lg:flex-none text-center">
-            Score: <span className="text-primary text-lg ml-1 md:ml-2">{effectiveScore}</span>{' '}
+          <div
+            className={`px-3 md:px-4 py-2 rounded-xl text-[10px] font-semibold uppercase tracking-wide border flex-1 lg:flex-none text-center transition-colors ${
+              effectiveScore > assessment.maxScore
+                ? 'bg-red-50 border-red-300 text-red-700'
+                : 'bg-slate-100 border-slate-200'
+            }`}
+          >
+            Score:{' '}
+            <span
+              className={`text-lg ml-1 md:ml-2 ${effectiveScore > assessment.maxScore ? 'text-red-600 font-black' : 'text-primary'}`}
+            >
+              {effectiveScore}
+            </span>{' '}
             <span className="text-slate-300">/ {assessment.maxScore}</span>
+            {effectiveScore > assessment.maxScore && (
+              <span className="ml-2 text-[8px] text-red-600 font-black uppercase tracking-wider">
+                ⚠ Exceeds Max
+              </span>
+            )}
             {useNotesScore && (
               <span className="ml-1 md:ml-2 text-[8px] text-blue-500 uppercase font-bold hidden sm:inline">
                 (Notes)
@@ -759,6 +826,9 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                   <strong>Subject:</strong> {course.title}
                 </div>
                 <div>
+                  <strong>Course Code:</strong> {course.code || '—'}
+                </div>
+                <div>
                   <strong>Date:</strong> {new Date().toLocaleDateString()}
                 </div>
               </div>
@@ -808,6 +878,17 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
             </section>
 
             <section className="space-y-6">
+              {/* Marks overflow warning */}
+              {effectiveScore > assessment.maxScore && (
+                <div className="flex items-center gap-3 px-5 py-3 bg-red-50 border-2 border-red-300 rounded-2xl text-red-700">
+                  <span className="material-symbols-outlined text-red-500 shrink-0">warning</span>
+                  <p className="text-[11px] font-black uppercase tracking-wide">
+                    Warning: The total graded score ({effectiveScore}) exceeds the maximum allowed
+                    marks ({assessment.maxScore}) for this component. Please review the marks before
+                    saving.
+                  </p>
+                </div>
+              )}
               {/* Task Instructions */}
               {false && (
                 <div className="mb-8 p-6 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 break-inside-avoid">
@@ -881,10 +962,11 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                       className="w-24 border-2 border-slate-300 p-2 text-center font-bold text-xl rounded-lg"
                       value={localMarks['total'] || ''}
                       onChange={(e) => {
-                        setLocalMarks({
-                          ...localMarks,
-                          total: Math.max(0, parseFloat(e.target.value) || 0),
-                        });
+                        const val = Math.max(
+                          0,
+                          Math.min(assessment.maxScore, parseFloat(e.target.value) || 0),
+                        );
+                        setLocalMarks({ ...localMarks, total: val });
                         setIsDirty(true);
                       }}
                     />
@@ -957,10 +1039,11 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                         className={`w-16 border rounded-lg p-1 text-center font-bold ${assessment.type.toLowerCase().includes('quiz') ? 'bg-slate-100 text-slate-500 cursor-not-allowed border-slate-200' : 'border-slate-300 text-slate-800'}`}
                         value={localMarks[q.id] || 0}
                         onChange={(e) => {
-                          setLocalMarks({
-                            ...localMarks,
-                            [q.id]: Math.max(0, parseFloat(e.target.value) || 0),
-                          });
+                          const val = Math.max(
+                            0,
+                            Math.min(q.marks, parseFloat(e.target.value) || 0),
+                          );
+                          setLocalMarks({ ...localMarks, [q.id]: val });
                           setIsDirty(true);
                         }}
                       />

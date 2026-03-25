@@ -6,7 +6,6 @@ import OversightTab from '../components/OversightTab';
 import SettingsTab from '../components/SettingsTab';
 import DataDownloadsTab from '../components/DataDownloadsTab';
 import EntityManagementTab from '../components/EntityManagementTab';
-import ActivityAuditTab from '../components/ActivityAuditTab';
 
 interface AdminPortalProps {
   isDarkMode: boolean;
@@ -17,7 +16,7 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
   const navigate = useNavigate();
   const location = useLocation();
 
-  const { user, settings, students, courses, auditLogs, logout: onLogout } = useAppContext();
+  const { user, settings, students, courses, logout: onLogout } = useAppContext();
 
   const [activeTab, setActiveTab] = useState('Oversight');
   const tabToSlug: Record<string, string> = {
@@ -28,7 +27,6 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
     'Subject Assignment': 'subject-assignment',
     Students: 'students',
     'Data Downloads': 'data-downloads',
-    'Activity Audit': 'activity-audit',
     Settings: 'settings',
   };
 
@@ -86,7 +84,6 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
     { id: 'Subject Assignment', label: 'Subject Assignment', icon: 'assignment_turned_in' },
     { id: 'Students', label: 'Students', icon: 'groups' },
     { id: 'Data Downloads', label: 'Data Downloads', icon: 'download' },
-    { id: 'Activity Audit', label: 'Activity Audit', icon: 'history' },
     { id: 'Settings', label: 'Settings', icon: 'settings' },
   ];
 
@@ -278,11 +275,11 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
           {activeTab === 'Settings' && <SettingsTab isDarkMode={isDarkMode} />}
 
           {activeTab === 'Data Downloads' && (
-            <DataDownloadsTab isDarkMode={isDarkMode} viewCourses={viewCourses} viewSession={viewFilter.session} />
-          )}
-
-          {activeTab === 'Activity Audit' && (
-            <ActivityAuditTab isDarkMode={isDarkMode} auditLogs={auditLogs} />
+            <DataDownloadsTab
+              isDarkMode={isDarkMode}
+              viewCourses={viewCourses}
+              viewSession={viewFilter.session}
+            />
           )}
 
           {[

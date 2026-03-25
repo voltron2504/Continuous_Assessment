@@ -24,9 +24,6 @@ import {
   Mark,
   AssessmentTemplate,
   ActiveAttempt,
-  AuditLog,
-  AuditAction,
-  AuditActorRole,
 } from '../types/types';
 
 interface AppContextType {
@@ -50,7 +47,6 @@ interface AppContextType {
   submissions: any[];
   activeAttempts: ActiveAttempt[];
   marks: any[];
-  auditLogs: AuditLog[];
 
   // Derived Maps
   submissionsMap: Record<string, Submission>;
@@ -116,7 +112,6 @@ interface AppContextType {
   deleteSubmission: (id: string, skip?: boolean) => Promise<void>;
   updateMarks: (item: any, skip?: boolean) => Promise<void>;
   deleteMark: (id: string, skip?: boolean) => Promise<void>;
-  addAuditLog: (item: AuditLog, skip?: boolean) => Promise<void>;
 
   setStudents: (data: Student[]) => void;
   setAssessments: (data: Assessment[]) => void;
@@ -148,7 +143,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [activeAttempts, setActiveAttempts] = useState<ActiveAttempt[]>([]);
   const [marks, setMarks] = useState<any[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
   const seededCollectionsRef = useRef<Set<string>>(new Set());
 
@@ -212,7 +206,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setupCollection('submissions', setSubmissions, []),
       setupCollection('activeAttempts', setActiveAttempts, []),
       setupCollection('marks', setMarks, []),
-      setupCollection('auditLogs', setAuditLogs, []),
     ];
     return () => unsubs.forEach((u) => u());
   }, [isLoggedIn]);
@@ -291,7 +284,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const submissionActions = wrapFirestore('submissions', setSubmissions);
   const activeAttemptActions = wrapFirestore('activeAttempts', setActiveAttempts);
   const markActions = wrapFirestore('marks', setMarks);
-  const auditActions = wrapFirestore('auditLogs', setAuditLogs);
 
   const submissionsMap = useMemo(
     () => submissions.reduce((acc, s) => ({ ...acc, [s.id]: s }), {}),
@@ -312,53 +304,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       settingsList.find((s) => s.id === INITIAL_SETTINGS.id) || settingsList[0] || INITIAL_SETTINGS,
     [settingsList],
   );
-
-  const getActorRole = (): AuditActorRole => {
-    if (user?.role === 'admin' || user?.role === 'faculty' || user?.role === 'student')
-      return user.role;
-    if (view === 'admin' || view === 'faculty' || view === 'student') return view;
-    return 'system';
-  };
-
-  const redactAuditPayload = (value: Record<string, any> | null | undefined) => {
-    if (!value) return null;
-    const clone = { ...value };
-    delete clone.password;
-    delete clone.adminPassword;
-    return clone;
-  };
-
-  const logAudit = async (
-    action: AuditAction,
-    entity: string,
-    entityId: string,
-    summary: string,
-    before?: Record<string, any> | null,
-    after?: Record<string, any> | null,
-    metadata?: Record<string, any>,
-  ) => {
-    try {
-      const now = new Date().toISOString();
-      const id = `audit_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const actorId = user?.id || 'system';
-      const payload: AuditLog = {
-        id,
-        actorId,
-        actorRole: getActorRole(),
-        action,
-        entity,
-        entityId,
-        summary,
-        metadata,
-        before: redactAuditPayload(before),
-        after: redactAuditPayload(after),
-        createdAt: now,
-      };
-      await auditActions.add(payload);
-    } catch (error) {
-      captureError(error, { source: 'audit.log', action, entity, entityId });
-    }
-  };
 
   const normalizeMarkPayload = (
     markId: string,
@@ -403,7 +348,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     submissions,
     activeAttempts,
     marks,
-    auditLogs,
     submissionsMap,
     activeAttemptsMap,
     questionsMap,
@@ -414,38 +358,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setUser(null);
       sessionStorage.removeItem('session');
     },
-    addAuditLog: auditActions.add,
     updateAdminPassword: async (p: string) => {
-      const before = { adminPassword: activeSettings.adminPassword ? '***' : '' };
       const normalizedSettings = {
         ...activeSettings,
         id: activeSettings.id || INITIAL_SETTINGS.id,
         adminPassword: p,
       };
       await settingsActions.update(normalizedSettings);
-      await logAudit(
-        'password_change',
-        'settings',
-        normalizedSettings.id,
-        'Admin PIN updated',
-        before,
-        { adminPassword: '***' },
-      );
     },
     saveAssessment: async (a: Assessment, qs: Question[]) => {
       await assessmentActions.add(a);
       await questionActions.add({ id: a.id, questions: qs });
-      await logAudit('create', 'assessment', a.id, `Assessment created: ${a.title}`, null, a, {
-        questionCount: qs.length,
-      });
     },
     editAssessment: async (a: Assessment, qs: Question[]) => {
-      const before = assessments.find((item: Assessment) => item.id === a.id) || null;
       await assessmentActions.update(a);
       await questionActions.update({ id: a.id, questions: qs });
-      await logAudit('update', 'assessment', a.id, `Assessment updated: ${a.title}`, before, a, {
-        questionCount: qs.length,
-      });
     },
     saveMarks: async (
       aId: string,
@@ -456,29 +383,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       gradingMeta?: { notesScore?: number; useNotesScore?: boolean },
     ) => {
       const markId = `${aId}_${sId}`;
-      const before = marks.find((m: any) => m.id === markId) || null;
+      const assessment = assessments.find((a: any) => a.id === aId);
+      const maxScore = Number(assessment?.maxScore ?? total ?? 0);
+      const assessmentQuestions = (questionsMap[aId] || []) as Question[];
+
+      let sanitizedQuestionMarks: Record<string, number> = {};
+      if (assessmentQuestions.length > 0 && qMarks && typeof qMarks === 'object') {
+        const questionById = new Map(assessmentQuestions.map((q) => [String(q.id), q]));
+        Object.entries(qMarks as Record<string, number>).forEach(([rawKey, rawValue]) => {
+          const key = String(rawKey);
+          const q = questionById.get(key);
+          if (!q) return;
+          const numericValue = Number(rawValue) || 0;
+          sanitizedQuestionMarks[key] = Math.max(0, Math.min(Number(q.marks || 0), numericValue));
+        });
+      }
+
+      const computedQuestionTotal = Object.values(sanitizedQuestionMarks).reduce(
+        (sum, value) => sum + (Number(value) || 0),
+        0,
+      );
+      const rawScore = assessmentQuestions.length > 0 ? computedQuestionTotal : Number(total || 0);
+      const safeScore = Math.max(0, Math.min(maxScore, rawScore));
+
       const payload = normalizeMarkPayload(
         markId,
         aId,
         sId,
-        qMarks,
-        total,
+        sanitizedQuestionMarks,
+        safeScore,
         isFinalized,
         gradingMeta,
       );
       await markActions.update(payload);
-      await logAudit(
-        isFinalized ? 'grade_finalize' : 'grade_save',
-        'mark',
-        markId,
-        `Marks ${isFinalized ? 'finalized' : 'saved'} for student ${sId}`,
-        before,
-        payload,
-        {
-          assessmentId: aId,
-          studentId: sId,
-        },
-      );
     },
     attemptExam: async (
       aId: string,
@@ -508,15 +445,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         submittedAt: new Date().toISOString(),
       };
       await submissionActions.update(payload);
-      await logAudit(
-        'submit',
-        'submission',
-        id,
-        `Assessment submitted by student ${sId}`,
-        before,
-        payload,
-        { assessmentId: aId },
-      );
 
       // Keep submit UX instant: sync typed-answer PDF in the background and patch driveFileId once ready.
       void (async () => {
@@ -601,18 +529,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
 
         const markId = `${aId}_${sId}`;
-        const beforeMark = marks.find((m: any) => m.id === markId) || null;
         const markPayload = normalizeMarkPayload(markId, aId, sId, questionMarks, total, true);
         await markActions.update(markPayload);
-        await logAudit(
-          'grade_finalize',
-          'mark',
-          markId,
-          `Auto-evaluated quiz for student ${sId}`,
-          beforeMark,
-          markPayload,
-          { assessmentId: aId, studentId: sId, gradingMode: 'auto-quiz' },
-        );
       }
     },
     startExamAttempt: (aId: string, sId: string, initialRemainingTime?: number) => {
@@ -666,16 +584,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         existing.answers && typeof existing.answers === 'object' ? existing.answers : {};
       const previousRemainingTime =
         typeof existing.remainingTime === 'number' ? existing.remainingTime : undefined;
-      const finalReason = reason || 'Offline reopen request approved by faculty/admin.';
       const nowMs = Date.now();
-      const now = new Date(nowMs).toISOString();
-      const auditId = `audit_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
 
       const batch = writeBatch(db);
       const submissionRef = doc(collection(db, 'submissions'), submissionId);
       const activeAttemptRef = doc(collection(db, 'activeAttempts'), submissionId);
       const markRef = doc(collection(db, 'marks'), submissionId);
-      const auditRef = doc(collection(db, 'auditLogs'), auditId);
 
       const unlockedSubmission: Record<string, any> = {
         attempts: 0,
@@ -688,7 +602,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         remainingTime: previousRemainingTime,
       };
 
-      batch.set(submissionRef, unlockedSubmission, { merge: true });
+      batch.set(submissionRef, cleanUndefined(unlockedSubmission), { merge: true });
       batch.set(
         activeAttemptRef,
         {
@@ -704,181 +618,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         { merge: true },
       );
       batch.delete(markRef);
-      batch.set(auditRef, {
-        id: auditId,
-        actorId: user?.id || 'system',
-        actorRole: getActorRole(),
-        action: 'unlock_attempt',
-        entity: 'submission',
-        entityId: submissionId,
-        summary: `Submission unlocked for student ${sId}`,
-        metadata: {
-          assessmentId: aId,
-          studentId: sId,
-          reason: finalReason,
-          actorName: user?.name || '',
-        },
-        before: existing,
-        after: { ...existing, ...unlockedSubmission },
-        createdAt: now,
-      });
 
       await batch.commit();
     },
     changePassword: async (newPass: string) => {
-      const before = user ? { id: user.id, password: '***' } : null;
       await studentActions.update({ ...user, password: newPass });
-      await logAudit(
-        'password_change',
-        'student',
-        user?.id || 'unknown',
-        'Student password changed',
-        before,
-        { id: user?.id, password: '***' },
-      );
     },
 
     updateSettings: async (item: any, skip = false) => {
       if (!skip && !isSettingsHydrated) {
         throw new Error('Settings are not fully synchronized yet. Please retry in a moment.');
       }
-
-      const before = activeSettings;
       const normalizedSettings = {
         ...activeSettings,
         ...(item || {}),
         id: item?.id || activeSettings.id || INITIAL_SETTINGS.id,
       };
       await settingsActions.update(normalizedSettings, skip);
-      await logAudit(
-        'update',
-        'settings',
-        normalizedSettings.id,
-        'System settings updated',
-        before,
-        normalizedSettings,
-      );
     },
-    addProgram: async (item: any, skip = false) => {
-      await programActions.add(item, skip);
-      await logAudit('create', 'program', item.id, `Program created: ${item.name}`, null, item);
-    },
-    updateProgram: async (item: any, skip = false) => {
-      const before = programs.find((p: any) => p.id === item.id) || null;
-      await programActions.update(item, skip);
-      await logAudit('update', 'program', item.id, `Program updated: ${item.name}`, before, item);
-    },
-    deleteProgram: async (id: string, skip = false) => {
-      const before = programs.find((p: any) => p.id === id) || null;
-      await programActions.remove(id, skip);
-      await logAudit('delete', 'program', id, 'Program deleted', before, null);
-    },
-    addFaculty: async (item: any, skip = false) => {
-      await facultyActions.add(item, skip);
-      await logAudit('create', 'faculty', item.id, `Faculty created: ${item.name}`, null, item);
-    },
-    updateFaculty: async (item: any, skip = false) => {
-      const before = faculty.find((f: any) => f.id === item.id) || null;
-      await facultyActions.update(item, skip);
-      await logAudit('update', 'faculty', item.id, `Faculty updated: ${item.name}`, before, item);
-    },
-    deleteFaculty: async (id: string, skip = false) => {
-      const before = faculty.find((f: any) => f.id === id) || null;
-      await facultyActions.remove(id, skip);
-      await logAudit('delete', 'faculty', id, 'Faculty deleted', before, null);
-    },
-    addCourse: async (item: any, skip = false) => {
-      await courseActions.add(item, skip);
-      await logAudit('create', 'course', item.id, `Course created: ${item.code}`, null, item);
-    },
-    updateCourse: async (item: any, skip = false) => {
-      const before = courses.find((c: any) => c.id === item.id) || null;
-      await courseActions.update(item, skip);
-      await logAudit('update', 'course', item.id, `Course updated: ${item.code}`, before, item);
-    },
-    deleteCourse: async (id: string, skip = false) => {
-      const before = courses.find((c: any) => c.id === id) || null;
-      await courseActions.remove(id, skip);
-      await logAudit('delete', 'course', id, 'Course deleted', before, null);
-    },
-    addStudents: async (items: any[], skip = false) => {
-      await studentActions.addMany(items, skip);
-      for (const item of items) {
-        await logAudit('create', 'student', item.id, `Student created: ${item.name}`, null, item);
-      }
-    },
-    updateStudent: async (item: any, skip = false) => {
-      const before = students.find((s: any) => s.id === item.id) || null;
-      await studentActions.update(item, skip);
-      await logAudit('update', 'student', item.id, `Student updated: ${item.name}`, before, item);
-    },
-    deleteStudent: async (id: string, skip = false) => {
-      const before = students.find((s: any) => s.id === id) || null;
-      await studentActions.remove(id, skip);
-      await logAudit('delete', 'student', id, 'Student deleted', before, null);
-    },
+    addProgram: (item: any, skip = false) => programActions.add(item, skip),
+    updateProgram: (item: any, skip = false) => programActions.update(item, skip),
+    deleteProgram: (id: string, skip = false) => programActions.remove(id, skip),
+    addFaculty: (item: any, skip = false) => facultyActions.add(item, skip),
+    updateFaculty: (item: any, skip = false) => facultyActions.update(item, skip),
+    deleteFaculty: (id: string, skip = false) => facultyActions.remove(id, skip),
+    addCourse: (item: any, skip = false) => courseActions.add(item, skip),
+    updateCourse: (item: any, skip = false) => courseActions.update(item, skip),
+    deleteCourse: (id: string, skip = false) => courseActions.remove(id, skip),
+    addStudents: (items: any[], skip = false) => studentActions.addMany(items, skip),
+    updateStudent: (item: any, skip = false) => studentActions.update(item, skip),
+    deleteStudent: (id: string, skip = false) => studentActions.remove(id, skip),
     addTemplate: templateActions.add,
     deleteTemplate: templateActions.remove,
-    addAssessment: async (item: any, skip = false) => {
-      await assessmentActions.add(item, skip);
-      await logAudit(
-        'create',
-        'assessment',
-        item.id,
-        `Assessment created: ${item.title || item.id}`,
-        null,
-        item,
-      );
-    },
-    updateAssessment: async (item: any, skip = false) => {
-      const before = assessments.find((a: any) => a.id === item.id) || null;
-      await assessmentActions.update(item, skip);
-      await logAudit(
-        'update',
-        'assessment',
-        item.id,
-        `Assessment updated: ${item.title || item.id}`,
-        before,
-        item,
-      );
-    },
-    deleteAssessment: async (id: string, skip = false) => {
-      const before = assessments.find((a: any) => a.id === id) || null;
-      await assessmentActions.remove(id, skip);
-      await logAudit('delete', 'assessment', id, 'Assessment deleted', before, null);
-    },
+    addAssessment: (item: any, skip = false) => assessmentActions.add(item, skip),
+    updateAssessment: (item: any, skip = false) => assessmentActions.update(item, skip),
+    deleteAssessment: (id: string, skip = false) => assessmentActions.remove(id, skip),
     addQuestions: questionActions.add,
     updateQuestions: questionActions.update,
     deleteQuestions: questionActions.remove,
-    updateSubmissions: async (item: any, skip = false) => {
-      const before = submissions.find((s: any) => s.id === item.id) || null;
-      await submissionActions.update(item, skip);
-      await logAudit('update', 'submission', item.id, 'Submission updated', before, item);
-    },
-    deleteSubmission: async (id: string, skip = false) => {
-      const before = submissions.find((s: any) => s.id === id) || null;
-      await submissionActions.remove(id, skip);
-      await logAudit('delete', 'submission', id, 'Submission deleted', before, null);
-    },
-    updateMarks: async (item: any, skip = false) => {
-      const before = marks.find((m: any) => m.id === item.id) || null;
-      await markActions.update(item, skip);
-      const action: AuditAction =
-        before?.isFinalized && item?.isFinalized === false ? 'unlock_marks' : 'update';
-      await logAudit(
-        action,
-        'mark',
-        item.id,
-        action === 'unlock_marks' ? 'Finalized mark unlocked' : 'Mark updated',
-        before,
-        item,
-      );
-    },
-    deleteMark: async (id: string, skip = false) => {
-      const before = marks.find((m: any) => m.id === id) || null;
-      await markActions.remove(id, skip);
-      await logAudit('delete', 'mark', id, 'Mark deleted', before, null);
-    },
+    updateSubmissions: (item: any, skip = false) => submissionActions.update(item, skip),
+    deleteSubmission: (id: string, skip = false) => submissionActions.remove(id, skip),
+    updateMarks: (item: any, skip = false) => markActions.update(item, skip),
+    deleteMark: (id: string, skip = false) => markActions.remove(id, skip),
     setStudents,
     setAssessments,
     setQuestions,

@@ -127,6 +127,11 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       timerRef.current = null;
     }
 
+    // GUARD: Ensure refs are set before using
+    // NOTE: Callers must update answersRef/timeLeftRef whenever answers/timeLeft change.
+    if (!answersRef.current) return;
+    if (typeof timeLeftRef.current === 'undefined') return;
+
     const subId = `${activeAssessment.id}_${user.id}`;
     const existingSub = submissions[subId];
     const currentAttempts = existingSub?.attempts ?? 0;
@@ -695,19 +700,27 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   useEffect(() => {
     if (!activeAssessment || !user?.id) return;
 
+    // Uses refs (not reactive state) so this effect only re-runs when the exam
+    // session changes — NOT on every timer tick or keystroke.
     const persistDraft = () => {
-      const signature = `${JSON.stringify(answers)}::${timeLeft ?? 'null'}`;
+      // GUARD: Ensure refs are set before using
+      // NOTE: Callers must update answersRef/timeLeftRef whenever answers/timeLeft change.
+      if (!answersRef.current) return;
+      if (typeof timeLeftRef.current === 'undefined') return;
+      const signature = `${JSON.stringify(answersRef.current)}::${timeLeftRef.current ?? 'null'}`;
       if (signature === autosaveSignatureRef.current) return;
       autosaveSignatureRef.current = signature;
-      saveExamAttemptDraft(activeAssessment.id, user.id, answers, timeLeft ?? undefined);
+      saveExamAttemptDraft(
+        activeAssessment.id,
+        user.id,
+        answersRef.current,
+        timeLeftRef.current ?? undefined,
+      );
     };
 
-    const interval = setInterval(persistDraft, 15000);
+    const interval = setInterval(persistDraft, 30000);
 
-    const handleBeforeUnload = () => {
-      persistDraft();
-    };
-
+    const handleBeforeUnload = () => persistDraft();
     const handleVisibilitySave = () => {
       if (document.hidden) persistDraft();
     };
@@ -717,11 +730,12 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
     return () => {
       clearInterval(interval);
-      persistDraft();
+      // No persistDraft() here — beforeunload handles browser close,
+      // visibilitychange handles tab switch, handleFinishExam handles exam end.
       window.removeEventListener('beforeunload', handleBeforeUnload);
       document.removeEventListener('visibilitychange', handleVisibilitySave);
     };
-  }, [activeAssessment, activeAssessment?.id, user?.id, answers, timeLeft, saveExamAttemptDraft]);
+  }, [activeAssessment?.id, user?.id, saveExamAttemptDraft]);
 
   useEffect(() => {
     const handleVisibilityChange = () => {
