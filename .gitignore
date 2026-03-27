@@ -1,3 +1,12 @@
+# Environment files — never commit credentials
+.env
+.env.production
+.env.development
+.env.app-v1
+.env.app-v2
+.env.local
+.env.*.local
+
 # Logs
 logs
 *.log

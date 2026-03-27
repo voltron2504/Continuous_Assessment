@@ -5,6 +5,8 @@ import App from './App';
 import { AppProvider } from './shared/context/AppContext';
 import { Toaster } from 'react-hot-toast';
 import { initErrorLogging, captureError } from './shared/utils/errorLogger';
+import ErrorBoundary from './shared/components/ErrorBoundary';
+import OfflineBanner from './shared/components/OfflineBanner';
 
 import './shared/styles/tailwind.generated.css';
 import './shared/styles/mobile.css';
@@ -35,18 +37,21 @@ window.addEventListener('unhandledrejection', (event) => {
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <AppProvider>
-        <App />
-        <Toaster
-          position="top-right"
-          toastOptions={{
-            style: { fontSize: '0.85rem' },
-            success: { duration: 2500 },
-            error: { duration: 3500 },
-          }}
-        />
-      </AppProvider>
-    </HashRouter>
+    <ErrorBoundary boundaryName="Application" onRecover={() => window.location.replace('/')}>  
+      <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AppProvider>
+          <OfflineBanner />
+          <App />
+          <Toaster
+            position="top-right"
+            toastOptions={{
+              style: { fontSize: '0.85rem' },
+              success: { duration: 2500 },
+              error: { duration: 3500 },
+            }}
+          />
+        </AppProvider>
+      </HashRouter>
+    </ErrorBoundary>
   </React.StrictMode>,
 );

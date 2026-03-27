@@ -73,6 +73,7 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
     submission?.driveFileId || null,
   );
   const [isGeneratingTypedPdf, setIsGeneratingTypedPdf] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Notes Score Feature
   const [notesScore, setNotesScore] = useState<number>(mark?.notesScore || 0);
@@ -203,7 +204,8 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
 
   const effectiveScore = useNotesScore ? notesScore : totalScore;
 
-  const handleSave = (finalize: boolean = false) => {
+  const handleSave = async (finalize: boolean = false) => {
+    if (isSaving) return;
     if (effectiveScore > assessment.maxScore) {
       toastError(
         `Cannot save. Total score (${effectiveScore}) exceeds max marks (${assessment.maxScore}) for this component.`,
@@ -215,14 +217,21 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
       !window.confirm('Are you sure you want to FINALIZE this evaluation? Marks will be locked.')
     )
       return;
-    const marksToPersist =
-      localQuestions.length > 0 ? sanitizeQuestionMarks(localMarks, localQuestions) : {};
-    onSaveMarks(assessment.id, student.id, marksToPersist, effectiveScore, finalize, {
-      useNotesScore,
-      notesScore,
-    });
-    setIsDirty(false);
-    toastSuccess('Marks saved successfully.');
+    setIsSaving(true);
+    try {
+      const marksToPersist =
+        localQuestions.length > 0 ? sanitizeQuestionMarks(localMarks, localQuestions) : {};
+      await onSaveMarks(assessment.id, student.id, marksToPersist, effectiveScore, finalize, {
+        useNotesScore,
+        notesScore,
+      });
+      setIsDirty(false);
+      toastSuccess('Marks saved successfully.');
+    } catch {
+      toastError('Failed to save marks. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -678,9 +687,14 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
           <div className="flex gap-2 shrink-0">
             <button
               onClick={() => handleSave(true)}
-              className="bg-slate-900 text-white px-4 md:px-6 py-2 rounded-xl font-semibold text-[10px] md:text-xs uppercase tracking-wide shadow-lg hover:scale-105 transition-all"
+              disabled={isSaving}
+              className={`px-4 md:px-6 py-2 rounded-xl font-semibold text-[10px] md:text-xs uppercase tracking-wide shadow-lg transition-all ${
+                isSaving
+                  ? 'bg-slate-400 text-white cursor-not-allowed'
+                  : 'bg-slate-900 text-white hover:scale-105'
+              }`}
             >
-              Save
+              {isSaving ? 'Saving…' : 'Save'}
             </button>
           </div>
         </div>

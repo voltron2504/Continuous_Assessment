@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Role, UniversitySettings } from '../../../shared/types/types';
+import { APP_VERSION } from '../../../shared/types/types';
+import { CHANGELOG } from '../../../shared/constants/changelog';
 import { DevGatewayUI } from '../../../shared/components/DevUI';
 import { googleSignIn } from '../services/authService';
 import { toastError } from '../../../shared/utils/toast';
@@ -28,6 +30,7 @@ const Gateway: React.FC<GatewayProps> = ({
   const [errorType, setErrorType] = useState<string | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [showInfoTooltip, setShowInfoTooltip] = useState(false);
+  const [showChangelogModal, setShowChangelogModal] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   // Auto-select tab based on pending route from URL
@@ -339,28 +342,47 @@ const Gateway: React.FC<GatewayProps> = ({
               </div>
             </div>
 
-            {/* Info Icon with Tooltip - Top Right */}
-            <div className="absolute top-4 right-4 z-20">
+            {/* Bottom Bar: Version & Info Icon */}
+            <div className="absolute bottom-4 left-0 right-0 flex justify-center items-center gap-2">
+              <span className="text-[10px] font-bold text-black tracking-widest uppercase">
+                {CHANGELOG[0]?.version || 'v1.0'}
+                {APP_VERSION > 0 && (
+                  <span className="ml-1 opacity-70">· build {APP_VERSION}</span>
+                )}
+              </span>
+
+              {/* Info Icon with Tooltip */}
               <div className="relative">
                 <button
                   onClick={() => setShowInfoTooltip(!showInfoTooltip)}
                   onBlur={() => setTimeout(() => setShowInfoTooltip(false), 200)}
-                  className={`size-8 rounded-full flex items-center justify-center transition-all duration-300 ${showInfoTooltip ? 'bg-teal-500 text-white' : 'bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-600'}`}
+                  className={`size-5 rounded-full flex items-center justify-center transition-all duration-300 ${showInfoTooltip ? 'bg-teal-500 text-white' : 'bg-slate-200 text-slate-500 hover:bg-slate-300'}`}
                 >
-                  <span className="material-symbols-outlined text-lg">info</span>
+                  <span className="material-symbols-outlined text-[12px]">info</span>
                 </button>
                 {showInfoTooltip && (
-                  <div className="absolute top-10 right-0 w-64 p-4 rounded-xl bg-white shadow-xl border border-slate-100 animate-fade-in z-50">
-                    <p className="text-[10px] text-slate-400 font-medium mb-2">
-                      Need Technical Assistance?
-                    </p>
+                  <div className="absolute bottom-8 left-1/2 -translate-x-1/2 w-64 p-4 rounded-xl bg-white shadow-2xl border border-slate-100 animate-fade-in z-50 text-left">
+                    <p className="text-[10px] text-slate-400 font-medium mb-2">Need Technical Assistance?</p>
                     <a
                       href={`mailto:${settings.supportEmail || 'admin@niu.edu'}`}
-                      className="text-teal-500 font-bold text-xs hover:underline block mb-3"
+                      className="text-teal-500 font-bold text-xs hover:underline block mb-4"
                     >
                       {settings.supportEmail || 'admin@niu.edu'}
                     </a>
-                    <div className="pt-3 border-t border-slate-100">
+                    
+                    <button
+                      onMouseDown={(e) => {
+                        // use onMouseDown instead of onClick so it fires before onBlur of the info button
+                        e.stopPropagation();
+                        setShowInfoTooltip(false);
+                        setShowChangelogModal(true);
+                      }}
+                      className="block text-[11px] font-bold text-black hover:underline mt-1 text-left w-full"
+                    >
+                      Bug fixes {CHANGELOG[0]?.version || 'v1.0'}
+                    </button>
+
+                    <div className="pt-3 mt-4 border-t border-slate-100">
                       <p className="text-[9px] font-black tracking-[0.2em] uppercase text-slate-300">
                         Developed by Naman Soni
                       </p>
@@ -372,6 +394,60 @@ const Gateway: React.FC<GatewayProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Changelog Modal */}
+      {showChangelogModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-6">
+          <div 
+            className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm animate-fade-in" 
+            onClick={() => setShowChangelogModal(false)}
+          />
+          <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl animate-fade-in overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="relative flex items-center p-4 border-b border-slate-100 bg-slate-50/80 backdrop-blur-md">
+              <button 
+                onClick={() => setShowChangelogModal(false)}
+                className="size-8 flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 transition-colors z-10"
+                aria-label="Close"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+              <h3 className="text-sm font-bold text-slate-700 uppercase tracking-widest absolute left-1/2 -translate-x-1/2">
+                Release Notes
+              </h3>
+            </div>
+            
+            <div className="p-6 overflow-y-auto bg-white/50">
+                {CHANGELOG.map((entry, i) => (
+                  <div key={entry.version}>
+                    {i === 0 && (
+                      <div className="flex items-center gap-3 mb-4">
+                        <span className="px-3 py-1.5 text-[10px] font-black uppercase tracking-widest bg-teal-500 text-white rounded-full shadow-sm shadow-teal-500/20">
+                          Latest — {entry.version}
+                        </span>
+                        <span className="text-xs text-slate-400 font-medium">{entry.date}</span>
+                      </div>
+                    )}
+                    {i > 0 && (
+                      <div className="flex items-center gap-3 mb-3 mt-8">
+                        <span className="text-sm font-bold text-slate-700 tracking-wide">{entry.version}</span>
+                        <span className="text-[10px] uppercase tracking-widest font-black text-slate-300">{entry.date}</span>
+                      </div>
+                    )}
+                    <ul className="space-y-2">
+                      {entry.fixes.map((fix, j) => (
+                        <li key={j} className="flex items-start gap-3 bg-slate-50 text-slate-600 p-3 rounded-xl border border-slate-100">
+                          <span className="material-symbols-outlined text-teal-500 text-[16px] mt-0.5 flex-shrink-0">task_alt</span>
+                          <span className="text-[13px] leading-relaxed font-medium">{fix}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {i < CHANGELOG.length - 1 && <div className="mt-8 border-t-2 border-dashed border-slate-100" />}
+                  </div>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Inline Styles - Simplified for performance */}
       <style>{`

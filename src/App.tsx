@@ -6,6 +6,7 @@ const FacultyPortal = React.lazy(() => import('./features/faculty/views/FacultyP
 const StudentPortal = React.lazy(() => import('./features/student/views/StudentPortal'));
 import SplashScreen from './shared/components/SplashScreen';
 import ErrorBoundary from './shared/components/ErrorBoundary';
+import NotFoundPage from './shared/components/NotFoundPage';
 import bcrypt from 'bcryptjs';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { handleDevLogin } from './shared/utils/devMode';
@@ -199,7 +200,16 @@ export default function App() {
     navigate('/');
   };
 
-  if (isAppContextLoading) return null;
+  if (isAppContextLoading) {
+    return (
+      <SplashScreen
+        onComplete={() => {}}
+        universityName={settings.name || 'Continuous Assessment Portal'}
+        logoUrl={settings.logoUrl}
+        logoPreloaded={preloadedData.logoReady}
+      />
+    );
+  }
 
   return (
     <div className={`min-h-screen ${isDarkMode ? 'dark bg-slate-900' : 'bg-slate-50'}`}>
@@ -289,7 +299,7 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         )}
       </Suspense>

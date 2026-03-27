@@ -54,13 +54,13 @@ try {
       tabManager: persistentMultipleTabManager(),
     }),
   });
-  console.info('[Firestore] Persistent cache enabled (multi-tab).');
+  if (import.meta.env.DEV) console.info('[Firestore] Persistent cache enabled (multi-tab).');
 } catch (err) {
   persistenceEnabled = false;
   db = initializeFirestore(app, {
     localCache: memoryLocalCache(),
   });
-  console.warn('[Firestore] Persistent cache unavailable. Using memory cache.', err);
+  if (import.meta.env.DEV) console.warn('[Firestore] Persistent cache unavailable. Using memory cache.', err);
 }
 
 // Keep this export for compatibility with existing callers.

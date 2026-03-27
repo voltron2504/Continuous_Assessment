@@ -98,7 +98,7 @@ export const syncFile = async (
       );
     }
 
-    console.log(`Syncing ${fileName} to Google Drive (via Apps Script)...`);
+    if (import.meta.env.DEV) console.log(`Syncing ${fileName} to Google Drive (via Apps Script)...`);
     const base64Data = await toBase64(file);
 
     const response = await fetch(scriptUrl, {
@@ -132,7 +132,7 @@ export const syncFile = async (
     }
 
     if (data?.status === 'success' && data?.fileId) {
-      console.log(`Sync Successful. Drive File ID: ${data.fileId}`);
+      if (import.meta.env.DEV) console.log(`Sync Successful. Drive File ID: ${data.fileId}`);
       return data.fileId;
     }
 
@@ -247,7 +247,7 @@ export const deleteAssessmentFolder = async (path: string[], scriptUrl: string):
   }
 
   try {
-    console.log(`Deleting Drive folder at path: ${path.join(' > ')}`);
+    if (import.meta.env.DEV) console.log(`Deleting Drive folder at path: ${path.join(' > ')}`);
     const response = await fetch(scriptUrl, {
       method: 'POST',
       body: JSON.stringify({

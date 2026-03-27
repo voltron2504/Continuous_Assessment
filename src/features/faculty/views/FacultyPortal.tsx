@@ -557,6 +557,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                           {courseAssessments.map((a, idx) => {
                             const qCount = (questions[a.id] || []).length;
                             const isPast = a.deadline && new Date(a.deadline) < new Date();
+                            const isFullyGraded = enrolledStudents.length > 0 && enrolledStudents.every((s) => marks[`${a.id}_${s.id}`]?.isFinalized);
 
                             return (
                               <div
@@ -565,11 +566,18 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                               >
                                 <div className="flex items-start justify-between gap-3">
                                   <div>
-                                    <p
-                                      className={`font-black text-sm ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
-                                    >
-                                      {a.title}
-                                    </p>
+                                    <div className="flex items-center gap-2">
+                                      <p
+                                        className={`font-black text-sm ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                                      >
+                                        {a.title}
+                                      </p>
+                                      {isFullyGraded && (
+                                        <span className="material-symbols-outlined text-green-500 text-sm">
+                                          verified
+                                        </span>
+                                      )}
+                                    </div>
                                     <p className="text-[9px] font-bold text-slate-500 uppercase tracking-wide mt-1">
                                       {a.type}
                                     </p>
@@ -697,6 +705,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                               {courseAssessments.map((a, idx) => {
                                 const qCount = (questions[a.id] || []).length;
                                 const isPast = a.deadline && new Date(a.deadline) < new Date();
+                                const isFullyGraded = enrolledStudents.length > 0 && enrolledStudents.every((s) => marks[`${a.id}_${s.id}`]?.isFinalized);
                                 return (
                                   <tr
                                     key={a.id}
@@ -708,11 +717,18 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                       {idx + 1}
                                     </td>
                                     <td className="px-6 py-5">
-                                      <p
-                                        className={`font-black text-sm ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
-                                      >
-                                        {a.title}
-                                      </p>
+                                      <div className="flex items-center gap-2">
+                                        <p
+                                          className={`font-black text-sm ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                                        >
+                                          {a.title}
+                                        </p>
+                                        {isFullyGraded && (
+                                          <span className="material-symbols-outlined text-green-500 text-sm">
+                                            verified
+                                          </span>
+                                        )}
+                                      </div>
                                       <p className="text-[9px] font-bold text-slate-500 uppercase tracking-wide mt-0.5">
                                         {a.type}
                                       </p>

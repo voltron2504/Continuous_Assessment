@@ -282,12 +282,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
           name: t.name,
           maxMarks: t.defaultMaxScore,
         }));
-        console.log(
-          'AdminPortal - Auto-corrected evaluation scheme from',
-          schemeTotal,
-          'to',
-          ciaTotal,
-        );
+        if (import.meta.env.DEV) console.log('AdminPortal - Auto-corrected evaluation scheme from', schemeTotal, 'to', ciaTotal);
       }
     }
 
@@ -305,10 +300,6 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       ciaMaxMarks: ciaTotal,
     };
 
-    console.log('AdminPortal - Saving Course:', data);
-    console.log('AdminPortal - activeTab:', activeTab);
-    console.log('AdminPortal - editId:', editId);
-    console.log('AdminPortal - finalFacId:', finalFacId);
 
     if (editId) onUpdateCourse(data);
     else onAddCourse(data);
