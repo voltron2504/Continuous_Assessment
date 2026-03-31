@@ -1,0 +1,20 @@
+﻿
+C:\Users\Dell\Desktop\Apps\Continuous Assessment\src\App.tsx
+  11:10  warning  'Navigate' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+C:\Users\Dell\Desktop\Apps\Continuous Assessment\src\features\admin\components\SettingsTab.tsx
+  15:57  warning  'updateAdminPassword' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+C:\Users\Dell\Desktop\Apps\Continuous Assessment\src\features\admin\views\AdminPortal.tsx
+  3:10  warning  'useDeviceType' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+C:\Users\Dell\Desktop\Apps\Continuous Assessment\src\features\auth\views\Gateway.tsx
+  419:17  warning  Replace `┬ÀclassName="p-6┬Àoverflow-y-auto┬Àbg-white/50┬Àmin-h-[200px]"┬Àstyle={{┬ÀmaxHeight:┬À'calc(85vh┬À-┬À64px)'┬À}}` with `ÔÅÄ┬À┬À┬À┬À┬À┬À┬À┬À┬À┬À┬À┬À┬À┬ÀclassName="p-6┬Àoverflow-y-auto┬Àbg-white/50┬Àmin-h-[200px]"ÔÅÄ┬À┬À┬À┬À┬À┬À┬À┬À┬À┬À┬À┬À┬À┬Àstyle={{┬ÀmaxHeight:┬À'calc(85vh┬À-┬À64px)'┬À}}ÔÅÄ┬À┬À┬À┬À┬À┬À┬À┬À┬À┬À┬À┬À`  prettier/prettier
+  420:16  warning  Replace `(CHANGELOG.slice(0,┬À10)` with `CHANGELOG.slice(0,┬À10`                                                                                                                                                                                                         prettier/prettier
+
+C:\Users\Dell\Desktop\Apps\Continuous Assessment\src\shared\context\AppContext.tsx
+  602:13  warning  'previousAnswers' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+Ô£û 6 problems (0 errors, 6 warnings)
+  0 errors and 2 warnings potentially fixable with the `--fix` option.
+

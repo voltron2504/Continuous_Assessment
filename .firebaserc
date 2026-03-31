@@ -1,6 +1,7 @@
 {
   "projects": {
-    "default": "continuous-assess-672266-650e7"
+    "default": "continuous-assess-672266-650e7",
+    "continuous": "continuous-assess-672266-650e7"
   },
   "targets": {
     "continuous-assess-672266-650e7": {

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
+import { renderPdfHeader } from '../../../shared/utils/pdfExport';
 import {
   Course,
   Student,
@@ -10,19 +11,20 @@ import {
   UniversitySettings,
   Faculty,
 } from '../../../shared/types/types';
-import { syncFile, getFileContent } from '../../../shared/services/googleDriveService';
+import {
+  syncFileWithRetry,
+  getFileContent,
+  deleteFile,
+} from '../../../shared/services/googleDriveService';
+import { syncSubmission } from '../../../shared/utils/syncUtils';
 import { useDeviceType } from '../../../shared/hooks/useDeviceType';
-import BottomNav from '../components/BottomNav';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   uploadPolicies,
   validateAppsScriptPayloadSize,
   validateManyFiles,
 } from '../../../shared/utils/fileValidator';
-import {
-  buildCanonicalDrivePath,
-  sanitizeDrivePathSegment,
-} from '../../../shared/utils/drivePaths';
+import { buildCanonicalDrivePath } from '../../../shared/utils/drivePaths';
 
 interface StudentPortalProps {
   user: Student;
@@ -43,6 +45,7 @@ interface StudentPortalProps {
     remainingTime?: number,
     attemptCount?: number,
     notesDriveFileId?: string,
+    submissionMethod?: 'typed' | 'handwritten',
   ) => void;
   onChangePassword: (newPass: string) => void;
   settings: UniversitySettings;
@@ -101,13 +104,19 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   const [uploadedNotesName, setUploadedNotesName] = useState<string | null>(null);
   const [, setUploadedNotesSize] = useState<string | null>(null);
   const [notesUploadError, setNotesUploadError] = useState<string | null>(null);
+  const [attemptMethod, setAttemptMethod] = useState<'typed' | 'handwritten' | null>(null);
   const [viewingResultId, setViewingResultId] = useState<string | null>(null);
   const [instructionCountdown, setInstructionCountdown] = useState<number>(0);
   const examStateRef = useRef<string | null>(null);
   const answersRef = useRef<Record<string, any>>({});
   const timeLeftRef = useRef<number | null>(null);
   const uploadedNotesDriveIdRef = useRef<string | null>(null);
-  const hasLocalAnswerEditsRef = useRef(false);
+  const attemptMethodRef = useRef<'typed' | 'handwritten' | null>(null);
+  const hasLocalStateChangesRef = useRef(false);
+
+  useEffect(() => {
+    attemptMethodRef.current = attemptMethod;
+  }, [attemptMethod]);
 
   useEffect(() => {
     examStateRef.current = examState;
@@ -126,7 +135,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   }, [uploadedNotesDriveId]);
 
   useEffect(() => {
-    hasLocalAnswerEditsRef.current = false;
+    hasLocalStateChangesRef.current = false;
   }, [examState]);
 
   useEffect(() => {
@@ -142,8 +151,21 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
         activeSubmission.answers && typeof activeSubmission.answers === 'object'
           ? activeSubmission.answers
           : {};
-      if (!hasLocalAnswerEditsRef.current) {
+      if (!hasLocalStateChangesRef.current) {
         setAnswers(restoredAnswers);
+
+        setUploadedNotesDriveId(activeSubmission.notesDriveFileId || null);
+        setUploadedNotesName((activeSubmission as any).notesFileName || null);
+
+        if ((activeSubmission as any).submissionMethod) {
+          setAttemptMethod((activeSubmission as any).submissionMethod as any);
+        } else if (activeSubmission.notesDriveFileId) {
+          setAttemptMethod('handwritten');
+        } else if (Object.keys(restoredAnswers).length > 0) {
+          setAttemptMethod('typed');
+        } else {
+          setAttemptMethod(null);
+        }
       }
 
       if (typeof activeSubmission.remainingTime === 'number') {
@@ -199,6 +221,15 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
     const files = Array.from(e.target.files || []) as File[];
     if (files.length === 0 || !settings?.googleAppsScriptUrl) return;
 
+    // Prevent duplicate uploads for the same assessment/student
+    if (isUploadingNotes) return;
+    if (uploadedNotesDriveId) {
+      setNotesUploadError(
+        'A notes submission already exists for this assessment. Please delete it before uploading again.',
+      );
+      return;
+    }
+
     const fileValidation = validateManyFiles(files, uploadPolicies.notes, 'Notes file');
     if (!fileValidation.ok) {
       setNotesUploadError(fileValidation.error || 'Invalid notes file.');
@@ -211,8 +242,23 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
     try {
       const assessment = assessments.find((a) => a.id === examState);
       const course = courses.find((c) => c.id === assessment?.courseId);
-      const courseFaculty = faculty.find((f) => f.id === course?.facultyId);
-      const facultyName = courseFaculty ? courseFaculty.name : 'Unknown Faculty';
+
+      // Robust Faculty Lookup
+      let courseFaculty = faculty.find((f) => f.id === course?.facultyId);
+      if (!courseFaculty && course?.facultyId) {
+        // Fallback: try finding by name if ID lookup fails or is mismatched
+        courseFaculty = faculty.find((f) => f.name === course.facultyId);
+      }
+      const facultyName = courseFaculty?.name || 'Unknown Faculty';
+
+      if (import.meta.env.DEV) {
+        console.log('[DriveSync] Student Notes Upload - Faculty Lookup:', {
+          courseId: assessment?.courseId,
+          facultyId: course?.facultyId,
+          found: !!courseFaculty,
+          facultyName,
+        });
+      }
 
       let finalFile: File | Blob;
       let finalFileName: string;
@@ -230,53 +276,12 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
         const doc = new jsPDF();
         const pageWidth = doc.internal.pageSize.getWidth();
         const pageHeight = doc.internal.pageSize.getHeight();
-        let y = 20;
 
-        // 1. Cover Page - Header Image
-        if (settings.headerImageUrl) {
-          try {
-            const imgData = await new Promise<string>((resolve, reject) => {
-              const img = new Image();
-              img.crossOrigin = 'Anonymous';
-              img.onload = () => {
-                const canvas = document.createElement('canvas');
-                canvas.width = img.width;
-                canvas.height = img.height;
-                const ctx = canvas.getContext('2d');
-                ctx?.drawImage(img, 0, 0);
-                resolve(canvas.toDataURL('image/png'));
-              };
-              img.onerror = () => reject();
-              img.src = settings.headerImageUrl!;
-            });
-            const imgW = 60;
-            const imgH = 15;
-            doc.addImage(imgData, 'PNG', (pageWidth - imgW) / 2, y, imgW, imgH);
-            y += 20;
-          } catch {
-            /* skip if image fails */
-          }
-        }
-
-        // 2. Cover Page - Text Details
-        doc.setFont('times', 'bold');
-        doc.setFontSize(18);
-        doc.text(settings.name || 'UNIVERSITY NAME', pageWidth / 2, y, { align: 'center' });
-        y += 10;
-
-        doc.setFontSize(14);
-        doc.text(settings.school || 'SCHOOL NAME', pageWidth / 2, y, { align: 'center' });
-        y += 8;
-
-        doc.setFontSize(12);
-        doc.text(assessment?.type.toUpperCase() || 'ASSESSMENT', pageWidth / 2, y, {
-          align: 'center',
+        // Unified Header: {Component Type} - Student Submission
+        const componentType = assessment?.scheme || assessment?.type || 'Assessment';
+        let y = renderPdfHeader(doc, componentType, settings, {
+          extraLines: [`${componentType} - Student Submission`],
         });
-        y += 10;
-
-        doc.text('STUDENT SUBMISSION REPORT (HANDWRITTEN)', pageWidth / 2, y, { align: 'center' });
-        doc.line(pageWidth / 2 - 40, y + 2, pageWidth / 2 + 40, y + 2);
-        y += 30;
 
         // Student Details Grid
         const detailsX = 30;
@@ -352,14 +357,42 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
       }
 
       const fileName = finalFileName.replace(/[^a-z0-9._-]/gi, '_');
-      const category = `Submissions_${sanitizeDrivePathSegment(assessment?.type || 'Handwritten')}`;
-      const path = buildCanonicalDrivePath(facultyName, course || null, category);
+      const category = 'Submissions';
+      const path = buildCanonicalDrivePath(
+        facultyName,
+        course || null,
+        category,
+        assessment?.type || 'Handwritten',
+      );
 
-      const driveId = await syncFile(finalFile, fileName, path, settings.googleAppsScriptUrl);
+      if (import.meta.env.DEV) {
+        console.log('[DriveSync] 📂 Generated Canonical Path:', path);
+        console.log('[DriveSync] 📄 File Name:', fileName);
+      }
+
+      const driveId = await syncFileWithRetry(
+        finalFile,
+        fileName,
+        path,
+        settings.googleAppsScriptUrl,
+        undefined,
+        {
+          maxAttempts: 3,
+          baseDelayMs: 1000,
+        },
+      );
       if (driveId) {
+        // Cleanup previous upload from Drive if it exists to prevent orphaned "draft" files
+        if (uploadedNotesDriveId) {
+          deleteFile(uploadedNotesDriveId, settings.googleAppsScriptUrl).catch((err) =>
+            console.error('Failed to cleanup previous notes upload:', err),
+          );
+        }
+        hasLocalStateChangesRef.current = true;
         setUploadedNotesDriveId(driveId);
         setUploadedNotesName(files.length > 1 ? `${files.length} Files Merged` : files[0].name);
         setUploadedNotesSize((finalFile.size / (1024 * 1024)).toFixed(2) + ' MB');
+        if (!attemptMethod) setAttemptMethod('handwritten');
       }
     } catch (error: any) {
       console.error('Notes Upload Error:', error);
@@ -410,26 +443,74 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   const handleFinishExam = async () => {
     const currentExamState = examStateRef.current;
     const assessment = assessments.find((a) => a.id === currentExamState);
-    if (!assessment) return; // Should not happen based on examState check
+    if (!assessment) {
+      alert('This assessment is no longer available. It may have been removed by the faculty.');
+      navigate('/student');
+      setExamState(null);
+      return;
+    }
 
     if (currentExamState) {
+      _setIsSubmitting(true);
       if (timerRef.current) {
         clearInterval(timerRef.current);
         timerRef.current = null;
       }
 
-      const driveFileId: string | undefined = undefined;
-      // Note: All Drive synchronization (PDF generation and linking) is now handled
-      // in the background via handleAttemptExam in App.tsx to ensure a zero-delay submission process.
+      // --- Generate and Sync Typed Answers PDF (Standardized with ExamInterface) ---
+      let driveFileId: string | undefined = undefined;
+      const latestAnswers = answersRef.current;
+      const currentAttemptMethod = attemptMethodRef.current;
+
+      if (
+        currentAttemptMethod === 'typed' &&
+        settings?.googleAppsScriptUrl &&
+        Object.keys(latestAnswers).length > 0
+      ) {
+        try {
+          const course = courses.find((c) => c.id === assessment.courseId);
+          // Robust Faculty Lookup
+          let courseFaculty = faculty.find((f) => f.id === course?.facultyId);
+          if (!courseFaculty && course?.facultyId) {
+            courseFaculty = faculty.find((f) => f.name === course.facultyId);
+          }
+          const facultyName = courseFaculty?.name || 'Unknown Faculty';
+
+          const assessmentQuestions = (questions[assessment.id] || []) as Question[];
+
+          if (import.meta.env.DEV) {
+            console.log('[DriveSync] Starting typed submission sync from StudentPortal...', {
+              facultyName,
+              courseCode: course?.code,
+              answersCount: Object.keys(latestAnswers).length,
+            });
+          }
+
+          driveFileId = await syncSubmission(
+            course!,
+            assessment,
+            user,
+            { answers: latestAnswers } as Submission,
+            settings,
+            settings.googleAppsScriptUrl,
+            facultyName,
+            assessmentQuestions,
+          );
+
+          if (import.meta.env.DEV && driveFileId) {
+            console.log('[DriveSync] 🚀 Typed PDF Sync Successful:', driveFileId);
+          }
+        } catch (error) {
+          console.error('[DriveSync] Typed PDF Sync Failed (falling back to background):', error);
+          // Don't block submission — background sync in AppContext will try again if possible
+        }
+      }
 
       // Calculate attempt count explicitly in the UI to ensure deterministic behavior
       const subId = `${assessment.id}_${user.id}`;
       const existingSub = submissions[subId];
-      // If it exists, count is attempts + 1. If not (first time), it's 1.
-      // We accept 0 as a valid existing attempt count if it happened to be initialized that way.
       const currentAttempts = existingSub?.attempts ?? 0;
       const nextAttempt = currentAttempts + 1;
-      const latestAnswers = answersRef.current;
       const latestTimeLeft = timeLeftRef.current;
       const latestNotesDriveId = uploadedNotesDriveIdRef.current;
 
@@ -441,13 +522,17 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
         latestTimeLeft !== null ? latestTimeLeft : undefined,
         nextAttempt,
         latestNotesDriveId || undefined,
+        currentAttemptMethod || undefined,
       );
+
+      _setIsSubmitting(false);
       navigate('/student');
       setAnswers({});
-      hasLocalAnswerEditsRef.current = false;
+      hasLocalStateChangesRef.current = false;
       setTimeLeft(null);
       setUploadedNotesDriveId(null);
       setUploadedNotesName(null);
+      setAttemptMethod(null);
       setUploadedNotesSize(null);
       setNotesUploadError(null);
       alert('Submission Recorded Successfully.');
@@ -656,6 +741,28 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
 
   if (viewingResultId) {
     const assessment = assessments.find((a) => a.id === viewingResultId);
+    if (!assessment) {
+      return (
+        <div
+          className={`min-h-screen p-8 flex flex-col items-center justify-center ${isDarkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'}`}
+        >
+          <div className="size-20 rounded-full bg-red-500/10 text-red-500 flex items-center justify-center mb-6">
+            <span className="material-symbols-outlined text-4xl">error</span>
+          </div>
+          <h2 className="text-2xl font-black tracking-tight">Assessment Removed</h2>
+          <p className="text-slate-500 mt-2 text-center max-w-md">
+            The results report for this assessment is no longer available. It may have been
+            de-published or removed by the faculty.
+          </p>
+          <button
+            onClick={() => setViewingResultId(null)}
+            className="mt-8 px-10 py-4 bg-primary text-slate-950 font-bold rounded-2xl shadow-xl shadow-primary/20 transition-all hover:-translate-y-1 active:scale-95 text-xs uppercase tracking-widest"
+          >
+            Go Back
+          </button>
+        </div>
+      );
+    }
     const course = courses.find((c) => c.id === assessment?.courseId);
     const sub = submissions[`${viewingResultId}_${user.id}`];
     const qList = localQuestions[viewingResultId] || questions[viewingResultId] || [];
@@ -817,7 +924,40 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   }
 
   if (showInstructions) {
-    const assessment = assessments.find((a) => a.id === showInstructions)!;
+    const assessment = assessments.find((a) => a.id === showInstructions);
+    if (!assessment) {
+      return (
+        <div
+          className={`fixed inset-0 z-[250] flex items-center justify-center p-4 ${isDarkMode ? 'bg-slate-950/90' : 'bg-slate-900/60'} backdrop-blur-xl shadow-2xl`}
+        >
+          <div
+            className={`max-w-md w-full p-10 rounded-[2.5rem] border animate-in zoom-in-95 duration-300 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-300 shadow-2xl'} flex flex-col items-center text-center`}
+          >
+            <div className="size-16 rounded-full bg-amber-500/10 text-amber-500 flex items-center justify-center mb-6">
+              <span className="material-symbols-outlined text-3xl">warning</span>
+            </div>
+            <h2
+              className={`text-xl font-black tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+            >
+              Assessment Unavailable
+            </h2>
+            <p className="text-sm font-medium text-slate-500 mt-3 leading-relaxed">
+              This assessment is no longer available or has been removed from the portal. Please
+              contact your faculty if you believe this is an error.
+            </p>
+            <button
+              onClick={() => {
+                setShowInstructions(null);
+                navigate('/student');
+              }}
+              className="mt-8 w-full py-4 bg-primary text-slate-950 font-bold rounded-2xl shadow-lg shadow-primary/20 transition-all hover:brightness-110 active:scale-95 uppercase text-[10px] tracking-widest"
+            >
+              Return to Dashboard
+            </button>
+          </div>
+        </div>
+      );
+    }
     return (
       <div
         className={`fixed inset-0 z-[200] flex items-center justify-center p-4 ${isDarkMode ? 'bg-slate-950/80' : 'bg-slate-900/60'} backdrop-blur-lg`}
@@ -855,6 +995,14 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
               <li>
                 <span className="font-bold">
                   Timer will start depleting ONLY once you start typing your answers.
+                </span>
+              </li>
+              <li>
+                <span className="font-bold text-amber-500">
+                  Submission methods (Manual Typing vs Handwritten Notes) are mutually exclusive.
+                </span>
+                <span className="ml-1 opacity-80">
+                  Choosing one (by typing or uploading) will lock the other method.
                 </span>
               </li>
               <li>
@@ -993,70 +1141,94 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                   activeAssessment.type.toLowerCase().includes(t),
                 )) && (
                 <div className="flex flex-col md:items-center gap-1 group relative w-full md:w-auto">
-                  <label
-                    className={`flex items-center justify-center gap-3 border-2 transition-all shadow-lg 
+                  {attemptMethod === 'typed' ? (
+                    <div
+                      title="File upload is disabled because you have started typing answers."
+                      className={`flex items-center justify-center gap-3 border-2 transition-all shadow-lg shrink-0
+                      ${isMobile ? 'w-full py-4 rounded-[1.5rem]' : 'px-8 py-3 rounded-2xl h-[52px]'}
+                      ${isDarkMode ? 'border-amber-500/30 bg-amber-500/10 text-amber-500 cursor-not-allowed opacity-70 select-none' : 'border-amber-400 bg-amber-50 text-amber-600 cursor-not-allowed opacity-70 select-none'}`}
+                    >
+                      <span className="material-symbols-outlined text-lg">lock</span>
+                      <span className="text-[11px] font-semibold uppercase tracking-wide leading-none">
+                        Upload Locked
+                      </span>
+                    </div>
+                  ) : (
+                    <label
+                      className={`flex items-center justify-center gap-3 border-2 transition-all shadow-lg 
                     ${isMobile ? 'w-full py-4 rounded-2xl' : 'px-6 py-2.5 rounded-2xl h-[52px]'} 
                     ${
-                      !activeAssessment.allowNotesUpload
-                        ? 'border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 opacity-50 grayscale cursor-not-allowed text-slate-400'
-                        : isUploadingNotes
-                          ? 'border-amber-300 bg-amber-50 text-amber-700 animate-pulse cursor-wait'
-                          : uploadedNotesDriveId
-                            ? 'border-emerald-500 bg-emerald-500 text-white cursor-default'
-                            : notesUploadError
-                              ? 'border-red-400 bg-red-50 text-red-700 cursor-pointer'
-                              : 'border-emerald-500 bg-emerald-500 text-white hover:scale-105 hover:shadow-emerald-500/20 cursor-pointer'
+                      attemptMethod === 'typed'
+                        ? 'opacity-40 grayscale cursor-not-allowed border-dashed border-slate-300 bg-slate-100 dark:bg-slate-900/50'
+                        : !activeAssessment.allowNotesUpload
+                          ? 'border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 opacity-50 grayscale cursor-not-allowed text-slate-400'
+                          : isUploadingNotes
+                            ? 'border-amber-300 bg-amber-50 text-amber-700 animate-pulse cursor-wait'
+                            : uploadedNotesDriveId
+                              ? 'border-emerald-500 bg-emerald-500 text-white cursor-default'
+                              : notesUploadError
+                                ? 'border-red-400 bg-red-50 text-red-700 cursor-pointer'
+                                : 'border-emerald-500 bg-emerald-500 text-white hover:scale-105 hover:shadow-emerald-500/20 cursor-pointer'
                     }`}
-                  >
-                    <span className="material-symbols-outlined text-lg">
-                      {isUploadingNotes
-                        ? 'hourglass_empty'
-                        : uploadedNotesDriveId
-                          ? 'verified'
-                          : notesUploadError
-                            ? 'error'
-                            : 'add_photo_alternate'}
-                    </span>
-                    <div className="flex flex-col">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide leading-none">
-                        {isUploadingNotes
-                          ? 'Uploading...'
-                          : uploadedNotesDriveId
-                            ? 'Handwritten Notes Attached'
-                            : isMobile
-                              ? 'Upload Notes via Camera/Files'
-                              : 'Upload Handwritten Notes'}
+                    >
+                      <span className="material-symbols-outlined text-lg">
+                        {attemptMethod === 'typed'
+                          ? 'lock'
+                          : isUploadingNotes
+                            ? 'hourglass_empty'
+                            : uploadedNotesDriveId
+                              ? 'verified'
+                              : notesUploadError
+                                ? 'error'
+                                : 'add_photo_alternate'}
                       </span>
-                      {!isUploadingNotes &&
-                        !uploadedNotesDriveId &&
-                        !notesUploadError &&
-                        !isMobile && (
-                          <span className="text-[8px] font-bold opacity-80 uppercase mt-0.5">
-                            PDF or IMAGES • Multi-Select OK
+                      <div className="flex flex-col">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide leading-none">
+                          {attemptMethod === 'typed'
+                            ? 'Method Locked: Typing Started'
+                            : isUploadingNotes
+                              ? 'Uploading...'
+                              : uploadedNotesDriveId
+                                ? 'Handwritten Notes Attached'
+                                : isMobile
+                                  ? 'Upload Notes via Camera/Files'
+                                  : 'Upload Handwritten Notes'}
+                        </span>
+                        {!isUploadingNotes &&
+                          !uploadedNotesDriveId &&
+                          !notesUploadError &&
+                          !isMobile && (
+                            <span className="text-[8px] font-bold opacity-80 uppercase mt-0.5">
+                              {attemptMethod === 'typed'
+                                ? 'Reopen attempt to switch'
+                                : 'PDF or IMAGES • Multi-Select OK'}
+                            </span>
+                          )}
+                        {uploadedNotesName && (
+                          <span className="text-[9px] font-bold truncate max-w-[150px]">
+                            {uploadedNotesName}
                           </span>
                         )}
-                      {uploadedNotesName && (
-                        <span className="text-[9px] font-bold truncate max-w-[150px]">
-                          {uploadedNotesName}
-                        </span>
+                        {notesUploadError && (
+                          <span className="text-[8px] font-bold text-red-500">
+                            {notesUploadError}
+                          </span>
+                        )}
+                      </div>
+                      {activeAssessment.allowNotesUpload && (
+                        <input
+                          type="file"
+                          multiple
+                          id="handwritten-notes-upload"
+                          name="handwritten-notes-upload"
+                          accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tiff,capture=camera"
+                          className="hidden"
+                          disabled={isUploadingNotes || attemptMethod === 'typed'}
+                          onChange={handleNotesUpload}
+                        />
                       )}
-                      {notesUploadError && (
-                        <span className="text-[8px] font-bold text-red-500">
-                          {notesUploadError}
-                        </span>
-                      )}
-                    </div>
-                    {activeAssessment.allowNotesUpload && (
-                      <input
-                        type="file"
-                        multiple
-                        accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tiff,capture=camera"
-                        className="hidden"
-                        disabled={isUploadingNotes}
-                        onChange={handleNotesUpload}
-                      />
-                    )}
-                  </label>
+                    </label>
+                  )}
 
                   {!activeAssessment.allowNotesUpload && (
                     <div className="absolute top-full mt-3 left-1/2 -translate-x-1/2 w-56 p-4 bg-slate-900 text-white text-[10px] font-bold rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none text-center shadow-2xl border border-white/10 z-[1000]">
@@ -1135,7 +1307,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                         {q.options.map((opt, optIdx) => (
                           <label
                             key={optIdx}
-                            className={`flex items-center gap-4 p-4 rounded-xl border-2 transition-all cursor-pointer ${
+                            className={`flex items-center gap-4 p-4 rounded-xl border-2 transition-all ${attemptMethod === 'handwritten' ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${
                               answers[q.id] === opt
                                 ? isDarkMode
                                   ? 'border-primary bg-primary/20'
@@ -1154,6 +1326,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                             </div>
                             <input
                               type="radio"
+                              disabled={attemptMethod === 'handwritten'}
                               name={`question_${q.id}`}
                               value={opt}
                               checked={answers[q.id] === opt}
@@ -1161,7 +1334,8 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                                 if (!isTimerRunning && timeLeft !== null && timeLeft > 0) {
                                   startTimerCountdown();
                                 }
-                                hasLocalAnswerEditsRef.current = true;
+                                hasLocalStateChangesRef.current = true;
+                                if (!attemptMethod) setAttemptMethod('typed');
                                 setAnswers({ ...answers, [q.id]: opt });
                               }}
                               className="hidden"
@@ -1176,15 +1350,23 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                       </div>
                     ) : (
                       <textarea
-                        className={`w-full p-5 md:p-10 rounded-[1.5rem] md:rounded-[2rem] border-2 outline-none font-bold text-sm md:text-lg transition-all ${isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-200 focus:border-primary' : 'bg-slate-50 border-slate-200 text-slate-800 focus:border-primary'}`}
+                        id={`answer_${q.id}`}
+                        name={`answer_${q.id}`}
+                        className={`w-full p-5 md:p-10 rounded-[1.5rem] md:rounded-[2rem] border-2 outline-none font-bold text-sm md:text-lg transition-all ${attemptMethod === 'handwritten' ? 'cursor-not-allowed opacity-50' : ''} ${isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-200 focus:border-primary' : 'bg-slate-50 border-slate-200 text-slate-800 focus:border-primary'}`}
                         rows={isMobile || isTablet ? 4 : 6}
-                        placeholder="Draft your academic response here..."
+                        placeholder={
+                          attemptMethod === 'handwritten'
+                            ? 'Method Locked: Handwritten Notes Uploaded'
+                            : 'Draft your academic response here...'
+                        }
                         value={answers[q.id] || ''}
+                        disabled={attemptMethod === 'handwritten'}
                         onChange={(e) => {
                           if (!isTimerRunning && timeLeft !== null && timeLeft > 0) {
                             startTimerCountdown();
                           }
-                          hasLocalAnswerEditsRef.current = true;
+                          hasLocalStateChangesRef.current = true;
+                          if (!attemptMethod) setAttemptMethod('typed');
                           setAnswers({ ...answers, [q.id]: e.target.value });
                         }}
                       />
@@ -1280,52 +1462,58 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
           </div>
           <div>
             <h2 className="text-lg md:text-xl font-black tracking-tighter">Student Portal</h2>
-            <p className="text-[10px] md:text-xs font-bold uppercase tracking-widest text-slate-500">
-              Hi, {user.name.split(' ')[0]}
-            </p>
+            <div className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold uppercase tracking-widest text-slate-500">
+              <span className="shrink-0">Hi, {user.name.split(' ')[0]}</span>
+              <span className="opacity-40">•</span>
+              <span className="text-primary font-black">{user.prfId}</span>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-6">
-          <select
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold outline-none border transition-all ${isDarkMode ? 'bg-slate-900 border-white/20 text-white' : 'bg-white border-slate-200 text-slate-900 shadow-sm'}`}
-            value={`${viewFilter.type}|${viewFilter.session}`}
-            onChange={(e) => {
-              const [type, session] = e.target.value.split('|');
-              setViewFilter({ type, session });
-            }}
-          >
-            {(() => {
-              const currentYear = new Date().getFullYear();
-              const currentMonth = new Date().getMonth();
-              const startYear = 2025;
-              const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
-              const sessions: string[] = [];
-              for (let y = startYear; y <= endYear; y++) {
-                sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
-              }
-              const allSessions = [
-                ...new Set([
-                  ...sessions,
-                  ...(user.year
-                    ? [
-                        /^\d{4}$/.test(user.year)
-                          ? `${user.year}-${(parseInt(user.year) + 1).toString().slice(-2)}`
-                          : user.year,
-                      ]
-                    : []),
-                ]),
-              ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
-              allSessions.sort();
-              return allSessions.map((sess) => (
-                <React.Fragment key={sess}>
-                  <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
-                  <option value={`Even|${sess}`}>Even Sem ({sess})</option>
-                </React.Fragment>
-              ));
-            })()}
-            <option value="All|All">Full History</option>
-          </select>
+        <div className="flex items-center gap-3 md:gap-6">
+          {/* Desktop/Tablet Semester Filter */}
+          <div className="hidden md:block">
+            <select
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold outline-none border transition-all ${isDarkMode ? 'bg-slate-900 border-white/20 text-white' : 'bg-white border-slate-200 text-slate-900 shadow-sm'}`}
+              value={`${viewFilter.type}|${viewFilter.session}`}
+              onChange={(e) => {
+                const [type, session] = e.target.value.split('|');
+                setViewFilter({ type, session });
+              }}
+            >
+              {(() => {
+                const currentYear = new Date().getFullYear();
+                const currentMonth = new Date().getMonth();
+                const startYear = 2025;
+                const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
+                const sessions: string[] = [];
+                for (let y = startYear; y <= endYear; y++) {
+                  sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
+                }
+                const allSessions = [
+                  ...new Set([
+                    ...sessions,
+                    ...(user.year
+                      ? [
+                          /^\d{4}$/.test(user.year)
+                            ? `${user.year}-${(parseInt(user.year) + 1).toString().slice(-2)}`
+                            : user.year,
+                        ]
+                      : []),
+                  ]),
+                ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
+                allSessions.sort();
+                return allSessions.map((sess) => (
+                  <React.Fragment key={sess}>
+                    <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
+                    <option value={`Even|${sess}`}>Even Sem ({sess})</option>
+                  </React.Fragment>
+                ));
+              })()}
+              <option value="All|All">Full History</option>
+            </select>
+          </div>
+
           <div
             className={`hidden lg:flex p-1 rounded-xl ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200/50'}`}
           >
@@ -1342,12 +1530,36 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
               Profile & Security
             </button>
           </div>
+
+          {/* Desktop Logout */}
           <button
             onClick={onLogout}
-            className="hidden lg:block text-slate-500 text-[10px] font-semibold uppercase tracking-wide"
+            className="hidden lg:flex items-center justify-center bg-red-500 text-white hover:bg-red-600 px-4 py-2 rounded-xl text-[10px] font-bold uppercase tracking-wide transition-colors shadow-sm"
           >
             Sign Out
           </button>
+
+          {/* Mobile Right Actions */}
+          <div className="flex lg:hidden items-center gap-2">
+            <button
+              onClick={() => navigate('/student')}
+              className={`size-9 rounded-xl flex items-center justify-center transition-all ${activeTab === 'tracks' ? 'bg-primary text-slate-900 shadow-lg' : isDarkMode ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-600'}`}
+            >
+              <span className="material-symbols-outlined text-xl font-bold">grid_view</span>
+            </button>
+            <button
+              onClick={() => navigate('/student/settings')}
+              className={`size-9 rounded-xl flex items-center justify-center transition-all ${activeTab === 'settings' ? 'bg-primary text-slate-900 shadow-lg' : isDarkMode ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-600'}`}
+            >
+              <span className="material-symbols-outlined text-xl">manage_accounts</span>
+            </button>
+            <button
+              onClick={onLogout}
+              className={`size-9 rounded-xl flex items-center justify-center bg-red-500/10 text-red-500 transition-all border ${isDarkMode ? 'border-red-500/20' : 'border-red-100'}`}
+            >
+              <span className="material-symbols-outlined text-xl">logout</span>
+            </button>
+          </div>
 
           {!(isMobile || isTablet) && (
             <button
@@ -1361,6 +1573,51 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
           )}
         </div>
       </header>
+
+      {/* Mobile Sub-Header Filter */}
+      <div
+        className={`md:hidden px-5 py-3 border-b sticky top-[81px] z-40 backdrop-blur-3xl ${isDarkMode ? 'bg-slate-900/80 border-slate-800' : 'bg-white/80 border-slate-200'}`}
+      >
+        <select
+          className={`w-full px-4 py-2.5 rounded-2xl text-[11px] font-black uppercase tracking-wider outline-none border transition-all ${isDarkMode ? 'bg-slate-800 border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900 shadow-sm'}`}
+          value={`${viewFilter.type}|${viewFilter.session}`}
+          onChange={(e) => {
+            const [type, session] = e.target.value.split('|');
+            setViewFilter({ type, session });
+          }}
+        >
+          {(() => {
+            const currentYear = new Date().getFullYear();
+            const currentMonth = new Date().getMonth();
+            const startYear = 2025;
+            const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
+            const sessions: string[] = [];
+            for (let y = startYear; y <= endYear; y++) {
+              sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
+            }
+            const allSessions = [
+              ...new Set([
+                ...sessions,
+                ...(user.year
+                  ? [
+                      /^\d{4}$/.test(user.year)
+                        ? `${user.year}-${(parseInt(user.year) + 1).toString().slice(-2)}`
+                        : user.year,
+                    ]
+                  : []),
+              ]),
+            ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
+            allSessions.sort();
+            return allSessions.map((sess) => (
+              <React.Fragment key={sess}>
+                <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
+                <option value={`Even|${sess}`}>Even Sem ({sess})</option>
+              </React.Fragment>
+            ));
+          })()}
+          <option value="All|All">Full History</option>
+        </select>
+      </div>
 
       {isMobileMenuOpen && !(isMobile || isTablet) && (
         <div
@@ -1390,7 +1647,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
             ></div>
             <button
               onClick={onLogout}
-              className="p-5 rounded-2xl bg-red-500/10 text-red-500 text-left font-semibold uppercase tracking-wide text-[11px] flex items-center gap-4 border border-red-500/10"
+              className="p-5 rounded-2xl bg-red-500 text-white text-left font-bold uppercase tracking-wide text-[11px] flex items-center gap-4 transition-all shadow-sm"
             >
               <span className="material-symbols-outlined">logout</span> Sign Out
             </button>
@@ -1449,6 +1706,10 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                 {
                   icon: 'upload_file',
                   text: 'Incase of hand written notes, take a photo of your notes and upload it using the green button on the top in .pdf or .png',
+                },
+                {
+                  icon: 'lock',
+                  text: 'Submission methods (Manual Typing vs Handwritten) are mutually exclusive. Choosing one locks the other.',
                 },
                 { icon: 'menu_book', text: 'Read question paper carefully before writing' },
               ].map((item, i) => (
@@ -1905,29 +2166,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
             </div>
           </div>
         )}
-
-        {/* Add space at the bottom to prevent content being hidden by nav */}
-        {(isMobile || isTablet) && (
-          <div className={isMobile ? 'mobile-bottom-nav-spacer' : 'tablet-bottom-nav-spacer'}></div>
-        )}
       </main>
-
-      {/* Floating Bottom Navigation for Mobile & Tablet */}
-      {(isMobile || isTablet) && (
-        <BottomNav
-          isDarkMode={isDarkMode}
-          activeItemId={activeTab}
-          onItemSelect={(id) => {
-            if (id === 'tracks') navigate('/student');
-            if (id === 'settings') navigate('/student/settings');
-          }}
-          items={[
-            { id: 'tracks', label: 'Dashboard', icon: 'space_dashboard' },
-            { id: 'settings', label: 'Profile', icon: 'person' },
-            { id: 'logout', label: 'Sign Out', icon: 'logout', onClick: onLogout },
-          ]}
-        />
-      )}
 
       {/* Floating Theme Toggle (Desktop only) */}
       {!isMobile && (

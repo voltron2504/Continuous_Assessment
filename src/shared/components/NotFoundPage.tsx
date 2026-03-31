@@ -15,7 +15,8 @@ export default function NotFoundPage() {
           <p className="text-6xl font-black text-teal-400 tracking-tight">404</p>
           <h1 className="mt-2 text-2xl font-bold text-white">Page Not Found</h1>
           <p className="mt-3 text-sm text-slate-400">
-            The page you're looking for doesn't exist or you don't have permission to access it.
+            The page you&apos;re looking for doesn&apos;t exist or you don&apos;t have permission to
+            access it.
           </p>
         </div>
 

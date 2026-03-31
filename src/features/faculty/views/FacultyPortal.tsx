@@ -3,11 +3,14 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Assessment, Question, AssessmentTemplate } from '../../../shared/types/types';
 import AssessmentWizard from '../components/AssessmentWizard';
 import DocumentGrader from '../components/DocumentGrader';
-import { generateStudentEvaluationReport } from '../../../shared/utils/excelGenerator';
+import { buildStudentEvaluationWorkbook } from '../../../shared/utils/excelGenerator';
+import { exportToXLSX } from '../../../shared/utils/xlsxExport';
+import { exportToCSV } from '../../../shared/utils/csvExport';
 import { calculateStudentCieTotal } from '../../../shared/utils/markCalculations';
 import { useAppContext } from '../../../shared/context/AppContext';
 import { useDeviceType } from '../../../shared/hooks/useDeviceType';
-import { toastError, toastSuccess } from '../../../shared/utils/toast';
+import { toastError, toastSuccess, toastInfo } from '../../../shared/utils/toast';
+import { syncQuestionPaper, syncMarksheet } from '../../../shared/utils/syncUtils';
 
 interface FacultyPortalProps {
   isDarkMode: boolean;
@@ -36,6 +39,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
     deleteSubmission: onDeleteSubmission,
     saveMarks: onSaveMarks,
     unlockExamAttempt: onUnlockExamAttempt,
+    updateCourse: onUpdateCourse,
   } = useAppContext();
 
   const [activeCourseId, setActiveCourseId] = useState<string | null>(null);
@@ -45,7 +49,9 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
   const [showWizard, setShowWizard] = useState(false);
   const [editingAssessment, setEditingAssessment] = useState<Assessment | null>(null);
   const [gradingState, setGradingState] = useState<{ aId: string; sId: string } | null>(null);
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [deletingAssessmentId, setDeletingAssessmentId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
 
   // Session & Semester Switch (mirrors Admin portal logic)
   const [viewFilter, setViewFilter] = useState({
@@ -149,8 +155,47 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
           ? `${assessment.title} is now published for students.`
           : `${assessment.title} has been unpublished.`,
       );
+
+      // When publishing, auto-sync the question paper PDF to Drive in background
+      if (nextPublished && settings?.googleAppsScriptUrl) {
+        const course = courses.find((c) => c.id === assessment.courseId);
+        const qs = questions[assessment.id] || [];
+        if (course && qs.length > 0) {
+          void syncQuestionPaper(
+            course,
+            assessment,
+            qs,
+            settings,
+            settings.googleAppsScriptUrl,
+            user?.name || 'Faculty',
+            assessment.pdfFileId || undefined,
+          )
+            .then((fileId) => {
+              // Persist the Drive file ID back so future publishes overwrite correctly
+              void onUpdateAssessment({ ...assessment, published: true, pdfFileId: fileId }, qs);
+            })
+            .catch((err) => console.error('[QP SYNC DEBUG] FAILED:', err));
+        }
+      }
     } catch {
       toastError('Failed to update publish status. Please try again.');
+    }
+  };
+
+  const handleDeleteAssessment = async () => {
+    if (!deletingAssessmentId || confirmText.toLowerCase() !== 'delete') return;
+
+    setIsDeleting(true);
+    try {
+      await onDeleteAssessment(deletingAssessmentId);
+      toastSuccess('Assessment and associated data deleted');
+      setDeletingAssessmentId(null);
+      setConfirmText('');
+    } catch (error) {
+      console.error('[DeleteAssessment] Error:', error);
+      toastError('Failed to delete assessment');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -169,9 +214,30 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
     }
 
     if (editingAssessment) {
-      onUpdateAssessment(a, q);
+      void onUpdateAssessment(a, q);
+
+      // Auto-resync the PDF if the assessment is already published to ensure Drive is up-to-date
+      if (a.published && settings?.googleAppsScriptUrl) {
+        const course = courses.find((c) => c.id === a.courseId);
+        if (course && q.length > 0) {
+          void syncQuestionPaper(
+            course,
+            a,
+            q,
+            settings,
+            settings.googleAppsScriptUrl,
+            user?.name || 'Faculty',
+            a.pdfFileId || undefined,
+          )
+            .then((fileId) => {
+              // Persist the NEW Drive file ID back to assessment doc so future edits work correctly
+              void onUpdateAssessment({ ...a, pdfFileId: fileId }, q);
+            })
+            .catch((err) => console.error('[QP EDIT SYNC DEBUG] FAILED:', err));
+        }
+      }
     } else {
-      onAddAssessment(a, q);
+      void onAddAssessment(a, q);
     }
     setShowWizard(false);
     setEditingAssessment(null);
@@ -182,10 +248,11 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
     setEditingAssessment(null);
   };
 
-  // --- Excel Export Logic ---
-  const handleExportXLS = () => {
+  // --- Export Logic ---
+
+  const handleExportXLSX = async () => {
     if (!activeCourse) return;
-    generateStudentEvaluationReport(
+    const { workbook, fileName } = buildStudentEvaluationWorkbook(
       activeCourse,
       user.name,
       enrolledStudents,
@@ -194,7 +261,98 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
       programs,
       settings,
     );
+
+    // 1. Local Download (Immediate UX)
+    exportToXLSX(workbook, fileName.replace('.xlsx', '_modern.xlsx'));
+
+    // 2. Drive Sync (if configured)
+    if (settings?.googleAppsScriptUrl) {
+      toastInfo('Synchronizing report to Google Drive...');
+      try {
+        const fileId = await syncMarksheet(
+          activeCourse,
+          courseAssessments,
+          enrolledStudents,
+          marks,
+          programs,
+          settings,
+          settings.googleAppsScriptUrl,
+          user.name,
+        );
+
+        if (fileId && fileId !== activeCourse.marksheetDriveId) {
+          // Update course doc with the new fileId for future overwrites
+          await onUpdateCourse({ ...activeCourse, marksheetDriveId: fileId });
+        }
+        toastSuccess('Successfully synchronized to Google Drive.');
+      } catch (error) {
+        console.error('[DRIVE SYNC ERROR]:', error);
+        toastError('Local export succeeded, but Google Drive sync failed.');
+      }
+    }
   };
+
+  const handleExportCSV = () => {
+    if (!activeCourse) return;
+    const { wsData, fileName } = buildStudentEvaluationWorkbook(
+      activeCourse,
+      user.name,
+      enrolledStudents,
+      courseAssessments,
+      marks,
+      programs,
+      settings,
+    );
+    exportToCSV(wsData, fileName.replace('.xlsx', '.csv'));
+  };
+
+  // PDF export removed as per user request
+
+  const sessionDropdownOptions = (() => {
+    const currentYear = new Date().getFullYear();
+    const currentMonth = new Date().getMonth();
+    const startYear = 2025;
+    const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
+    const sessions: string[] = [];
+    for (let y = startYear; y <= endYear; y++) {
+      sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
+    }
+    const allSessions = [
+      ...new Set([
+        ...sessions,
+        ...students.map((s) => {
+          if (s.year && /^\d{4}$/.test(s.year))
+            return `${s.year}-${(parseInt(s.year) + 1).toString().slice(-2)}`;
+          return s.year;
+        }),
+      ]),
+    ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
+    allSessions.sort();
+    return (
+      <React.Fragment>
+        {allSessions.map((sess) => (
+          <React.Fragment key={sess}>
+            <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
+            <option value={`Even|${sess}`}>Even Sem ({sess})</option>
+          </React.Fragment>
+        ))}
+        <option value="All|All">Full History</option>
+      </React.Fragment>
+    );
+  })();
+
+  const sessionSelectBox = (
+    <select
+      className={`px-3 py-2 rounded-xl text-xs font-bold outline-none border transition-all ${isDarkMode ? 'bg-slate-900 border-white/20 text-white hover:bg-slate-800' : 'bg-white border-slate-200 text-slate-900 shadow-sm hover:bg-slate-50'}`}
+      value={`${viewFilter.type}|${viewFilter.session}`}
+      onChange={(e) => {
+        const [type, session] = e.target.value.split('|');
+        setViewFilter({ type, session });
+      }}
+    >
+      {sessionDropdownOptions}
+    </select>
+  );
 
   if (gradingState) {
     const assessment = assessments.find((a) => a.id === gradingState.aId)!;
@@ -223,174 +381,120 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
     >
       {/* Hidden Export Table */}
 
-      <div className="flex h-screen overflow-hidden">
-        {/* Mobile Sidebar Overlay */}
-        <div
-          className={`fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm lg:hidden transition-opacity duration-300 ${isMobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
-          onClick={() => setIsMobileMenuOpen(false)}
-        />
-
-        <aside
-          className={`fixed lg:sticky top-0 left-0 z-[70] w-24 h-full flex flex-col justify-between py-8 border-r transition-all duration-300 transform ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'} ${isDarkMode ? 'bg-slate-950/95 border-slate-800' : 'bg-white border-slate-200'}`}
-        >
-          <div className="flex flex-col gap-10 items-center">
-            <div className="bg-primary/20 p-3 rounded-2xl border border-primary/20 shadow-sm shadow-primary/20">
-              <span className="material-symbols-outlined text-primary text-2xl font-bold">
-                school
-              </span>
-            </div>
-
-            <nav className="flex flex-col gap-4 w-full px-4">
-              <button
-                onClick={() => {
-                  navigate('/faculty');
-                  setIsMobileMenuOpen(false);
-                }}
-                className={`size-14 mx-auto rounded-2xl flex items-center justify-center transition-all group relative ${!activeCourseId ? (isDarkMode ? 'bg-white/10 text-white' : 'bg-slate-900 text-white shadow-lg') : isDarkMode ? 'text-slate-500 hover:bg-white/5 hover:text-white' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}
-                title="Dashboard"
-              >
-                <span className="material-symbols-outlined text-2xl">grid_view</span>
-              </button>
-
-              <button
-                onClick={onToggleTheme}
-                className={`size-14 mx-auto rounded-2xl flex items-center justify-center transition-all group relative ${isDarkMode ? 'text-slate-500 hover:bg-white/5 hover:text-white' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}
-                title={isDarkMode ? 'Light Mode' : 'Dark Mode'}
-              >
-                <span className="material-symbols-outlined text-2xl">
-                  {isDarkMode ? 'light_mode' : 'dark_mode'}
-                </span>
-              </button>
-
-              <button
-                onClick={onLogout}
-                className="size-14 mx-auto rounded-2xl flex items-center justify-center text-glass-rose hover:bg-glass-rose/10 transition-all font-bold border border-transparent hover:border-glass-rose/20 group relative"
-                title="Sign Out"
-              >
-                <span className="material-symbols-outlined text-2xl">logout</span>
-              </button>
-            </nav>
-          </div>
-          <div
-            className={`pt-6 border-t mx-4 flex justify-center ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}
-          >
-            <div
-              className="size-10 rounded-xl border-2 border-primary/20 shadow-md bg-cover bg-center cursor-help"
-              title={user.name}
-              style={{
-                backgroundImage: `url('https://api.dicebear.com/7.x/initials/svg?seed=${user.name}')`,
-              }}
-            ></div>
-          </div>
-        </aside>
-
+      <div className="flex flex-col min-h-screen overflow-hidden">
         <main
           className={`flex-1 overflow-y-auto transition-colors duration-300 ${isDarkMode ? 'bg-slate-900' : 'bg-slate-50'}`}
         >
           <header
-            className={`sticky top-0 z-10 px-6 lg:px-10 py-6 backdrop-blur-xl border-b flex flex-col md:flex-row items-center justify-between transition-colors duration-300 ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white/60 border-slate-200'}`}
+            className={`sticky top-0 z-10 px-6 lg:px-10 py-5 backdrop-blur-xl border-b flex flex-col transition-colors duration-300 ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white/60 border-slate-200'}`}
           >
-            <div className="flex items-center gap-4 w-full md:w-auto">
-              <button
-                onClick={() => setIsMobileMenuOpen(true)}
-                className="lg:hidden p-2 rounded-lg hover:bg-white/10 transition-colors"
-              >
-                <span className="material-symbols-outlined">menu</span>
-              </button>
-              {activeCourse && (
-                <button
-                  onClick={() => navigate('/faculty')}
-                  className={`hidden lg:flex items-center gap-2 mr-4 ${isDarkMode ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'} transition-colors`}
-                >
-                  <span className="material-symbols-outlined">arrow_back</span>
-                </button>
-              )}
-              <div className="flex flex-col">
-                <h2
-                  className={`text-2xl font-black tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
-                >
-                  {activeCourse ? activeCourse.title : 'Subject Selection'}
-                </h2>
+            {/* Top Row: User Info & Global Actions */}
+            <div className="w-full flex justify-between items-center">
+              <div className="flex items-center gap-3 w-[70%] md:w-auto">
                 {activeCourse && (
-                  <p className="text-[10px] font-black text-primary uppercase tracking-[0.3em] mt-1">
-                    {activeCourse.code} ? CIE Management
-                  </p>
+                  <button
+                    onClick={() => navigate('/faculty')}
+                    className={`flex items-center justify-center size-10 rounded-full transition-colors mr-1 sm:mr-2 flex-shrink-0 ${isDarkMode ? 'text-slate-400 hover:bg-white/10 hover:text-white' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'}`}
+                  >
+                    <span className="material-symbols-outlined">arrow_back</span>
+                  </button>
                 )}
+                <div
+                  className="size-10 md:size-12 rounded-full border-2 border-primary/20 shadow-md bg-cover bg-center cursor-pointer flex-shrink-0"
+                  title="Dashboard"
+                  onClick={() => navigate('/faculty')}
+                  style={{
+                    backgroundImage: `url('https://api.dicebear.com/7.x/initials/svg?seed=${user.name}')`,
+                  }}
+                ></div>
+                <div
+                  className="flex flex-col cursor-pointer overflow-hidden min-w-0"
+                  onClick={() => navigate('/faculty')}
+                >
+                  <span
+                    className={`text-sm md:text-base font-black leading-tight truncate ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                  >
+                    {user.name}
+                  </span>
+                  <span className="text-[10px] sm:text-xs font-semibold text-slate-500 truncate mt-0.5">
+                    {user.email || 'faculty@university.edu'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 sm:gap-3 flex-shrink-0">
+                {/* Desktop Session Dropdown */}
+                {!activeCourse && <div className="hidden lg:block mr-2">{sessionSelectBox}</div>}
+
+                <button
+                  onClick={onToggleTheme}
+                  className={`size-10 rounded-xl flex items-center justify-center transition-all flex-shrink-0 ${isDarkMode ? 'bg-slate-800/50 text-slate-300 hover:bg-slate-800 hover:text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-900'}`}
+                  title={isDarkMode ? 'Light Mode' : 'Dark Mode'}
+                >
+                  <span className="material-symbols-outlined text-[20px]">
+                    {isDarkMode ? 'light_mode' : 'dark_mode'}
+                  </span>
+                </button>
+                <button
+                  onClick={onLogout}
+                  className="size-10 rounded-xl flex items-center justify-center bg-red-500 text-white transition-all hover:bg-red-600 shadow-sm flex-shrink-0"
+                  title="Sign Out"
+                >
+                  <span className="material-symbols-outlined text-[20px] ml-1">logout</span>
+                </button>
               </div>
             </div>
+
+            {/* Mobile Dropdown Row */}
+            {!activeCourse && (
+              <div className="flex justify-end w-full mt-4 lg:hidden">{sessionSelectBox}</div>
+            )}
+
+            {/* Active Course Title & Tabs Row */}
             {activeCourse && (
-              <div
-                className={`flex mt-4 md:mt-0 p-1.5 rounded-2xl border transition-colors ${isDarkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-slate-200/50 border-slate-200'}`}
-              >
-                {['assessments', 'students', 'reports'].map((tab) => (
-                  <button
-                    key={tab}
-                    onClick={() => navigate(`/faculty/course/${activeCourseId}/${tab}`)}
-                    className={`px-5 py-2 rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-all ${activeSubTab === tab ? (isDarkMode ? 'bg-white text-slate-900' : 'bg-white text-slate-900 shadow-md') : 'text-slate-500 hover:text-primary'}`}
+              <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mt-6 lg:mt-8 gap-4 w-full border-t pt-5 dark:border-slate-800/50 border-slate-200/50">
+                <div className="flex flex-col">
+                  <h2
+                    className={`text-2xl font-black tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
                   >
-                    {tab}
-                  </button>
-                ))}
+                    {activeCourse.title}
+                  </h2>
+                  <p className="text-[10px] font-black text-primary uppercase tracking-[0.3em] mt-1">
+                    {activeCourse.code} • CIE Management
+                  </p>
+                </div>
+
+                <div
+                  className={`flex p-1.5 rounded-2xl w-full lg:w-auto overflow-x-auto border transition-colors ${isDarkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-slate-200/50 border-slate-200'}`}
+                >
+                  {['assessments', 'students', 'reports'].map((tab) => (
+                    <button
+                      key={tab}
+                      onClick={() => navigate(`/faculty/course/${activeCourseId}/${tab}`)}
+                      className={`flex-1 lg:flex-none px-5 py-2.5 sm:py-2 rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-all whitespace-nowrap ${activeSubTab === tab ? (isDarkMode ? 'bg-white text-slate-900' : 'bg-white text-slate-900 shadow-md') : 'text-slate-500 hover:text-primary'}`}
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </header>
 
-          <div className="w-full px-6 lg:px-10 py-10">
+          <div className="w-full px-4 sm:px-6 lg:px-10 py-8 lg:py-10">
             {!activeCourse ? (
-              <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                <div className="flex flex-col md:flex-row justify-between items-center bg-white dark:bg-slate-950/60 p-6 md:px-10 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm">
-                  <div className="flex items-center gap-4">
-                    <div className="size-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
-                      <span className="material-symbols-outlined text-2xl">book_4</span>
-                    </div>
-                    <div>
-                      <h3
-                        className={`text-xl font-black tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
-                      >
-                        My Academic Load
-                      </h3>
-                      <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide mt-0.5">
-                        Assigned subjects for current semester
-                      </p>
-                    </div>
+              <div className="space-y-6 sm:space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                <div className="flex items-center mb-6 sm:mb-8 pl-2">
+                  <div>
+                    <h3
+                      className={`text-2xl font-black tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                    >
+                      My Academic Load
+                    </h3>
+                    <p className="text-xs font-semibold text-slate-500 mt-1">
+                      Assigned subjects for current semester
+                    </p>
                   </div>
-                  <select
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold outline-none border transition-all ${isDarkMode ? 'bg-slate-900 border-white/20 text-white' : 'bg-white border-slate-200 text-slate-900 shadow-sm'}`}
-                    value={`${viewFilter.type}|${viewFilter.session}`}
-                    onChange={(e) => {
-                      const [type, session] = e.target.value.split('|');
-                      setViewFilter({ type, session });
-                    }}
-                  >
-                    {(() => {
-                      const currentYear = new Date().getFullYear();
-                      const currentMonth = new Date().getMonth();
-                      const startYear = 2025;
-                      const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
-                      const sessions: string[] = [];
-                      for (let y = startYear; y <= endYear; y++) {
-                        sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
-                      }
-                      const allSessions = [
-                        ...new Set([
-                          ...sessions,
-                          ...students.map((s) => {
-                            if (s.year && /^\d{4}$/.test(s.year))
-                              return `${s.year}-${(parseInt(s.year) + 1).toString().slice(-2)}`;
-                            return s.year;
-                          }),
-                        ]),
-                      ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
-                      allSessions.sort();
-                      return allSessions.map((sess) => (
-                        <React.Fragment key={sess}>
-                          <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
-                          <option value={`Even|${sess}`}>Even Sem ({sess})</option>
-                        </React.Fragment>
-                      ));
-                    })()}
-                    <option value="All|All">Full History</option>
-                  </select>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 gap-4 md:gap-6">
@@ -439,7 +543,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                           <div className="relative z-10">
                             <div className="flex justify-between items-start mb-6">
                               <div className="flex flex-col gap-1.5 flex-1 pr-4">
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-[8px] font-semibold uppercase tracking-wider text-primary px-2 py-0.5 rounded-md bg-primary/5 border border-primary/10">
                                     Sem {course.semester}
                                   </span>
@@ -447,6 +551,11 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                     className={`text-[8px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md ${isDarkMode ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-500'}`}
                                   >
                                     {course.code}
+                                  </span>
+                                  <span
+                                    className={`text-[8px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md ${isDarkMode ? 'bg-slate-800 text-slate-400 w-fit' : 'bg-slate-100 text-slate-500 w-fit'}`}
+                                  >
+                                    {course.specialization}
                                   </span>
                                 </div>
                                 <h4
@@ -487,6 +596,40 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                 style={{ width: `${dynamicProgress}%` }}
                               ></div>
                             </div>
+
+                            {/* Assessment Components List */}
+                            {course_assessments.length > 0 && (
+                              <div className="mt-5 flex flex-wrap gap-2 pt-4 border-t border-slate-100 dark:border-slate-800/50 relative z-20">
+                                {course_assessments.map((a) => {
+                                  const isFullyGraded =
+                                    courseEnrolledStudents.length > 0 &&
+                                    courseEnrolledStudents.every(
+                                      (s) => marks[`${a.id}_${s.id}`]?.isFinalized,
+                                    );
+
+                                  let btnColorClass = isDarkMode
+                                    ? 'bg-slate-700 text-slate-300'
+                                    : 'bg-slate-200 text-slate-700';
+
+                                  if (a.published) {
+                                    if (isFullyGraded) {
+                                      btnColorClass = 'bg-emerald-500 text-white shadow-sm';
+                                    } else {
+                                      btnColorClass = 'bg-glass-violet text-white shadow-sm';
+                                    }
+                                  }
+
+                                  return (
+                                    <span
+                                      key={a.id}
+                                      className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider ${btnColorClass}`}
+                                    >
+                                      {a.type || a.title}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
 
                           {/* Background Glow Effect */}
@@ -539,6 +682,75 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                         </div>
                       </div>
                     )}
+                    {deletingAssessmentId && (
+                      <div className="fixed inset-0 z-[120] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-300">
+                        <div
+                          className={`w-full max-w-md p-8 rounded-[2.5rem] border shadow-2xl ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}
+                        >
+                          <div className="flex flex-col items-center text-center">
+                            <div className="size-20 rounded-full bg-red-500/10 flex items-center justify-center mb-6">
+                              <span className="material-symbols-outlined text-4xl text-red-500 animate-pulse">
+                                warning
+                              </span>
+                            </div>
+                            <h3
+                              className={`text-2xl font-black tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                            >
+                              Security Verification
+                            </h3>
+                            <p className="text-sm font-medium text-slate-500 mt-3 leading-relaxed">
+                              You are about to delete this assessment. This will{' '}
+                              <strong>permanently trash</strong> all associated student submissions,
+                              marks, and linked Google Drive files (Question Papers & Notes).
+                            </p>
+
+                            <div className="w-full mt-8 space-y-4">
+                              <div className="text-left">
+                                <label className="text-[10px] font-black uppercase tracking-wider text-slate-400 ml-1">
+                                  Type <span className="text-red-500">&apos;delete&apos;</span> to
+                                  confirm
+                                </label>
+                                <input
+                                  type="text"
+                                  value={confirmText}
+                                  onChange={(e) => setConfirmText(e.target.value)}
+                                  placeholder="type delete here"
+                                  className={`w-full mt-2 h-14 px-6 rounded-2xl border-2 font-black text-center transition-all outline-none ${confirmText.toLowerCase() === 'delete' ? 'border-emerald-500/50 bg-emerald-500/5 text-emerald-500' : isDarkMode ? 'bg-slate-950 border-slate-800 text-white focus:border-red-500/50' : 'bg-slate-50 border-slate-100 text-slate-900 focus:border-red-500/50'}`}
+                                />
+                              </div>
+
+                              <div className="flex gap-3">
+                                <button
+                                  onClick={() => {
+                                    setDeletingAssessmentId(null);
+                                    setConfirmText('');
+                                  }}
+                                  className={`flex-1 h-14 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all ${isDarkMode ? 'bg-slate-800 text-slate-300 hover:bg-slate-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  disabled={confirmText.toLowerCase() !== 'delete' || isDeleting}
+                                  onClick={handleDeleteAssessment}
+                                  className={`flex-1 h-14 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2 ${confirmText.toLowerCase() === 'delete' && !isDeleting ? 'bg-red-500 text-white shadow-lg shadow-red-500/20 hover:scale-[1.02] active:scale-95' : 'bg-slate-300 text-slate-500 cursor-not-allowed opacity-50'}`}
+                                >
+                                  {isDeleting ? (
+                                    <div className="size-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                                  ) : (
+                                    <>
+                                      <span className="material-symbols-outlined text-sm">
+                                        delete_forever
+                                      </span>
+                                      Confirm
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     <div
                       className={`rounded-[2rem] overflow-hidden border transition-all ${isDarkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}
@@ -557,7 +769,9 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                           {courseAssessments.map((a, idx) => {
                             const qCount = (questions[a.id] || []).length;
                             const isPast = a.deadline && new Date(a.deadline) < new Date();
-                            const isFullyGraded = enrolledStudents.length > 0 && enrolledStudents.every((s) => marks[`${a.id}_${s.id}`]?.isFinalized);
+                            const isFullyGraded =
+                              enrolledStudents.length > 0 &&
+                              enrolledStudents.every((s) => marks[`${a.id}_${s.id}`]?.isFinalized);
 
                             return (
                               <div
@@ -657,15 +871,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                     </span>
                                   </button>
                                   <button
-                                    onClick={() => {
-                                      if (
-                                        window.confirm(
-                                          'Delete this assessment? All associated submissions and marks will also be removed.',
-                                        )
-                                      ) {
-                                        onDeleteAssessment(a.id);
-                                      }
-                                    }}
+                                    onClick={() => setDeletingAssessmentId(a.id)}
                                     className={`size-10 rounded-xl flex items-center justify-center transition-colors ${isDarkMode ? 'bg-red-500/10 text-red-500 hover:bg-red-500/20' : 'bg-red-100 text-red-600 hover:bg-red-200'}`}
                                     title="Delete"
                                   >
@@ -705,7 +911,11 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                               {courseAssessments.map((a, idx) => {
                                 const qCount = (questions[a.id] || []).length;
                                 const isPast = a.deadline && new Date(a.deadline) < new Date();
-                                const isFullyGraded = enrolledStudents.length > 0 && enrolledStudents.every((s) => marks[`${a.id}_${s.id}`]?.isFinalized);
+                                const isFullyGraded =
+                                  enrolledStudents.length > 0 &&
+                                  enrolledStudents.every(
+                                    (s) => marks[`${a.id}_${s.id}`]?.isFinalized,
+                                  );
                                 return (
                                   <tr
                                     key={a.id}
@@ -812,15 +1022,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                           </span>
                                         </button>
                                         <button
-                                          onClick={() => {
-                                            if (
-                                              window.confirm(
-                                                'Delete this assessment? All associated submissions and marks will also be removed.',
-                                              )
-                                            ) {
-                                              onDeleteAssessment(a.id);
-                                            }
-                                          }}
+                                          onClick={() => setDeletingAssessmentId(a.id)}
                                           className={`size-9 rounded-xl flex items-center justify-center transition-colors ${isDarkMode ? 'bg-red-500/10 text-red-500 hover:bg-red-500/20' : 'bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-600'}`}
                                           title="Delete"
                                         >
@@ -1042,13 +1244,22 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                           Cross-unit CIE Performance Summary
                         </p>
                       </div>
-                      <button
-                        onClick={handleExportXLS}
-                        className="flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-100 transition-colors"
-                      >
-                        <span className="material-symbols-outlined text-lg">grid_on</span>
-                        <span className="text-sm font-bold">Export XLS</span>
-                      </button>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={handleExportXLSX}
+                          className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors"
+                        >
+                          <span className="material-symbols-outlined text-lg">table_chart</span>
+                          <span className="text-sm font-bold">Export XLSX</span>
+                        </button>
+                        <button
+                          onClick={handleExportCSV}
+                          className="flex items-center gap-2 px-4 py-2 bg-orange-50 text-orange-600 rounded-lg hover:bg-orange-100 transition-colors"
+                        >
+                          <span className="material-symbols-outlined text-lg">description</span>
+                          <span className="text-sm font-bold">Export CSV</span>
+                        </button>
+                      </div>
                     </div>
                     {isMobile ? (
                       <div

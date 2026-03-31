@@ -1,0 +1,825 @@
+[
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\App.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\admin\\components\\ActivityAuditTab.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\admin\\components\\DataDownloadsTab.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\admin\\components\\EntityManagementTab.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\admin\\components\\FacultyProgressTab.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\admin\\components\\MaintenanceTab.tsx",
+    "messages": [
+      {
+        "ruleId": "react/no-unescaped-entities",
+        "severity": 2,
+        "message": "`\"` can be escaped with `&quot;`, `&ldquo;`, `&#34;`, `&rdquo;`.",
+        "line": 223,
+        "column": 21,
+        "nodeType": "JSXText",
+        "messageId": "unescapedEntityAlts",
+        "suggestions": [
+          {
+            "messageId": "replaceWithAlt",
+            "data": { "alt": "&quot;" },
+            "fix": { "range": [9834, 9856], "text": "\n                    &quot;" },
+            "desc": "Replace with `&quot;`."
+          },
+          {
+            "messageId": "replaceWithAlt",
+            "data": { "alt": "&ldquo;" },
+            "fix": { "range": [9834, 9856], "text": "\n                    &ldquo;" },
+            "desc": "Replace with `&ldquo;`."
+          },
+          {
+            "messageId": "replaceWithAlt",
+            "data": { "alt": "&#34;" },
+            "fix": { "range": [9834, 9856], "text": "\n                    &#34;" },
+            "desc": "Replace with `&#34;`."
+          },
+          {
+            "messageId": "replaceWithAlt",
+            "data": { "alt": "&rdquo;" },
+            "fix": { "range": [9834, 9856], "text": "\n                    &rdquo;" },
+            "desc": "Replace with `&rdquo;`."
+          }
+        ]
+      },
+      {
+        "ruleId": "react/no-unescaped-entities",
+        "severity": 2,
+        "message": "`\"` can be escaped with `&quot;`, `&ldquo;`, `&#34;`, `&rdquo;`.",
+        "line": 223,
+        "column": 48,
+        "nodeType": "JSXText",
+        "messageId": "unescapedEntityAlts",
+        "suggestions": [
+          {
+            "messageId": "replaceWithAlt",
+            "data": { "alt": "&quot;" },
+            "fix": { "range": [9882, 9902], "text": "&quot;\n                  " },
+            "desc": "Replace with `&quot;`."
+          },
+          {
+            "messageId": "replaceWithAlt",
+            "data": { "alt": "&ldquo;" },
+            "fix": { "range": [9882, 9902], "text": "&ldquo;\n                  " },
+            "desc": "Replace with `&ldquo;`."
+          },
+          {
+            "messageId": "replaceWithAlt",
+            "data": { "alt": "&#34;" },
+            "fix": { "range": [9882, 9902], "text": "&#34;\n                  " },
+            "desc": "Replace with `&#34;`."
+          },
+          {
+            "messageId": "replaceWithAlt",
+            "data": { "alt": "&rdquo;" },
+            "fix": { "range": [9882, 9902], "text": "&rdquo;\n                  " },
+            "desc": "Replace with `&rdquo;`."
+          }
+        ]
+      }
+    ],
+    "suppressedMessages": [],
+    "errorCount": 2,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "source": "import React, { useState } from 'react';\nimport { useAppContext } from '../../../shared/context/AppContext';\nimport {\n  migrateDriveFoldersToCanonicalStructure,\n  CanonicalMigrationSummary,\n} from '../../../shared/services/googleDriveService';\n\ninterface MaintenanceTabProps {\n  isDarkMode: boolean;\n}\n\nconst MaintenanceTab: React.FC<MaintenanceTabProps> = ({ isDarkMode }) => {\n  const { settings } = useAppContext();\n  const [isMigrating, setIsMigrating] = useState(false);\n  const [migrationSummary, setMigrationSummary] = useState<CanonicalMigrationSummary | null>(null);\n  const [error, setError] = useState<string | null>(null);\n\n  const handleMigration = async (dryRun: boolean) => {\n    if (!settings?.googleAppsScriptUrl) {\n      setError('Google Drive Script URL is not configured in Settings.');\n      return;\n    }\n\n    setIsMigrating(true);\n    setError(null);\n    setMigrationSummary(null);\n\n    try {\n      const summary = await migrateDriveFoldersToCanonicalStructure(settings.googleAppsScriptUrl, {\n        dryRun,\n      });\n      setMigrationSummary(summary);\n    } catch (err: any) {\n      console.error('Migration failed:', err);\n      setError(err.message || 'An unexpected error occurred during migration.');\n    } finally {\n      setIsMigrating(false);\n    }\n  };\n\n  return (\n    <div className=\"space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-700\">\n      {/* Header Section */}\n      <div className=\"flex flex-col gap-1\">\n        <h3\n          className={`text-lg font-black tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}\n        >\n          System Maintenance\n        </h3>\n        <p className={`text-xs font-medium ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>\n          Manage system integrity, folder structures, and background optimizations.\n        </p>\n      </div>\n\n      <div className=\"grid grid-cols-1 lg:grid-cols-2 gap-6\">\n        {/* Google Drive Organization Card */}\n        <div\n          className={`group relative overflow-hidden rounded-[2rem] border transition-all duration-500 hover:shadow-2xl ${\n            isDarkMode\n              ? 'bg-white/[0.03] border-white/5 hover:bg-white/[0.05] hover:shadow-glass-teal/10'\n              : 'bg-white border-slate-200 hover:shadow-slate-200/50'\n          }`}\n        >\n          {/* Decorative background blur */}\n          <div className=\"absolute -top-24 -right-24 size-48 bg-glass-teal/10 blur-[80px] rounded-full group-hover:bg-glass-teal/20 transition-all duration-700\"></div>\n\n          <div className=\"relative p-8 space-y-6\">\n            <div className=\"flex items-start justify-between\">\n              <div className=\"space-y-2\">\n                <div className=\"flex items-center gap-3\">\n                  <div className=\"size-10 rounded-xl bg-glass-teal/20 flex items-center justify-center text-glass-teal shadow-inner\">\n                    <span className=\"material-symbols-outlined text-2xl font-bold\">\n                      folder_shared\n                    </span>\n                  </div>\n                  <h4\n                    className={`font-black text-xl tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}\n                  >\n                    Drive Organization\n                  </h4>\n                </div>\n                <p\n                  className={`text-sm leading-relaxed ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}\n                >\n                  Standardize your Google Drive folder structure according to the current canonical\n                  guidelines.\n                </p>\n              </div>\n            </div>\n\n            <div\n              className={`p-4 rounded-2xl border ${\n                isDarkMode ? 'bg-black/20 border-white/5' : 'bg-slate-50 border-slate-200'\n              }`}\n            >\n              <p\n                className={`text-[10px] uppercase tracking-widest font-black mb-3 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}\n              >\n                Canonical Path Structure\n              </p>\n              <div className=\"flex flex-wrap items-center gap-2 font-mono text-xs\">\n                <span className=\"px-2 py-1 rounded bg-glass-teal/10 text-glass-teal\">Faculty</span>\n                <span className=\"material-symbols-outlined text-[10px] opacity-30\">\n                  chevron_right\n                </span>\n                <span className=\"px-2 py-1 rounded bg-glass-violet/10 text-glass-violet\">\n                  Course\n                </span>\n                <span className=\"material-symbols-outlined text-[10px] opacity-30\">\n                  chevron_right\n                </span>\n                <span className=\"px-2 py-1 rounded bg-amber-500/10 text-amber-500\">Category</span>\n                <span className=\"material-symbols-outlined text-[10px] opacity-30\">\n                  chevron_right\n                </span>\n                <span className=\"px-2 py-1 rounded bg-rose-500/10 text-rose-500\">\n                  ComponentType\n                </span>\n                <span className=\"material-symbols-outlined text-[10px] opacity-30\">\n                  chevron_right\n                </span>\n                <span className=\"px-2 py-1 rounded bg-slate-500/10 text-slate-500\">File</span>\n              </div>\n            </div>\n\n            <div className=\"flex items-center gap-3 pt-2\">\n              <button\n                disabled={isMigrating}\n                onClick={() => handleMigration(true)}\n                className={`flex-1 px-6 py-3.5 rounded-2xl font-black text-sm transition-all active:scale-95 disabled:opacity-50 ${\n                  isDarkMode\n                    ? 'bg-white/5 text-white hover:bg-white/10 ring-1 ring-white/10'\n                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 shadow-sm'\n                }`}\n              >\n                Dry Run\n              </button>\n              <button\n                disabled={isMigrating}\n                onClick={() => handleMigration(false)}\n                className=\"flex-[1.5] px-6 py-3.5 rounded-2xl font-black text-sm bg-gradient-to-r from-glass-teal to-glass-violet text-slate-950 shadow-lg shadow-glass-teal/20 transition-all hover:opacity-90 active:scale-95 disabled:opacity-50\"\n              >\n                {isMigrating ? (\n                  <div className=\"flex items-center justify-center gap-2\">\n                    <span className=\"animate-spin material-symbols-outlined text-lg\">sync</span>\n                    <span>Migrating...</span>\n                  </div>\n                ) : (\n                  'Start Migration'\n                )}\n              </button>\n            </div>\n\n            {error && (\n              <div className=\"p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-500 text-sm font-bold flex items-center gap-3 animate-in zoom-in-95 duration-300\">\n                <span className=\"material-symbols-outlined\">error</span>\n                {error}\n              </div>\n            )}\n\n            {migrationSummary && (\n              <div\n                className={`p-6 rounded-3xl border transition-all animate-in slide-in-from-top-4 duration-500 ${\n                  isDarkMode ? 'bg-black/40 border-white/5' : 'bg-slate-50 border-slate-200'\n                }`}\n              >\n                <div className=\"flex items-center justify-between mb-4\">\n                  <h5\n                    className={`font-black text-xs uppercase tracking-widest ${isDarkMode ? 'text-white' : 'text-slate-900'}`}\n                  >\n                    {migrationSummary.dryRun ? 'Dry Run Summary' : 'Migration Result'}\n                  </h5>\n                  <div\n                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-tighter ${\n                      migrationSummary.dryRun\n                        ? 'bg-amber-500/20 text-amber-500'\n                        : 'bg-emerald-500/20 text-emerald-500'\n                    }`}\n                  >\n                    {migrationSummary.dryRun ? 'Plan Only' : 'Success'}\n                  </div>\n                </div>\n\n                <div className=\"grid grid-cols-3 gap-4\">\n                  <div className=\"space-y-1\">\n                    <p\n                      className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}\n                    >\n                      Migrated\n                    </p>\n                    <p className=\"text-2xl font-black text-glass-teal\">\n                      {migrationSummary.migrated}\n                    </p>\n                  </div>\n                  <div className=\"space-y-1\">\n                    <p\n                      className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}\n                    >\n                      Skipped\n                    </p>\n                    <p className=\"text-2xl font-black text-glass-violet\">\n                      {migrationSummary.skipped}\n                    </p>\n                  </div>\n                  <div className=\"space-y-1\">\n                    <p\n                      className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}\n                    >\n                      Errors\n                    </p>\n                    <p className=\"text-2xl font-black text-rose-500\">{migrationSummary.errors}</p>\n                  </div>\n                </div>\n\n                {migrationSummary.message && (\n                  <p\n                    className={`mt-4 pt-4 border-t text-xs font-medium italic ${\n                      isDarkMode\n                        ? 'text-slate-400 border-white/5'\n                        : 'text-slate-500 border-slate-200'\n                    }`}\n                  >\n                    \"{migrationSummary.message}\"\n                  </p>\n                )}\n              </div>\n            )}\n          </div>\n        </div>\n\n        {/* Database Health Card (Placeholder) */}\n        <div\n          className={`relative overflow-hidden rounded-[2rem] border transition-all duration-500 opacity-60 grayscale hover:grayscale-0 ${\n            isDarkMode ? 'bg-white/[0.03] border-white/5' : 'bg-white border-slate-200'\n          }`}\n        >\n          <div className=\"p-8 space-y-6\">\n            <div className=\"flex items-center gap-3\">\n              <div className=\"size-10 rounded-xl bg-orange-500/20 flex items-center justify-center text-orange-500\">\n                <span className=\"material-symbols-outlined text-2xl font-bold\">database</span>\n              </div>\n              <h4\n                className={`font-black text-xl tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}\n              >\n                Database Integrity\n              </h4>\n            </div>\n            <p\n              className={`text-sm leading-relaxed ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}\n            >\n              Scan Firestore for orphaned references, duplicates, or schema inconsistencies.\n              (Available in v3.0)\n            </p>\n            <div className=\"h-[100px] flex items-center justify-center border-2 border-dashed border-slate-200 dark:border-white/5 rounded-3xl\">\n              <p className=\"text-xs font-black uppercase tracking-widest text-slate-400\">\n                Locked Widget\n              </p>\n            </div>\n          </div>\n        </div>\n      </div>\n    </div>\n  );\n};\n\nexport default MaintenanceTab;\n",
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\admin\\components\\OversightTab.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\admin\\components\\SettingsTab.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\admin\\services\\auditService.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\admin\\views\\AdminPortal.tsx",
+    "messages": [],
+    "suppressedMessages": [
+      {
+        "ruleId": "react-hooks/exhaustive-deps",
+        "severity": 1,
+        "message": "React Hook useEffect has missing dependencies: 'slugToTab' and 'tabToSlug'. Either include them or remove the dependency array.",
+        "line": 52,
+        "column": 6,
+        "nodeType": "ArrayExpression",
+        "endLine": 52,
+        "endColumn": 35,
+        "suggestions": [
+          {
+            "desc": "Update the dependencies array to be: [location.pathname, navigate, slugToTab, tabToSlug]",
+            "fix": {
+              "range": [1900, 1929],
+              "text": "[location.pathname, navigate, slugToTab, tabToSlug]"
+            }
+          }
+        ],
+        "suppressions": [{ "kind": "directive", "justification": "" }]
+      }
+    ],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\auth\\services\\authService.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\auth\\views\\Gateway.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\exam\\components\\ExamInterface.tsx",
+    "messages": [],
+    "suppressedMessages": [
+      {
+        "ruleId": "react-hooks/exhaustive-deps",
+        "severity": 1,
+        "message": "React Hook useEffect has missing dependencies: 'activeAssessment', 'resumeAttempt', 'startExamAttempt', and 'startTimerCountdown'. Either include them or remove the dependency array.",
+        "line": 823,
+        "column": 6,
+        "nodeType": "ArrayExpression",
+        "endLine": 823,
+        "endColumn": 38,
+        "suggestions": [
+          {
+            "desc": "Update the dependencies array to be: [activeAssessment, activeAssessment.id, resumeAttempt, startExamAttempt, startTimerCountdown, user.id]",
+            "fix": {
+              "range": [29773, 29805],
+              "text": "[activeAssessment, activeAssessment.id, resumeAttempt, startExamAttempt, startTimerCountdown, user.id]"
+            }
+          }
+        ],
+        "suppressions": [{ "kind": "directive", "justification": "" }]
+      },
+      {
+        "ruleId": "react-hooks/exhaustive-deps",
+        "severity": 1,
+        "message": "React Hook useEffect has a missing dependency: 'localQuestions'. Either include it or remove the dependency array.",
+        "line": 925,
+        "column": 6,
+        "nodeType": "ArrayExpression",
+        "endLine": 925,
+        "endColumn": 56,
+        "suggestions": [
+          {
+            "desc": "Update the dependencies array to be: [examState, activeAssessment, questions, settings, localQuestions]",
+            "fix": {
+              "range": [33598, 33648],
+              "text": "[examState, activeAssessment, questions, settings, localQuestions]"
+            }
+          }
+        ],
+        "suppressions": [{ "kind": "directive", "justification": "" }]
+      }
+    ],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\faculty\\components\\AssessmentWizard.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\faculty\\components\\DocumentGrader.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\faculty\\views\\FacultyPortal.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\student\\components\\AssessmentDetailView.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\student\\components\\BottomNav.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\student\\components\\StudentCourseCard.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\student\\components\\StudentHeader.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\student\\components\\StudentSettings.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\features\\student\\views\\StudentPortal.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\main.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\components\\DevUI.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\components\\ErrorBoundary.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\components\\NotFoundPage.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\components\\OfflineBanner.tsx",
+    "messages": [],
+    "suppressedMessages": [
+      {
+        "ruleId": "react-hooks/exhaustive-deps",
+        "severity": 1,
+        "message": "React Hook useEffect has a missing dependency: 'networkStatus'. Either include it or remove the dependency array.",
+        "line": 35,
+        "column": 6,
+        "nodeType": "ArrayExpression",
+        "endLine": 35,
+        "endColumn": 16,
+        "suggestions": [
+          {
+            "desc": "Update the dependencies array to be: [isOnline, networkStatus]",
+            "fix": { "range": [1261, 1271], "text": "[isOnline, networkStatus]" }
+          }
+        ],
+        "suppressions": [{ "kind": "directive", "justification": "" }]
+      }
+    ],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\components\\SplashScreen.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\constants\\changelog.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\constants\\constants.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\context\\AppContext.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\hooks\\useDeviceType.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\hooks\\useOnlineStatus.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\router\\ProtectedRoute.tsx",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\services\\firebase.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\services\\googleDriveService.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\tests\\cleanUndefined.test.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\tests\\drivePaths.test.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\tests\\examTimer.test.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\tests\\excelGenerator.test.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\tests\\markCalculations.test.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\tests\\settingsGuards.test.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\types\\types.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\analyticsCalculator.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\avatarModeration.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\cleanUndefined.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\csvExport.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\devMode.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\drivePaths.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\errorLogger.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\examTimer.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\excelGenerator.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\fileValidator.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\markCalculations.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\pdfExport.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\sanitize.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\settingsGuards.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\syncUtils.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\toast.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\shared\\utils\\xlsxExport.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "C:\\Users\\Dell\\Desktop\\Apps\\Continuous Assessment\\src\\vite-env.d.ts",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  }
+]

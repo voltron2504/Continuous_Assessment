@@ -98,26 +98,49 @@ export const syncFile = async (
       );
     }
 
-    if (import.meta.env.DEV) console.log(`Syncing ${fileName} to Google Drive (via Apps Script)...`);
+    if (import.meta.env.DEV)
+      console.log(`Syncing ${fileName} to Google Drive (via Apps Script)...`);
     const base64Data = await toBase64(file);
 
-    const response = await fetch(scriptUrl, {
-      method: 'POST',
-      body: JSON.stringify({
-        action: 'save',
-        fileData: base64Data,
-        fileName,
-        folderPath: path,
-        mimeType: getMimeType(fileName),
-        fileId: existingFileId,
-      }),
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000); // 30s timeout
 
-    let data: any = null;
+    let response: Response;
     try {
-      data = await response.json();
-    } catch {
-      data = null;
+      response = await fetch(scriptUrl, {
+        method: 'POST',
+        signal: controller.signal,
+        body: JSON.stringify({
+          action: 'save',
+          fileData: base64Data,
+          fileName,
+          folderPath: path,
+          mimeType: getMimeType(fileName),
+          existingFileId: existingFileId,
+        }),
+      });
+    } catch (fetchErr: any) {
+      if (fetchErr.name === 'AbortError') {
+        throw createDriveError(
+          'Drive sync timed out (30s). The file might still be processing on Google Drive.',
+          'TIMEOUT_ERROR',
+          true,
+        );
+      }
+      throw fetchErr;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    const contentType = response.headers.get('content-type');
+    let data: any = null;
+
+    if (contentType && contentType.includes('application/json')) {
+      try {
+        data = await response.json();
+      } catch (parseErr) {
+        console.error('Failed to parse JSON response even though header said JSON:', parseErr);
+      }
     }
 
     if (!response.ok) {
@@ -132,11 +155,20 @@ export const syncFile = async (
     }
 
     if (data?.status === 'success' && data?.fileId) {
-      if (import.meta.env.DEV) console.log(`Sync Successful. Drive File ID: ${data.fileId}`);
+      if (import.meta.env.DEV) {
+        console.group('%c🚀 Google Drive Sync Successful', 'color: #10b981; font-weight: bold;');
+        console.log(`File: ${fileName}`);
+        console.log(`ID: ${data.fileId}`);
+        console.log(`Folder: ${data.folderId}`);
+        console.log(`Path: ${path.join(' > ')}`);
+        if (data.debug_path) console.log('Backend Traversal:', data.debug_path);
+        console.groupEnd();
+      }
       return data.fileId;
     }
 
-    const errorMessage = data?.message || 'Unknown error during Drive sync';
+    const errorMessage =
+      data?.message || 'Unknown error during Drive sync. Backend returned success: false.';
     throw createDriveError(errorMessage, 'SCRIPT_ERROR', false);
   } catch (err: any) {
     captureError(err, { source: 'drive.syncFile', fileName, path: path.join(' > ') });
@@ -144,12 +176,8 @@ export const syncFile = async (
       throw err;
     }
 
-    if (err instanceof TypeError && err.message?.includes('Failed to fetch')) {
-      throw createDriveError(
-        'Drive sync network error. Verify connectivity and CORS in Apps Script deployment.',
-        'NETWORK_ERROR',
-        true,
-      );
+    if (err.name === 'AbortError') {
+      throw createDriveError('Drive sync request was aborted (timeout).', 'ABORT_ERROR', true);
     }
 
     throw createDriveError(
@@ -173,6 +201,7 @@ export const syncFileWithRetry = async (
 
   let lastError: DriveSyncError | null = null;
 
+  let triedWithoutExistingId = false;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       return await syncFile(file, fileName, path, scriptUrl, existingFileId);
@@ -182,6 +211,16 @@ export const syncFileWithRetry = async (
         : createDriveError(err?.message || 'Drive sync failed.', 'UNKNOWN_SYNC_ERROR', false);
 
       lastError = driveErr;
+
+      // If file not found (deleted), retry once without existingFileId
+      const notFound =
+        driveErr.code === 'SCRIPT_ERROR' &&
+        /not found|file not found|no such file|cannot find/i.test(driveErr.message || '');
+      if (existingFileId && notFound && !triedWithoutExistingId) {
+        triedWithoutExistingId = true;
+        existingFileId = undefined;
+        continue; // Retry immediately without incrementing attempt
+      }
 
       if (!driveErr.retryable || attempt === maxAttempts) {
         throw driveErr;
@@ -231,6 +270,54 @@ export const getFileContent = async (fileId: string, scriptUrl: string): Promise
     console.error('Error fetching file from Drive:', err);
     captureError(err, { source: 'drive.getFileContent', fileId });
     throw err;
+  }
+};
+
+/**
+ * Downloads a binary file (e.g. PDF) from Google Drive via Apps Script
+ */
+export const downloadFileAsBlob = async (fileId: string, scriptUrl: string): Promise<Blob> => {
+  if (!scriptUrl || !fileId) {
+    throw createDriveError(
+      'Missing script URL or file ID for download',
+      'DOWNLOAD_MISSING_PARAMS',
+      false,
+    );
+  }
+
+  try {
+    const url = `${scriptUrl}?action=download&fileId=${fileId}`;
+    const response = await fetch(url);
+
+    if (!response.ok) {
+      throw createDriveError(
+        `Drive download failed with HTTP ${response.status}`,
+        'DOWNLOAD_HTTP_ERROR',
+        response.status >= 500,
+        response.status,
+      );
+    }
+
+    const data = await response.json();
+
+    if (data.status === 'success' && data.content) {
+      // Decode base64 to binary
+      const byteCharacters = atob(data.content);
+      const byteNumbers = new Array(byteCharacters.length);
+      for (let i = 0; i < byteCharacters.length; i++) {
+        byteNumbers[i] = byteCharacters.charCodeAt(i);
+      }
+      const byteArray = new Uint8Array(byteNumbers);
+      return new Blob([byteArray], { type: data.mimeType || 'application/pdf' });
+    } else {
+      throw createDriveError(data.message || 'File download failed', 'DOWNLOAD_FAILED', false);
+    }
+  } catch (err: any) {
+    console.error('Error downloading file from Drive:', err);
+    captureError(err, { source: 'drive.downloadFileAsBlob', fileId });
+    throw (err as DriveSyncError)?.code
+      ? err
+      : createDriveError(err?.message || 'Download failed', 'DOWNLOAD_UNKNOWN_ERROR', false);
   }
 };
 
@@ -296,12 +383,60 @@ export const deleteAssessmentFolder = async (path: string[], scriptUrl: string):
   }
 };
 
+/**
+ * Deletes a file on Google Drive via Apps Script
+ */
+export const deleteFile = async (fileId: string, scriptUrl: string): Promise<void> => {
+  if (isPlaceholderScriptUrl(scriptUrl) || !fileId) return;
+
+  try {
+    if (import.meta.env.DEV) console.log(`Deleting Drive file ID: ${fileId}`);
+    const response = await fetch(scriptUrl, {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'deleteFile',
+        fileId: fileId,
+      }),
+    });
+
+    if (!response.ok) {
+      const retryable =
+        response.status >= 500 || response.status === 429 || response.status === 408;
+      throw createDriveError(
+        `Drive file delete failed with HTTP ${response.status}`,
+        'DELETE_HTTP_ERROR',
+        retryable,
+        response.status,
+      );
+    }
+
+    const data = await response.json();
+    if (data.status === 'success') {
+      console.log('Drive file deleted successfully.');
+    } else {
+      console.warn('Drive file deletion message:', data?.message);
+    }
+  } catch (err: any) {
+    console.error('GDrive Apps Script File Delete Error:', err);
+    captureError(err, { source: 'drive.deleteFile', fileId });
+  }
+};
+
 export interface CanonicalMigrationSummary {
   migrated: number;
   skipped: number;
   errors: number;
   dryRun: boolean;
   message?: string;
+  log?: string[];
+}
+
+export interface MigrationRegistry {
+  courseMap: Record<string, { faculty: string; folderName: string }>;
+  fileMap: Record<
+    string,
+    { faculty: string; courseFolder: string; category: string; component: string }
+  >;
 }
 
 /**
@@ -310,7 +445,7 @@ export interface CanonicalMigrationSummary {
  */
 export const migrateDriveFoldersToCanonicalStructure = async (
   scriptUrl: string,
-  options?: { dryRun?: boolean },
+  options?: { dryRun?: boolean; facultyNames?: string[]; registry?: MigrationRegistry },
 ): Promise<CanonicalMigrationSummary> => {
   if (isPlaceholderScriptUrl(scriptUrl)) {
     throw createDriveError(
@@ -326,6 +461,8 @@ export const migrateDriveFoldersToCanonicalStructure = async (
       body: JSON.stringify({
         action: 'migrateCanonicalFolders',
         dryRun: options?.dryRun ?? true,
+        facultyNames: options?.facultyNames || [],
+        registry: options?.registry,
       }),
     });
 
@@ -346,6 +483,7 @@ export const migrateDriveFoldersToCanonicalStructure = async (
       errors: Number(data.errors || 0),
       dryRun: Boolean(data.dryRun),
       message: data.message,
+      log: data.log,
     };
   } catch (err: any) {
     captureError(err, { source: 'drive.migrateCanonicalFolders' });

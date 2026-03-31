@@ -12,7 +12,7 @@ interface SettingsTabProps {
 }
 
 const SettingsTab: React.FC<SettingsTabProps> = ({ isDarkMode }) => {
-  const { settings, isSettingsHydrated, updateSettings, updateAdminPassword } = useAppContext();
+  const { settings, isSettingsHydrated, updateSettings } = useAppContext();
   const [localSettings, setLocalSettings] = useState<UniversitySettings>(settings);
   const [newAdminPin, setNewAdminPin] = useState('');
 
@@ -68,13 +68,15 @@ const SettingsTab: React.FC<SettingsTabProps> = ({ isDarkMode }) => {
     }
 
     try {
-      await updateSettings(localSettings);
+      const settingsToSave = newAdminPin
+        ? { ...localSettings, adminPassword: newAdminPin }
+        : localSettings;
+      await updateSettings(settingsToSave);
       if (newAdminPin) {
         if (newAdminPin.length < 4) {
           toastError('PIN must be at least 4 characters.');
           return;
         }
-        await updateAdminPassword(newAdminPin);
         setNewAdminPin('');
         toastSuccess('Settings and admin PIN updated successfully.');
       } else {

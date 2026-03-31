@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useDeviceType } from '../../../shared/hooks/useDeviceType';
 import { useAppContext } from '../../../shared/context/AppContext';
 import OversightTab from '../components/OversightTab';
 import SettingsTab from '../components/SettingsTab';
 import DataDownloadsTab from '../components/DataDownloadsTab';
 import EntityManagementTab from '../components/EntityManagementTab';
+import FacultyProgressTab from '../components/FacultyProgressTab';
+import MaintenanceTab from '../components/MaintenanceTab';
 
 interface AdminPortalProps {
   isDarkMode: boolean;
@@ -27,6 +28,8 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
     'Subject Assignment': 'subject-assignment',
     Students: 'students',
     'Data Downloads': 'data-downloads',
+    'Faculty Progress': 'faculty-progress',
+    Maintenance: 'maintenance',
     Settings: 'settings',
   };
 
@@ -47,12 +50,6 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname, navigate]);
-
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-
-  const deviceType = useDeviceType();
-  const _isMobile = deviceType === 'mobile';
-  const _isTablet = deviceType === 'tablet';
 
   // Oversight Semester & Session Switch
   const [viewFilter, setViewFilter] = useState({
@@ -84,190 +81,176 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
     { id: 'Subject Assignment', label: 'Subject Assignment', icon: 'assignment_turned_in' },
     { id: 'Students', label: 'Students', icon: 'groups' },
     { id: 'Data Downloads', label: 'Data Downloads', icon: 'download' },
+    { id: 'Faculty Progress', label: 'Faculty Progress', icon: 'bar_chart_4_bars' },
+    { id: 'Maintenance', label: 'Maintenance', icon: 'build' },
     { id: 'Settings', label: 'Settings', icon: 'settings' },
   ];
 
   const handleTabChange = (tabId: string) => {
     setActiveTab(tabId);
-    setIsMobileMenuOpen(false);
     navigate(`/admin/${tabToSlug[tabId] || 'oversight'}`);
   };
 
   return (
     <div
-      className={`flex h-screen overflow-hidden font-plus transition-colors duration-500 ${isDarkMode ? 'bg-surface-dark text-white' : 'bg-slate-50 text-slate-900'} selection:bg-glass-teal/30`}
+      className={`min-h-screen font-plus transition-colors duration-500 ${isDarkMode ? 'bg-surface-dark text-white' : 'bg-slate-50 text-slate-900'} selection:bg-glass-teal/30`}
     >
-      {/* Mobile Sidebar Overlay */}
-      <div
-        className={`fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm lg:hidden transition-opacity duration-300 ${isMobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
-        onClick={() => setIsMobileMenuOpen(false)}
-      />
-
-      {/* Sidebar Navigation */}
-      <aside
-        className={`fixed lg:sticky top-0 left-0 z-[70] w-80 flex flex-col h-screen overflow-hidden border-r transition-all duration-300 transform ease-spring ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'} ${isDarkMode ? 'bg-slate-950/95 border-white/10 backdrop-blur-3xl' : 'bg-white border-slate-200 shadow-xl'}`}
+      {/* App Header (Top Row) */}
+      <header
+        className={`sticky top-0 z-50 border-b backdrop-blur-3xl transition-colors duration-300 ${isDarkMode ? 'bg-surface-dark/80 border-white/5' : 'bg-white/80 border-slate-200'}`}
       >
-        <div className="p-10 flex items-center gap-4">
-          <div className="size-12 rounded-2xl bg-gradient-to-br from-glass-teal to-glass-violet flex items-center justify-center text-slate-950 shadow-xl shadow-glass-teal/20 ring-1 ring-white/20">
-            <span className="material-symbols-outlined text-3xl font-bold">blur_on</span>
-          </div>
-          <div>
-            <h1
-              className={`text-lg font-extrabold tracking-tight leading-none ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
-            >
-              Continuous
-            </h1>
-            <p className="text-[10px] uppercase tracking-[0.3em] text-glass-teal font-bold mt-1">
-              Assessment
-            </p>
-          </div>
-        </div>
-
-        <div className="flex-1 px-4 space-y-1 overflow-y-auto">
-          {sidebarItems.map((item) => (
-            <div
-              key={item.id}
-              onClick={() => handleTabChange(item.id)}
-              className={`flex items-center gap-4 px-6 py-4 rounded-xl cursor-pointer transition-all duration-300 mb-1 font-bold text-sm ${
-                activeTab === item.id
-                  ? 'bg-glass-teal text-slate-950 shadow-lg shadow-glass-teal/20'
-                  : isDarkMode
-                    ? 'text-slate-400 hover:bg-white/5 hover:text-white'
-                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <span className="material-symbols-outlined">{item.icon}</span>
-              <span>{item.label}</span>
+        <div className="max-w-[1700px] mx-auto w-full px-4 lg:px-8 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="size-10 rounded-xl bg-gradient-to-br from-glass-teal to-glass-violet flex items-center justify-center text-slate-950 shadow-lg shadow-glass-teal/20 ring-1 ring-white/20">
+              <span className="material-symbols-outlined text-2xl font-bold">blur_on</span>
             </div>
-          ))}
-        </div>
+            <div className="hidden sm:block">
+              <h1
+                className={`text-base font-black tracking-tight leading-none ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+              >
+                Continuous
+              </h1>
+              <p className="text-[9px] uppercase tracking-[0.2em] text-glass-teal font-extrabold mt-0.5">
+                Assessment
+              </p>
+            </div>
+          </div>
 
-        <div
-          className={`p-6 border-t space-y-4 transition-colors ${isDarkMode ? 'border-white/5' : 'border-slate-100'}`}
-        >
-          <div
-            className={`p-4 rounded-2xl border transition-colors ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200'}`}
-          >
-            <div className="flex items-center gap-3">
-              <div className="size-10 rounded-xl bg-glass-violet/20 flex items-center justify-center text-glass-violet font-black text-lg">
-                {user?.name?.charAt(0) || 'S'}
-              </div>
-              <div className="min-w-0">
-                <p
-                  className={`text-xs font-bold truncate ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <div className="hidden sm:flex flex-col items-end mr-2">
+                <span
+                  className={`text-xs font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
                 >
                   {user?.name || 'System Admin'}
-                </p>
-                <p className="text-[9px] text-glass-violet font-bold uppercase tracking-wide">
+                </span>
+                <span className="text-[9px] uppercase tracking-wider text-glass-violet font-bold">
                   Master Admin
-                </p>
+                </span>
+              </div>
+              <div className="size-9 rounded-full bg-glass-violet/20 flex items-center justify-center text-glass-violet font-black text-sm ring-2 ring-glass-violet/30">
+                {user?.name?.charAt(0) || 'S'}
               </div>
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
+            <div className={`w-px h-6 mx-1 ${isDarkMode ? 'bg-white/10' : 'bg-slate-200'}`}></div>
             <button
               onClick={onToggleTheme}
-              className={`flex items-center justify-center py-3 rounded-xl transition-colors ${isDarkMode ? 'bg-white/5 hover:bg-white/10 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-900'}`}
-              title="Toggle Theme"
+              className={`p-2 rounded-lg transition-colors ${isDarkMode ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'}`}
             >
-              <span className="material-symbols-outlined text-sm">
+              <span className="material-symbols-outlined text-xl">
                 {isDarkMode ? 'light_mode' : 'dark_mode'}
               </span>
             </button>
             <button
               onClick={onLogout}
-              className="flex items-center justify-center py-3 rounded-xl transition-colors bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/20"
-              title="Logout"
+              className="p-2 rounded-lg transition-colors bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white"
+              title="Sign Out"
             >
-              <span className="material-symbols-outlined text-sm">logout</span>
+              <span className="material-symbols-outlined text-xl">logout</span>
             </button>
           </div>
         </div>
-      </aside>
+      </header>
 
-      <main className="flex-1 flex flex-col min-w-0 overflow-y-auto relative pb-24 lg:pb-0">
-        <header
-          className={`h-16 lg:h-24 flex items-center justify-between px-4 lg:px-12 sticky top-0 z-40 backdrop-blur-3xl border-b transition-colors duration-300 ${isDarkMode ? 'bg-surface-dark/60 border-white/5' : 'bg-white/60 border-slate-200 shadow-sm'}`}
-        >
-          <div className="flex items-center gap-4 min-w-0">
-            <button
-              onClick={() => setIsMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-lg hover:bg-white/10 transition-colors shrink-0"
+      {/* Main Content Area */}
+      <main className="max-w-[1700px] mx-auto w-full px-4 lg:px-8 py-6 lg:py-8 space-y-6">
+        {/* Context & Filters (Middle Row) */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2
+              className={`text-2xl font-black tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
             >
-              <span className="material-symbols-outlined text-xl">menu</span>
-            </button>
-            <div className="flex flex-col min-w-0">
-              <h2
-                className={`text-base lg:text-2xl font-bold tracking-tight truncate ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+              {activeTab}
+            </h2>
+            <div className="flex items-center gap-2 mt-1">
+              <span className="size-2 rounded-full bg-glass-teal animate-pulse"></span>
+              <p
+                className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
               >
-                {activeTab}
-              </h2>
-              <div className="hidden lg:flex items-center gap-2 mt-1">
-                <span className="size-2 rounded-full bg-glass-teal animate-pulse"></span>
-                <p
-                  className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-300' : 'text-slate-500'}`}
-                >
-                  {settings?.name || 'NOIDA INTERNATIONAL UNIVERSITY'}
-                </p>
-              </div>
+                {settings?.name || 'NOIDA INTERNATIONAL UNIVERSITY'}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-4 shrink-0">
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-              <select
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold outline-none border transition-all ${isDarkMode ? 'bg-slate-900 border-white/20 text-white' : 'bg-white border-slate-200 text-slate-900 shadow-sm'}`}
-                value={`${viewFilter.type}|${viewFilter.session}`}
-                onChange={(e) => {
-                  const [type, session] = e.target.value.split('|');
-                  setViewFilter({ type: type, session });
-                }}
-              >
-                {(() => {
-                  const currentYear = new Date().getFullYear();
-                  const currentMonth = new Date().getMonth();
-                  const startYear = 2025;
-                  const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
-                  const sessions = [];
-                  for (let y = startYear; y <= endYear; y++) {
-                    sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
-                  }
-                  const allSessions = [
-                    ...new Set([
-                      ...sessions,
-                      ...students.map((s) => {
-                        if (s.year && /^\d{4}$/.test(s.year))
-                          return `${s.year}-${(parseInt(s.year) + 1).toString().slice(-2)}`;
-                        return s.year;
-                      }),
-                    ]),
-                  ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
-                  allSessions.sort();
+          <div className="flex items-center gap-3">
+            <select
+              className={`w-full sm:w-auto px-4 py-2 rounded-xl text-sm font-bold outline-none border transition-all ${isDarkMode ? 'bg-slate-900 border-white/10 text-white focus:border-glass-teal' : 'bg-white border-slate-200 text-slate-900 shadow-sm focus:border-glass-teal'}`}
+              value={`${viewFilter.type}|${viewFilter.session}`}
+              onChange={(e) => {
+                const [type, session] = e.target.value.split('|');
+                setViewFilter({ type: type as 'All' | 'Odd' | 'Even', session });
+              }}
+            >
+              {(() => {
+                const currentYear = new Date().getFullYear();
+                const currentMonth = new Date().getMonth();
+                const startYear = 2025;
+                const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
+                const sessions = [];
+                for (let y = startYear; y <= endYear; y++) {
+                  sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
+                }
+                const allSessions = [
+                  ...new Set([
+                    ...sessions,
+                    ...students.map((s) => {
+                      if (s.year && /^\d{4}$/.test(s.year))
+                        return `${s.year}-${(parseInt(s.year) + 1).toString().slice(-2)}`;
+                      return s.year;
+                    }),
+                  ]),
+                ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
+                allSessions.sort();
 
-                  return allSessions.map((sess) => (
-                    <React.Fragment key={sess}>
-                      <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
-                      <option value={`Even|${sess}`}>Even Sem ({sess})</option>
-                    </React.Fragment>
-                  ));
-                })()}
-                <option value="All|All">Full History</option>
-              </select>
-            </div>
-            <div
-              className={`hidden lg:block h-8 w-px ${isDarkMode ? 'bg-white/10' : 'bg-slate-200'}`}
-            ></div>
+                return allSessions.map((sess) => (
+                  <React.Fragment key={sess}>
+                    <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
+                    <option value={`Even|${sess}`}>Even Sem ({sess})</option>
+                  </React.Fragment>
+                ));
+              })()}
+              <option value="All|All">Full History</option>
+            </select>
             <img
               src={
                 settings?.logoUrl || 'https://niu.edu.in/wp-content/uploads/2021/10/NIU-logo-1.png'
               }
-              className={`size-8 lg:size-10 object-contain rounded-lg p-0.5 lg:p-1 ${isDarkMode ? 'bg-white/5' : 'bg-slate-100'}`}
+              className={`size-10 object-contain rounded-lg p-1 hidden sm:block ${isDarkMode ? 'bg-white/5' : 'bg-slate-100'}`}
               alt="Logo"
             />
           </div>
-        </header>
+        </div>
 
-        <div className="p-4 lg:p-12 space-y-8 lg:space-y-12 max-w-[1700px] mx-auto w-full">
+        {/* Scrollable Tabs Navigation (Bottom Row) */}
+        <div className="relative">
+          <div className="flex items-center overflow-x-auto no-scrollbar pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 gap-2 snap-x">
+            {sidebarItems.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => handleTabChange(item.id)}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-full whitespace-nowrap font-bold text-sm transition-all duration-300 snap-start shrink-0 ${
+                  activeTab === item.id
+                    ? 'bg-glass-teal text-slate-950 shadow-md shadow-glass-teal/20'
+                    : isDarkMode
+                      ? 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                }`}
+              >
+                <span className="material-symbols-outlined text-base leading-none">
+                  {item.icon}
+                </span>
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+          {/* Scroll fade effect */}
+          <div
+            className={`absolute top-0 right-0 bottom-2 w-8 pointer-events-none bg-gradient-to-l sm:hidden ${isDarkMode ? 'from-surface-dark' : 'from-slate-50'}`}
+          ></div>
+        </div>
+
+        {/* Render Active Tab */}
+        <div className="pt-2">
           {activeTab === 'Oversight' && (
             <OversightTab isDarkMode={isDarkMode} viewCourses={viewCourses} />
           )}
@@ -281,6 +264,12 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
               viewSession={viewFilter.session}
             />
           )}
+
+          {activeTab === 'Faculty Progress' && (
+            <FacultyProgressTab isDarkMode={isDarkMode} viewCourses={viewCourses} />
+          )}
+
+          {activeTab === 'Maintenance' && <MaintenanceTab isDarkMode={isDarkMode} />}
 
           {[
             'Programs',
@@ -298,14 +287,6 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
           )}
         </div>
       </main>
-
-      {/* Mobile Menu Overlay */}
-      {isMobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden"
-          onClick={() => setIsMobileMenuOpen(false)}
-        />
-      )}
     </div>
   );
 };

@@ -1,14 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 // OfflineBanner listens for:
 // 1. Browser-level offline (navigator.onLine goes false)
-// 2. Network instability: slow round-trip time detected via a periodic HEAD request
-//    to Firebase REST endpoint (or a well-known reliable URL if that fails)
-
-const CONNECTIVITY_CHECK_URL = 'https://www.gstatic.com/generate_204';
-const SLOW_THRESHOLD_MS = 3000; // > 3 s round-trip = "slow network"
-const PING_INTERVAL_MS = 15000; // check every 15 s
+// 2. Network instability: slow connection detected via the Network Information API
+//    (navigator.connection.effectiveType), with no external fetch to avoid CORS errors
 
 type NetworkStatus = 'online' | 'offline' | 'slow';
 
@@ -16,7 +12,6 @@ export default function OfflineBanner() {
   const isOnline = useOnlineStatus();
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus>('online');
   const [dismissed, setDismissed] = useState(false);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Reset dismissal when network recovers from offline/slow
   useEffect(() => {
@@ -39,24 +34,31 @@ export default function OfflineBanner() {
     }
   }, [isOnline]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Periodic slow-network ping (only when browser reports online)
+  // Slow-network detection using browser-native Network Information API
+  // No external fetch needed — avoids CORS errors entirely
   useEffect(() => {
-    const ping = async () => {
-      if (!navigator.onLine) return;
-      const start = Date.now();
-      try {
-        await fetch(CONNECTIVITY_CHECK_URL, { method: 'HEAD', cache: 'no-store' });
-        const elapsed = Date.now() - start;
-        setNetworkStatus(elapsed > SLOW_THRESHOLD_MS ? 'slow' : 'online');
-      } catch {
-        // fetch failed even though browser says online → likely severe instability
-        setNetworkStatus('slow');
+    const connection =
+      (navigator as any).connection ||
+      (navigator as any).mozConnection ||
+      (navigator as any).webkitConnection;
+
+    const checkNetworkQuality = () => {
+      if (!navigator.onLine) return; // handled by the offline effect above
+      if (connection) {
+        const effectiveType = connection.effectiveType as string; // 'slow-2g' | '2g' | '3g' | '4g'
+        const isSlow =
+          effectiveType === 'slow-2g' || effectiveType === '2g' || effectiveType === '3g';
+        setNetworkStatus(isSlow ? 'slow' : 'online');
       }
     };
 
-    intervalRef.current = setInterval(ping, PING_INTERVAL_MS);
+    if (connection) {
+      connection.addEventListener('change', checkNetworkQuality);
+      checkNetworkQuality(); // run once on mount
+    }
+
     return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
+      if (connection) connection.removeEventListener('change', checkNetworkQuality);
     };
   }, []);
 
@@ -66,32 +68,24 @@ export default function OfflineBanner() {
   const isOffline = networkStatus === 'offline' || !isOnline;
 
   return (
-    <div
-      role="alert"
-      aria-live="assertive"
-      className={`fixed top-0 left-0 right-0 z-[9999] flex items-center justify-between gap-3 px-4 py-2.5 text-sm font-semibold shadow-lg transition-all ${
-        isOffline
-          ? 'bg-rose-600 text-white'
-          : 'bg-amber-500 text-slate-900'
-      }`}
-    >
-      <div className="flex items-center gap-2 min-w-0">
-        <span className="material-symbols-outlined text-base flex-shrink-0">
-          {isOffline ? 'wifi_off' : 'signal_wifi_bad'}
-        </span>
-        <span className="truncate">
-          {isOffline
-            ? 'You are offline — changes may not be saved until you reconnect.'
-            : 'Slow or unstable network detected — saves may take longer than usual.'}
-        </span>
-      </div>
-
+    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[9999]">
       <button
         onClick={() => setDismissed(true)}
-        aria-label="Dismiss network warning"
-        className="flex-shrink-0 rounded-lg p-1 hover:bg-black/10 transition-colors"
+        role="alert"
+        aria-live="assertive"
+        title={
+          isOffline
+            ? 'You are offline — changes may not be saved until you reconnect.'
+            : 'Slow or unstable network detected — saves may take longer than usual.'
+        }
+        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold shadow-md transition-all hover:scale-105 active:scale-95 ${
+          isOffline ? 'bg-rose-600 text-white' : 'bg-rose-500 text-white'
+        }`}
       >
-        <span className="material-symbols-outlined text-base">close</span>
+        <span className="material-symbols-outlined text-[1rem] flex-shrink-0">
+          {isOffline ? 'wifi_off' : 'signal_wifi_bad'}
+        </span>
+        <span>{isOffline ? 'Offline' : 'Network Issue'}</span>
       </button>
     </div>
   );

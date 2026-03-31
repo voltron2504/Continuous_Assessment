@@ -4,48 +4,50 @@
 
 ## Runtime
 
-| Technology | Version | Purpose |
-|------------|---------|---------|
-| Node.js | ^20.0.0 | Development and CI runtime |
-| React | ^19.2.3 | UI Framework |
-| Vite | Latest | Build tool and dev server |
+| Technology | Version | Purpose                    |
+| ---------- | ------- | -------------------------- |
+| Node.js    | ^20.0.0 | Development and CI runtime |
+| React      | ^19.2.3 | UI Framework               |
+| Vite       | Latest  | Build tool and dev server  |
 
 ## Dependencies
 
 ### Production
-| Package | Version | Purpose |
-|---------|---------|---------|
-| firebase | ^12.8.0 | Auth, DB, and Functions |
-| @sentry/react | ^10.42.0 | Error monitoring |
-| react-router-dom| ^6.30.3 | Application routing |
-| jspdf/html2pdf | Latest | PDF generation |
-| xlsx/xlsx-style | Latest | Excel processing |
-| mammoth | ^1.12.0 | .docx conversion |
-| pdf-lib | ^1.17.1 | PDF manipulation |
-| jszip | ^3.10.1 | Archive handling |
+
+| Package          | Version  | Purpose                 |
+| ---------------- | -------- | ----------------------- |
+| firebase         | ^12.8.0  | Auth, DB, and Functions |
+| @sentry/react    | ^10.42.0 | Error monitoring        |
+| react-router-dom | ^6.30.3  | Application routing     |
+| jspdf/html2pdf   | Latest   | PDF generation          |
+| xlsx/xlsx-style  | Latest   | Excel processing        |
+| mammoth          | ^1.12.0  | .docx conversion        |
+| pdf-lib          | ^1.17.1  | PDF manipulation        |
+| jszip            | ^3.10.1  | Archive handling        |
 
 ### Development
-| Package | Version | Purpose |
-|---------|---------|---------|
-| typescript | Latest | Type safety |
-| vitest | Latest | Test runner |
-| tailwindcss | Latest | Utility styling (verified in some components) |
+
+| Package     | Version | Purpose                                       |
+| ----------- | ------- | --------------------------------------------- |
+| typescript  | Latest  | Type safety                                   |
+| vitest      | Latest  | Test runner                                   |
+| tailwindcss | Latest  | Utility styling (verified in some components) |
 
 ## Infrastructure
 
-| Service | Provider | Purpose |
-|---------|----------|---------|
-| Firebase Hosting| Google | Frontend delivery |
-| Cloud Firestore | Google | Primary NoSQL data layer |
-| Cloud Functions | Google | Backend logic (trigger-based) |
-| Google Drive API| Google | Collaborative storage and assessment repo |
+| Service          | Provider | Purpose                                   |
+| ---------------- | -------- | ----------------------------------------- |
+| Firebase Hosting | Google   | Frontend delivery                         |
+| Cloud Firestore  | Google   | Primary NoSQL data layer                  |
+| Cloud Functions  | Google   | Backend logic (trigger-based)             |
+| Google Drive API | Google   | Collaborative storage and assessment repo |
 
 ## Configuration
 
-| Variable | Purpose | Location |
-|----------|---------|----------|
-| scriptUrl | Google Apps Script URL | `googleDriveService.ts` |
-| Firebase Config | Project context | `src/shared/services/firebaseConfig.ts` (assumed) |
+| Variable        | Purpose                | Location                                          |
+| --------------- | ---------------------- | ------------------------------------------------- |
+| scriptUrl       | Google Apps Script URL | `googleDriveService.ts`                           |
+| Firebase Config | Project context        | `src/shared/services/firebaseConfig.ts` (assumed) |
 
 ## Outdated Packages
 

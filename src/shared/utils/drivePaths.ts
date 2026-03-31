@@ -19,6 +19,7 @@ export const buildCanonicalDrivePath = (
   facultyName: string | null | undefined,
   course: Pick<Course, 'code' | 'title' | 'specialization'> | null | undefined,
   category: string | null | undefined,
+  component?: string | null | undefined,
 ): string[] => {
   const facultySegment = sanitizeDrivePathSegment(facultyName || 'Unknown Faculty');
   const courseCode = sanitizeDrivePathSegment(course?.code || 'Course');
@@ -26,7 +27,14 @@ export const buildCanonicalDrivePath = (
   const specialization = sanitizeDrivePathSegment(course?.specialization || 'General');
   const courseSegment = `${courseTitle}_${courseCode}(${specialization})`;
   const categorySegment = sanitizeDrivePathSegment(category || 'General');
+  const componentSegment = sanitizeDrivePathSegment(component || 'General');
 
-  // Canonical shape: Faculty -> CourseName_CourseCode(Specialization) -> Category
-  return [facultySegment, courseSegment, categorySegment];
+  // Canonical shape: University_Assessment_Data -> Faculty -> CourseName_CourseCode(Specialization) -> Category -> Component
+  return [
+    'University_Assessment_Data',
+    facultySegment,
+    courseSegment,
+    categorySegment,
+    componentSegment,
+  ];
 };

@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { jsPDF } from 'jspdf';
+import { renderPdfHeader } from '../../../shared/utils/pdfExport';
 import {
   Assessment,
   Student,
@@ -14,10 +16,7 @@ import { useDeviceType } from '../../../shared/hooks/useDeviceType';
 import { toastError, toastSuccess, toastInfo } from '../../../shared/utils/toast';
 import { uploadPolicies, validateSingleFile } from '../../../shared/utils/fileValidator';
 import { useAppContext } from '../../../shared/context/AppContext';
-import {
-  buildCanonicalDrivePath,
-  sanitizeDrivePathSegment,
-} from '../../../shared/utils/drivePaths';
+import { buildCanonicalDrivePath } from '../../../shared/utils/drivePaths';
 
 interface DocumentGraderProps {
   assessment: Assessment;
@@ -55,12 +54,28 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
   onReopenAttempt,
   onExit,
 }) => {
+  // Defensive checks for required props/state
   const [currentIndex, setCurrentIndex] = useState(initialStudentIndex);
-  const student = students[currentIndex];
-  const submissionKey = `${assessment.id}_${student.id}`;
-  const submission = submissions[submissionKey];
-  const mark = marks[submissionKey];
+  const student = students?.[currentIndex];
+  const hasRequiredData = !!assessment && !!student && !!course && submissions && marks;
+  // Only attempt to access keys if all required data is present
+  const submissionKey = hasRequiredData ? `${assessment.id}_${student.id}` : '';
+  const submission = hasRequiredData ? submissions[submissionKey] : undefined;
+  const mark = hasRequiredData ? marks[submissionKey] : undefined;
 
+  // Auto-redirect to dashboard with floating error if grading context is missing
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!assessment || !student || !course || !submissions || !marks) {
+      toastError(
+        'Unable to load grading data. This may happen if you refreshed the page or navigated directly to this screen.\n\nImportant: Do NOT reload or refresh the page while evaluating student submissions. Reloading will cause loss of grading context and unsaved marks.',
+      );
+      setTimeout(() => {
+        navigate('/dashboard', { replace: true });
+      }, 500);
+    }
+    // eslint-disable-next-line
+  }, [assessment, student, course, submissions, marks]);
   const [localMarks, setLocalMarks] = useState<Record<string, number>>({});
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [localQuestions, setLocalQuestions] = useState<Question[]>(questions || []);
@@ -137,16 +152,31 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
     setIsDirty(false);
     setReportText('');
     setNotesScore(mark?.notesScore || 0);
-    setUseNotesScore(mark?.useNotesScore || false);
+    // Respect explicit submissionMethod — NEVER infer from empty answers
+    // (answers are stripped after Drive PDF upload — see AppContext attemptExam)
+    if (submission?.submissionMethod === 'handwritten') {
+      setUseNotesScore(true);
+    } else if (submission?.submissionMethod === 'typed') {
+      setUseNotesScore(false);
+    } else {
+      // Legacy submission (no submissionMethod field): preserve existing mark preference
+      setUseNotesScore(mark?.useNotesScore ?? false);
+    }
 
     // Fetch content if needed
     const fetchData = async () => {
       if (!settings?.googleAppsScriptUrl) return;
 
+      // For answers, prioritize answersJsonDriveId if available.
+      // If it's a typed submission, only fetch from the JSON ID, never from driveFileId (PDF).
+      const answersIdToFetch =
+        submission?.answersJsonDriveId ||
+        (submission?.submissionMethod !== 'typed' ? submission?.driveFileId : undefined);
+
       const shouldFetchAnswers =
         submission &&
         (!submission.answers || Object.keys(submission.answers).length === 0) &&
-        submission.driveFileId;
+        answersIdToFetch;
       const shouldFetchQuestions = questions.length === 0 && assessment.driveFileId;
 
       if (shouldFetchAnswers || shouldFetchQuestions) {
@@ -154,7 +184,7 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
         try {
           if (shouldFetchAnswers) {
             const fetchedAnswers = await getFileContent(
-              submission!.driveFileId!,
+              answersIdToFetch!,
               settings.googleAppsScriptUrl!,
             );
             if (fetchedAnswers) setAnswers(fetchedAnswers);
@@ -248,8 +278,8 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
     // Rename: StudentName_Component_Subject.ext
     const fileName = `${student.name.replace(/\s+/g, '_')}_${assessment.type.replace(/\s+/g, '_')}_${course.code}.${ext}`;
     const facultyName = user?.name || 'Unknown Faculty';
-    const category = `Grading_${sanitizeDrivePathSegment(assessment.type)}`;
-    const path = buildCanonicalDrivePath(facultyName, course, category);
+    const category = 'Report';
+    const path = buildCanonicalDrivePath(facultyName, course, category, assessment.type);
 
     setLoadingContent(true);
     try {
@@ -306,40 +336,10 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
       const margin = 20;
       let y = margin;
 
-      if (settings.headerImageUrl) {
-        try {
-          const imgData = await new Promise<string>((resolve, reject) => {
-            const img = new Image();
-            img.crossOrigin = 'Anonymous';
-            img.onload = () => {
-              const canvas = document.createElement('canvas');
-              canvas.width = img.width;
-              canvas.height = img.height;
-              const ctx = canvas.getContext('2d');
-              ctx?.drawImage(img, 0, 0);
-              resolve(canvas.toDataURL('image/png'));
-            };
-            img.onerror = () => reject();
-            img.src = settings.headerImageUrl!;
-          });
-          doc.addImage(imgData, 'PNG', (pageWidth - 60) / 2, y, 60, 15);
-          y += 22;
-        } catch {
-          // Continue without header image.
-        }
-      }
-
-      doc.setFont('times', 'bold');
-      doc.setFontSize(18);
-      doc.text(settings.name || 'UNIVERSITY NAME', pageWidth / 2, y, { align: 'center' });
-      y += 10;
-      doc.setFontSize(14);
-      doc.text(settings.school || 'SCHOOL NAME', pageWidth / 2, y, { align: 'center' });
-      y += 8;
-      doc.setFontSize(12);
-      doc.text(assessment.type.toUpperCase(), pageWidth / 2, y, { align: 'center' });
-      y += 7;
-      doc.text('STUDENT TYPED SUBMISSION', pageWidth / 2, y, { align: 'center' });
+      // Centralized header rendering
+      y = renderPdfHeader(doc, assessment.type, settings, {
+        extraLines: ['STUDENT TYPED SUBMISSION'],
+      });
       doc.line(pageWidth / 2 - 45, y + 2, pageWidth / 2 + 45, y + 2);
       y += 14;
 
@@ -389,6 +389,24 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
           y += 6;
         });
 
+        // Render MCQ options if Quiz/MCQ
+        if (assessment.type.toLowerCase().includes('quiz') || q?.type === 'mcq') {
+          if (q?.options && Array.isArray(q.options)) {
+            doc.setFont('times', 'normal');
+            doc.setFontSize(10);
+            q.options.forEach((opt, idx) => {
+              if (y > pageHeight - margin) {
+                doc.addPage();
+                y = margin;
+              }
+              const optLabel = String.fromCharCode(65 + idx); // A, B, C, D
+              doc.text(`${optLabel}. ${opt}`, margin + 8, y);
+              y += 5;
+            });
+            y += 2;
+          }
+        }
+
         doc.setFont('times', 'normal');
         doc.setFontSize(10);
         const answerText = ans == null || ans === '' ? '(No response provided)' : String(ans);
@@ -410,8 +428,13 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
           /[^a-z0-9._-]/gi,
           '_',
         );
-      const category = `TypedAnswers_${sanitizeDrivePathSegment(assessment.type)}`;
-      const path = buildCanonicalDrivePath(user?.name || 'Unknown Faculty', course, category);
+      const category = 'Submissions';
+      const path = buildCanonicalDrivePath(
+        user?.name || 'Unknown Faculty',
+        course,
+        category,
+        assessment.type,
+      );
 
       const driveId = await syncFileWithRetry(
         blob,
@@ -461,6 +484,11 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
       window.open(`https://drive.google.com/uc?export=download&id=${generatedId}`, '_blank');
     }
   };
+
+  if (!assessment || !student || !course || !submissions || !marks) {
+    // Render nothing while redirecting
+    return null;
+  }
 
   const renderTextWithLinks = (text: string) => {
     if (!text) return null;
@@ -573,7 +601,7 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                     e.stopPropagation();
                     if (
                       !window.confirm(
-                        `Reopen ${students[currentIndex].name}'s ${assessment.type} attempt?`,
+                        `Reopen ${students[currentIndex].name}'s ${assessment.type} attempt?\n\nThis will permanently delete their current submission and move associated Drive files to the Trash. They will be able to re-submit from scratch.`,
                       )
                     )
                       return;
@@ -598,42 +626,84 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
           </div>
         )}
 
-        {/* Notes Score Panel — only shown when allowNotesUpload is true */}
-        {assessment.allowNotesUpload && (
-          <div className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-blue-50 border border-blue-200 w-full lg:w-auto overflow-x-auto">
-            <span className="material-symbols-outlined text-blue-500 text-lg shrink-0">
-              description
+        {/* Notes Score Panel — shown when allowNotesUpload or any explicit submission method */}
+        {(assessment.allowNotesUpload || submission?.submissionMethod) && (
+          <div
+            className={`flex items-center gap-3 px-4 py-2 rounded-2xl border w-full lg:w-auto overflow-x-auto transition-colors ${
+              submission?.submissionMethod === 'handwritten'
+                ? 'bg-amber-50 border-amber-200'
+                : 'bg-blue-50 border-blue-200'
+            }`}
+          >
+            <span
+              className={`material-symbols-outlined text-lg shrink-0 ${
+                submission?.submissionMethod === 'handwritten' ? 'text-amber-500' : 'text-blue-500'
+              }`}
+            >
+              {submission?.submissionMethod === 'handwritten' ? 'edit_note' : 'description'}
             </span>
             <div className="flex flex-col shrink-0">
-              <p className="text-[9px] font-semibold uppercase tracking-wide text-blue-600">
-                Scoring Mode
+              <p
+                className={`text-[9px] font-semibold uppercase tracking-wide ${
+                  submission?.submissionMethod === 'handwritten'
+                    ? 'text-amber-600'
+                    : 'text-blue-600'
+                }`}
+              >
+                {submission?.submissionMethod ? 'Submission Mode' : 'Scoring Mode'}
               </p>
-              <div className="flex items-center gap-2 mt-1">
-                <button
-                  onClick={() => {
-                    setUseNotesScore(false);
-                    setIsDirty(true);
-                  }}
-                  className={`text-[9px] font-semibold uppercase tracking-wide px-2 py-1 rounded-lg transition-all ${
-                    !useNotesScore ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100'
-                  }`}
-                >
-                  Q&A
-                </button>
-                <span className="text-slate-300 text-xs">|</span>
-                <button
-                  onClick={() => {
-                    setUseNotesScore(true);
-                    setIsDirty(true);
-                  }}
-                  className={`text-[9px] font-semibold uppercase tracking-wide px-2 py-1 rounded-lg transition-all ${
-                    useNotesScore ? 'bg-blue-600 text-white' : 'text-slate-500 hover:bg-blue-50'
-                  }`}
-                >
-                  Notes
-                </button>
-              </div>
+
+              {/* LOCKED mode badge — for explicit typed/handwritten submissionMethod */}
+              {submission?.submissionMethod === 'typed' && (
+                <div className="flex items-center gap-1.5 mt-1">
+                  <span className="text-[9px] font-black px-2 py-1 rounded-lg bg-slate-900 text-white uppercase tracking-wide">
+                    Q&amp;A
+                  </span>
+                  <span className="material-symbols-outlined text-[12px] text-slate-400">lock</span>
+                </div>
+              )}
+              {submission?.submissionMethod === 'handwritten' && (
+                <div className="flex items-center gap-1.5 mt-1">
+                  <span className="text-[9px] font-black px-2 py-1 rounded-lg bg-amber-500 text-white uppercase tracking-wide">
+                    Notes
+                  </span>
+                  <span className="material-symbols-outlined text-[12px] text-amber-400">lock</span>
+                </div>
+              )}
+
+              {/* TOGGLE — only for legacy submissions with no explicit submissionMethod */}
+              {!submission?.submissionMethod && (
+                <div className="flex items-center gap-2 mt-1">
+                  <button
+                    onClick={() => {
+                      setUseNotesScore(false);
+                      setIsDirty(true);
+                    }}
+                    className={`text-[9px] font-semibold uppercase tracking-wide px-2 py-1 rounded-lg transition-all ${
+                      !useNotesScore
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-500 hover:bg-slate-100'
+                    }`}
+                  >
+                    Q&amp;A
+                  </button>
+                  <span className="text-slate-300 text-xs">|</span>
+                  <button
+                    onClick={() => {
+                      setUseNotesScore(true);
+                      setIsDirty(true);
+                    }}
+                    className={`text-[9px] font-semibold uppercase tracking-wide px-2 py-1 rounded-lg transition-all ${
+                      useNotesScore ? 'bg-blue-600 text-white' : 'text-slate-500 hover:bg-blue-50'
+                    }`}
+                  >
+                    Notes
+                  </button>
+                </div>
+              )}
             </div>
+
+            {/* Notes score input — only when Notes mode is active */}
             {useNotesScore && (
               <div className="flex items-center gap-2 ml-2 pl-3 border-l border-blue-200 shrink-0">
                 <input
@@ -769,7 +839,11 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                         type="button"
                         onClick={async (e) => {
                           e.stopPropagation();
-                          if (!window.confirm(`Reopen ${s.name}'s ${assessment.type} attempt?`))
+                          if (
+                            !window.confirm(
+                              `Reopen ${s.name}'s ${assessment.type} attempt?\n\nThis will permanently delete their current submission and move associated Drive files to the Trash. They will be able to re-submit from scratch.`,
+                            )
+                          )
                             return;
                           try {
                             await onReopenAttempt(

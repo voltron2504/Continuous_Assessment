@@ -8,10 +8,12 @@ import SplashScreen from './shared/components/SplashScreen';
 import ErrorBoundary from './shared/components/ErrorBoundary';
 import NotFoundPage from './shared/components/NotFoundPage';
 import bcrypt from 'bcryptjs';
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { handleDevLogin } from './shared/utils/devMode';
 import { useAppContext } from './shared/context/AppContext';
 import ProtectedRoute from './shared/router/ProtectedRoute';
+import { collection, getDocs, query, where } from 'firebase/firestore';
+import { db } from './shared/services/firebase';
 
 declare global {
   interface Window {
@@ -168,8 +170,14 @@ export default function App() {
       }
       return { success: false, errorType: 'admin' };
     } else if (role === 'faculty') {
-      const authFac = faculty.find((f) => f.email.toLowerCase() === data.email.toLowerCase());
-      if (authFac) {
+      // Direct Firestore query — no need for full faculty collection to be loaded
+      const facQuery = query(
+        collection(db, 'faculty'),
+        where('email', '==', data.email.toLowerCase().trim()),
+      );
+      const facSnap = await getDocs(facQuery);
+      if (!facSnap.empty) {
+        const authFac: any = { id: facSnap.docs[0].id, ...facSnap.docs[0].data() };
         const u: User = { ...authFac, role: 'faculty' };
         setUser(u);
         setView('faculty');
@@ -179,18 +187,25 @@ export default function App() {
       }
       return { success: false, errorType: 'unauthorized' };
     } else if (role === 'student') {
-      const s = students.find(
-        (std) => std.prfId.trim().toUpperCase() === data.prfId.trim().toUpperCase(),
+      // Direct Firestore query — no need for full students collection to be loaded
+      const stuQuery = query(
+        collection(db, 'students'),
+        where('prfId', '==', data.prfId.trim().toUpperCase()),
       );
-      if (s && s.password === data.password) {
-        const u: User = { ...s, role: 'student' };
-        setUser(u);
-        setView('student');
-        sessionStorage.setItem('session', JSON.stringify({ user: u, view: 'student' }));
-        navigate('/student');
-        return { success: true };
+      const stuSnap = await getDocs(stuQuery);
+      if (!stuSnap.empty) {
+        const s: any = { id: stuSnap.docs[0].id, ...stuSnap.docs[0].data() };
+        if (s.password === data.password) {
+          const u: User = { ...s, role: 'student' };
+          setUser(u);
+          setView('student');
+          sessionStorage.setItem('session', JSON.stringify({ user: u, view: 'student' }));
+          navigate('/student');
+          return { success: true };
+        }
+        return { success: false, errorType: 'password' };
       }
-      return { success: false, errorType: s ? 'password' : 'prf' };
+      return { success: false, errorType: 'prf' };
     }
     return { success: false };
   };

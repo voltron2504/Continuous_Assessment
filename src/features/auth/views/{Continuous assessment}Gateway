@@ -1,0 +1,1066 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Role, UniversitySettings } from '../../../shared/types/types';
+import { APP_VERSION } from '../../../shared/types/types';
+import { CHANGELOG } from '../../../shared/constants/changelog';
+import { DevGatewayUI } from '../../../shared/components/DevUI';
+import { googleSignIn } from '../services/authService';
+import { toastError } from '../../../shared/utils/toast';
+
+interface GatewayProps {
+  onLogin: (role: Role, data: any) => Promise<{ success: boolean; errorType?: string }>;
+  settings: UniversitySettings;
+  onToggleTheme: () => void;
+  isDarkMode: boolean;
+  pendingRoute?: 'admin' | 'faculty' | 'student' | null;
+}
+
+/* ─── Per-panel colour tokens ─── */
+const PANEL_CONFIG = {
+  faculty: {
+    accent: '#79e7d3',
+    accentDim: '#0f766e',
+    accentGlow: 'rgba(121,231,211,0.16)',
+    accentText: '#b8fff0',
+    icon: 'school',
+    label: 'FACULTY',
+    title: 'Faculty Portal',
+    gradient: 'linear-gradient(160deg, #031916 0%, #02110f 58%, #010907 100%)',
+    borderColor: 'rgba(121,231,211,0.24)',
+    iconBg: 'rgba(121,231,211,0.1)',
+  },
+  student: {
+    accent: '#14b8a6',        // teal – brand colour
+    accentDim: '#0d9488',
+    accentGlow: 'rgba(20,184,166,0.18)',
+    accentText: '#5eead4',
+    icon: 'person',
+    label: 'STUDENT',
+    title: 'Student Portal',
+    gradient: 'linear-gradient(160deg, #001a18 0%, #010f0d 60%, #020f09 100%)',
+    borderColor: 'rgba(20,184,166,0.25)',
+    iconBg: 'rgba(20,184,166,0.12)',
+  },
+  admin: {
+    accent: '#a855f7',        // violet
+    accentDim: '#7e22ce',
+    accentGlow: 'rgba(168,85,247,0.18)',
+    accentText: '#d8b4fe',
+    icon: 'admin_panel_settings',
+    label: 'ADMIN',
+    title: 'Admin Control',
+    gradient: 'linear-gradient(160deg, #0d0820 0%, #07031a 60%, #030712 100%)',
+    borderColor: 'rgba(168,85,247,0.25)',
+    iconBg: 'rgba(168,85,247,0.12)',
+  },
+} as const;
+
+type PanelRole = Role;
+
+const Gateway: React.FC<GatewayProps> = ({
+  onLogin,
+  settings,
+  onToggleTheme: _onToggleTheme,
+  isDarkMode: _isDarkMode,
+  pendingRoute,
+}) => {
+  const [activeTab, setActiveTab] = useState<Role>(pendingRoute || 'student');
+  const showAllPortals = !pendingRoute || pendingRoute === 'admin';
+  const visibleRoles: Role[] = showAllPortals ? ['faculty', 'student', 'admin'] : [pendingRoute];
+  const [inputValue, setInputValue] = useState('');
+  const [passwordValue, setPasswordValue] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorType, setErrorType] = useState<string | null>(null);
+  const [isVisible, setIsVisible] = useState(false);
+  const [showInfoTooltip, setShowInfoTooltip] = useState(false);
+  const [showChangelogModal, setShowChangelogModal] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const lastAdminAttemptRef = useRef('');
+  const adminPinLength =
+    settings.adminPassword &&
+      !settings.adminPassword.startsWith('$2a$') &&
+      !settings.adminPassword.startsWith('$2b$')
+      ? settings.adminPassword.length
+      : null;
+
+  useEffect(() => {
+    if (pendingRoute) {
+      setActiveTab(pendingRoute);
+    }
+  }, [pendingRoute]);
+
+  useEffect(() => {
+    setTimeout(() => setIsVisible(true), 80);
+  }, []);
+
+  useEffect(() => {
+    setInputValue('');
+    setPasswordValue('');
+    setErrorType(null);
+    lastAdminAttemptRef.current = '';
+  }, [activeTab]);
+
+  const attemptAdminLogin = async (password: string) => {
+    setIsLoading(true);
+    try {
+      const res = await onLogin('admin', { password });
+      if (!res.success) setErrorType(res.errorType || 'admin');
+      return res;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'admin') return;
+
+    const candidate = inputValue.trim();
+    if (!candidate || isLoading) return;
+
+    const readyForAutoSubmit = adminPinLength ? candidate.length === adminPinLength : candidate.length >= 4;
+    if (!readyForAutoSubmit || lastAdminAttemptRef.current === candidate) return;
+
+    const timer = window.setTimeout(async () => {
+      lastAdminAttemptRef.current = candidate;
+      setErrorType(null);
+      await attemptAdminLogin(candidate);
+    }, adminPinLength ? 120 : 450);
+
+    return () => window.clearTimeout(timer);
+  }, [activeTab, inputValue, isLoading, adminPinLength]);
+
+  const handleGoogleLogin = async () => {
+    setIsLoading(true);
+    try {
+      const email = await googleSignIn();
+      const res = await onLogin('faculty', { email });
+      if (!res.success) {
+        setErrorType(res.errorType || 'unauthorized');
+        toastError('Institutional access denied for this account.');
+      }
+    } catch (error: any) {
+      console.error('Auth Error:', error);
+      if (error.code === 'auth/popup-closed-by-user') {
+        /* user intentionally cancelled */
+      } else if (error.code === 'auth/network-request-failed') {
+        toastError(
+          `Firebase Auth network check failed. Verify internet/VPN and add this domain to Firebase Authorized Domains: ${window.location.hostname}`,
+        );
+      } else if (error.code === 'auth/unauthorized-domain') {
+        toastError(
+          `This domain is not authorized for Google Sign-In. Add ${window.location.hostname} in Firebase Console → Authentication → Settings → Authorized domains.`,
+        );
+      } else {
+        toastError('Authentication failed. Please try again.');
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleEnter = async () => {
+    setErrorType(null);
+    let res;
+    if (activeTab === 'admin') res = await attemptAdminLogin(inputValue);
+    else if (activeTab === 'faculty') {
+      handleGoogleLogin();
+      return;
+    } else if (activeTab === 'student')
+      res = await onLogin('student', { prfId: inputValue, password: passwordValue });
+
+    if (res && !res.success) setErrorType(res.errorType || 'unknown');
+  };
+
+  const handleAdminInputChange = (value: string) => {
+    if (value !== lastAdminAttemptRef.current) {
+      lastAdminAttemptRef.current = '';
+      if (errorType === 'admin') setErrorType(null);
+    }
+    setInputValue(value);
+  };
+
+  const handlePortalSelect = (role: Role) => {
+    if (role === activeTab) return;
+    setActiveTab(role);
+  };
+
+  /* ─── Mobile vertical accordion ─── */
+  const MobileAccordion = () => (
+    <div className="flex flex-col gap-3 w-full">
+      {(visibleRoles as PanelRole[]).map((role) => {
+        const cfg = PANEL_CONFIG[role];
+        const isActive = activeTab === role;
+        return (
+          <div
+            key={role}
+            onClick={() => !isActive && handlePortalSelect(role)}
+            style={{
+              background: isActive ? 'linear-gradient(180deg, rgba(44,52,64,0.95) 0%, rgba(26,34,45,0.92) 100%)' : 'linear-gradient(180deg, rgba(18,26,36,0.86) 0%, rgba(10,16,24,0.86) 100%)',
+              border: isActive ? `1px solid ${cfg.borderColor}` : '1px solid rgba(255,255,255,0.08)',
+              boxShadow: isActive ? `0 18px 42px -18px ${cfg.accentGlow}, inset 0 1px 0 rgba(255,255,255,0.08)` : '0 10px 22px rgba(0,0,0,0.25)',
+              borderRadius: 20,
+              overflow: 'hidden',
+              cursor: isActive ? 'default' : 'pointer',
+              transition: 'transform 0.28s ease, box-shadow 0.32s ease, border-color 0.32s ease, background 0.32s ease',
+              backdropFilter: 'blur(18px)',
+            }}
+          >
+            {/* Header row */}
+            <div
+              className="flex items-center gap-3 px-4 py-3.5"
+              style={{ borderBottom: isActive ? `1px solid ${cfg.borderColor}` : 'none' }}
+            >
+              <div
+                style={{
+                  width: 36, height: 36, borderRadius: 11,
+                  background: cfg.iconBg,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  border: `1px solid ${cfg.borderColor}`,
+                }}
+              >
+                <span
+                  className="material-symbols-outlined"
+                  style={{ fontSize: 22, color: cfg.accent, fontVariationSettings: "'FILL' 1" }}
+                >
+                  {cfg.icon}
+                </span>
+              </div>
+              <span
+                style={{
+                  fontSize: 12, fontWeight: 700,
+                  letterSpacing: '0.14em', textTransform: 'uppercase',
+                  color: isActive ? cfg.accentText : 'rgba(255,255,255,0.45)',
+                  transition: 'color 0.3s',
+                }}
+              >
+                {cfg.label}
+              </span>
+              <span
+                className="material-symbols-outlined ml-auto"
+                style={{
+                  fontSize: 16,
+                  color: isActive ? cfg.accentText : 'rgba(255,255,255,0.2)',
+                  transform: isActive ? 'rotate(90deg)' : 'rotate(0deg)',
+                  transition: 'transform 0.35s, color 0.3s',
+                }}
+              >
+                chevron_right
+              </span>
+            </div>
+
+            {/* Expanded form */}
+            <div
+              style={{
+                maxHeight: isActive ? 360 : 0,
+                opacity: isActive ? 1 : 0,
+                overflow: 'hidden',
+                transition: 'max-height 0.38s cubic-bezier(0.22,1,0.36,1), opacity 0.24s ease',
+              }}
+            >
+              <div className="px-4 pt-3.5 pb-4">
+                {role === 'faculty' ? (
+                  <div className="space-y-4">
+                    <p style={{ fontSize: 12, fontWeight: 400, color: 'rgba(255,255,255,0.62)', lineHeight: 1.55 }}>
+                      Welcome back, Professor. Authenticate using your institutional Google account.
+                    </p>
+                    <button
+                      onClick={handleGoogleLogin}
+                      disabled={isLoading}
+                      style={{
+                        width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        gap: 10, background: 'rgba(255,255,255,0.07)',
+                        border: `1px solid ${cfg.borderColor}`, borderRadius: 12,
+                        padding: '12px 16px', cursor: 'pointer',
+                        transition: 'all 0.22s ease', color: '#fff',
+                      }}
+                    >
+                      <img src="https://www.svgrepo.com/show/475656/google-color.svg" className="w-5 h-5" alt="Google" />
+                      <span style={{ fontWeight: 600, fontSize: 12, letterSpacing: '0.03em' }}>
+                        {isLoading ? 'Authenticating…' : 'Sign in with Google'}
+                      </span>
+                    </button>
+                  </div>
+                ) : role === 'student' ? (
+                  <MobileFormStudent cfg={cfg} />
+                ) : (
+                  <MobileFormAdmin cfg={cfg} />
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  type PanelCfg = (typeof PANEL_CONFIG)[PanelRole];
+  const MobileFormStudent = ({ cfg }: { cfg: PanelCfg }) => (
+    <div className="space-y-3">
+      <MobileInput icon="fingerprint" placeholder="PRF ID (Institutional ID)" value={inputValue} onChange={setInputValue} cfg={cfg} error={errorType === 'prf'} />
+      <MobileInput icon="lock" placeholder="Security Password" value={passwordValue} onChange={setPasswordValue} cfg={cfg} type={showPassword ? 'text' : 'password'} error={errorType === 'password'} extra={
+        <button type="button" onClick={() => setShowPassword(!showPassword)}
+          style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer' }}>
+          <span className="material-symbols-outlined" style={{ fontSize: 18, color: 'rgba(255,255,255,0.35)' }}>
+            {showPassword ? 'visibility' : 'visibility_off'}
+          </span>
+        </button>
+      } />
+      <MobileSubmitBtn cfg={cfg} onClick={handleEnter} />
+    </div>
+  );
+
+  const MobileFormAdmin = ({ cfg }: { cfg: PanelCfg }) => (
+    <div className="space-y-3">
+      {errorType === 'admin' && (
+        <p style={{ fontSize: 10, color: '#f87171', textAlign: 'center', fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase' }}>
+          Invalid Administrative Credentials
+        </p>
+      )}
+      <MobileInput icon="verified_user" placeholder="Enter Secure PIN" value={inputValue} onChange={handleAdminInputChange} cfg={cfg} type="password" error={errorType === 'admin'} />
+    </div>
+  );
+
+  const MobileInput = ({ icon, placeholder, value, onChange, cfg, type = 'text', error, extra }: any) => (
+    <div style={{ position: 'relative' }}>
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: 10,
+        background: 'rgba(5,10,17,0.5)', borderRadius: 10,
+        border: `1px solid ${error ? '#ef4444' : 'rgba(255,255,255,0.07)'}`,
+        padding: '10px 12px',
+        backdropFilter: 'blur(14px)',
+      }}>
+        <span className="material-symbols-outlined" style={{ fontSize: 16, color: cfg.accent, opacity: 0.72 }}>{icon}</span>
+        <input
+          type={type} value={value} placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && handleEnter()}
+          style={{
+            background: 'none', border: 'none', outline: 'none', color: '#e2e8f0',
+            fontSize: 12, fontWeight: 500, width: '100%', letterSpacing: '0.02em',
+          }}
+        />
+      </div>
+      {extra}
+    </div>
+  );
+
+  const MobileSubmitBtn = ({ cfg, onClick, label = 'Enter Portal' }: any) => (
+    <button
+      onClick={onClick}
+      style={{
+        width: '100%', padding: '11px 14px', borderRadius: 12, border: 'none',
+        background: `linear-gradient(135deg, ${cfg.accent} 0%, ${cfg.accentDim} 100%)`,
+        color: '#fff', fontWeight: 700, fontSize: 11,
+        letterSpacing: '0.14em', textTransform: 'uppercase', cursor: 'pointer',
+        boxShadow: `0 8px 22px -10px ${cfg.accentGlow}`,
+        transition: 'transform 0.22s ease, box-shadow 0.22s ease',
+      }}
+    >
+      {label}
+    </button>
+  );
+
+  /* ─── Desktop horizontal accordion panel ─── */
+  const DesktopPanel = ({ role }: { role: PanelRole }) => {
+    const cfg = {
+      ...PANEL_CONFIG[role],
+      accent: role === 'student' ? '#5eead4' : role === 'admin' ? '#93f5e4' : '#79e7d3',
+      accentDim: '#0f766e',
+      accentText: role === 'student' ? '#d2fff6' : '#d6fff7',
+      accentGlow: role === 'admin' ? 'rgba(147,245,228,0.14)' : role === 'faculty' ? 'rgba(121,231,211,0.16)' : 'rgba(94,234,212,0.18)',
+      gradient: 'linear-gradient(180deg, rgba(56,61,70,0.98) 0%, rgba(46,51,59,0.97) 100%)',
+      borderColor: role === 'student'
+        ? 'rgba(94,234,212,0.25)'
+        : role === 'admin'
+          ? 'rgba(147,245,228,0.22)'
+          : 'rgba(121,231,211,0.24)',
+      iconBg: role === 'student'
+        ? 'rgba(94,234,212,0.12)'
+        : role === 'admin'
+          ? 'rgba(147,245,228,0.1)'
+          : 'rgba(121,231,211,0.1)',
+    };
+    const isActive = activeTab === role;
+
+    return (
+      <div
+        onClick={() => !isActive && handlePortalSelect(role)}
+        style={{
+          flexGrow: isActive ? 1 : 0,
+          flexShrink: 0,
+          flexBasis: isActive ? '0%' : '96px',
+          minWidth: isActive ? 0 : 96,
+          borderRadius: isActive ? 30 : 26,
+          background: isActive ? 'linear-gradient(180deg, rgba(46,54,66,0.88) 0%, rgba(27,35,46,0.78) 100%)' : 'linear-gradient(180deg, rgba(20,28,38,0.74) 0%, rgba(9,15,22,0.72) 100%)',
+          border: `1px solid ${isActive ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.06)'}`,
+          boxShadow: isActive
+            ? `0 26px 70px -20px ${cfg.accentGlow}, inset 0 1px 0 rgba(255,255,255,0.1)`
+            : '0 12px 30px rgba(0,0,0,0.28)',
+          cursor: isActive ? 'default' : 'pointer',
+          overflow: 'hidden',
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          transition: 'flex-basis 0.56s cubic-bezier(0.22,1,0.36,1), flex-grow 0.56s cubic-bezier(0.22,1,0.36,1), box-shadow 0.36s ease, border-color 0.36s ease, background 0.36s ease, transform 0.28s ease',
+          backdropFilter: 'blur(24px)',
+        }}
+        className={`portal-card ${isActive ? 'portal-card-active' : 'portal-card-collapsed'}`}
+      >
+        {/* ── COLLAPSED STATE ── */}
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: isActive
+              ? 'linear-gradient(145deg, rgba(255,255,255,0.12), rgba(255,255,255,0.02) 36%, transparent 70%)'
+              : 'linear-gradient(145deg, rgba(255,255,255,0.08), transparent 44%)',
+            pointerEvents: 'none',
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            top: isActive ? -42 : 'auto',
+            right: isActive ? -28 : -38,
+            bottom: isActive ? 'auto' : 54,
+            width: isActive ? 168 : 120,
+            height: isActive ? 168 : 120,
+            borderRadius: isActive ? 44 : 28,
+            background: cfg.iconBg,
+            opacity: isActive ? 0.46 : 0.28,
+            transform: isActive ? 'rotate(14deg)' : 'rotate(28deg)',
+            pointerEvents: 'none',
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            left: isActive ? -56 : -34,
+            bottom: isActive ? -74 : -22,
+            width: isActive ? 210 : 128,
+            height: isActive ? 210 : 128,
+            clipPath: 'polygon(0 18%, 82% 0, 100% 78%, 18% 100%)',
+            background: `linear-gradient(160deg, ${cfg.accentGlow}, transparent 72%)`,
+            opacity: isActive ? 0.82 : 0.45,
+            pointerEvents: 'none',
+          }}
+        />
+        {!isActive && (
+          <div
+            style={{
+              position: 'absolute', inset: 0, overflow: 'hidden',
+            }}
+          >
+            {/* Vertical label */}
+            <span
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                writingMode: 'vertical-rl',
+                textOrientation: 'mixed',
+                fontSize: 10,
+                fontWeight: 700,
+                letterSpacing: '0.18em',
+                textTransform: 'uppercase',
+                color: 'rgba(223,255,249,0.5)',
+                whiteSpace: 'nowrap',
+                zIndex: 2,
+                transition: 'color 0.3s',
+                transform: 'translate(-50%, -50%)',
+                textAlign: 'center',
+              }}
+            >
+              {cfg.label}
+            </span>
+
+            {/* Clipped giant icon */}
+            <div
+              style={{
+                position: 'absolute',
+                left: '50%',
+                bottom: -28,
+                transform: 'translateX(-50%)',
+                width: 156, height: 156, borderRadius: '50%',
+                background: cfg.iconBg,
+                border: `1.5px solid ${cfg.borderColor}`,
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                boxShadow: `0 0 36px 4px ${cfg.accentGlow}`,
+                zIndex: 2,
+                flexShrink: 0,
+              }}
+            >
+              <span
+                className="material-symbols-outlined"
+                style={{
+                  fontSize: 78, color: cfg.accent,
+                  fontVariationSettings: "'FILL' 1",
+                }}
+              >
+                {cfg.icon}
+              </span>
+            </div>
+
+            {/* Bottom flair dot */}
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 16,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                width: 7, height: 7, borderRadius: '50%',
+                background: cfg.accent, opacity: 0.6,
+              }}
+            />
+
+            {/* Ambient glow blob behind icon */}
+            <div
+              style={{
+                position: 'absolute', bottom: -44, left: '50%',
+                transform: 'translateX(-50%)',
+                width: 180, height: 180,
+                borderRadius: '50%',
+                background: cfg.accentGlow,
+                filter: 'blur(52px)',
+                pointerEvents: 'none',
+              }}
+            />
+          </div>
+        )}
+
+        {/* ── EXPANDED STATE ── */}
+        {isActive && (
+          <div
+            style={{
+              flex: 1, display: 'flex', flexDirection: 'column',
+              justifyContent: 'center', alignItems: 'center',
+              padding: '26px 32px',
+              animation: 'fadeSlideIn 0.42s cubic-bezier(0.22,1,0.36,1) forwards',
+              position: 'relative',
+              zIndex: 1,
+            }}
+          >
+            <h3
+              style={{
+                fontSize: 18,
+                fontWeight: 700,
+                color: '#f8fbff',
+                fontFamily: 'Manrope, sans-serif',
+                marginBottom: 6,
+                lineHeight: 1.08,
+                textAlign: 'center',
+                position: 'relative',
+                zIndex: 2,
+                letterSpacing: '0.1em',
+                textTransform: 'uppercase',
+                textShadow: '0 8px 18px rgba(0,0,0,0.22)',
+              }}
+            >
+              {cfg.title}
+            </h3>
+            <p
+              style={{
+                fontSize: 9,
+                fontWeight: 600,
+                letterSpacing: '0.12em',
+                textAlign: 'center',
+                textTransform: 'uppercase',
+                color: cfg.accentText,
+                marginBottom: 20,
+                position: 'relative',
+                zIndex: 2,
+                opacity: 0.84,
+              }}
+            >
+              Authorized Institutional Access
+            </p>
+
+            {/* ── Faculty form ── */}
+            {role === 'faculty' && (
+              <div style={{ maxWidth: 560, width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', position: 'relative', zIndex: 2 }}>
+                <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.48)', marginBottom: 18, lineHeight: 1.55, fontWeight: 400 }}>
+                  Welcome back, Professor. Authenticate with your institutional Google account.
+                </p>
+                <button
+                  onClick={handleGoogleLogin}
+                  disabled={isLoading}
+                  style={{
+                    width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    gap: 14, background: 'rgba(255,255,255,0.06)',
+                    border: `1px solid ${cfg.borderColor}`, borderRadius: 16,
+                    padding: '13px 18px', cursor: 'pointer',
+                    transition: 'all 0.25s', color: '#fff',
+                    boxShadow: `0 4px 20px rgba(0,0,0,0.3)`,
+                  }}
+                  onMouseEnter={(e) => {
+                    (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.11)';
+                    (e.currentTarget as HTMLButtonElement).style.borderColor = cfg.accent + '99';
+                    (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(-1px)';
+                  }}
+                  onMouseLeave={(e) => {
+                    (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.06)';
+                    (e.currentTarget as HTMLButtonElement).style.borderColor = cfg.borderColor;
+                    (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(0)';
+                  }}
+                >
+                  <img src="https://www.svgrepo.com/show/475656/google-color.svg" className="w-6 h-6" alt="Google" />
+                  <span style={{ fontWeight: 600, fontSize: 12, letterSpacing: '0.03em' }}>
+                    {isLoading ? 'Authenticating…' : 'Sign in with Google'}
+                  </span>
+                </button>
+                <p style={{ fontSize: 9, color: 'rgba(255,255,255,0.24)', textAlign: 'center', marginTop: 12, letterSpacing: '0.08em', fontWeight: 500 }}>
+                  SECURE INSTITUTIONAL SSO
+                </p>
+              </div>
+            )}
+
+            {/* ── Student form ── */}
+            {role === 'student' && (
+              <div style={{ maxWidth: 620, width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', position: 'relative', zIndex: 2 }}>
+                <DesktopInput
+                  icon="fingerprint" placeholder="PRF ID (NIU-2024-XXXX)"
+                  value={inputValue} onChange={setInputValue}
+                  cfg={cfg} error={errorType === 'prf'}
+                  label="PRF ID"
+                />
+                <div style={{ height: 12 }} />
+                <DesktopInput
+                  icon="lock" placeholder="Security Password"
+                  value={passwordValue} onChange={setPasswordValue}
+                  cfg={cfg} type={showPassword ? 'text' : 'password'}
+                  error={errorType === 'password'} label="Security Password"
+                  extra={
+                    <button type="button" onClick={() => setShowPassword(!showPassword)}
+                      style={{ position: 'absolute', right: 18, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer' }}>
+                      <span className="material-symbols-outlined" style={{ fontSize: 18, color: 'rgba(255,255,255,0.3)' }}>
+                        {showPassword ? 'visibility' : 'visibility_off'}
+                      </span>
+                    </button>
+                  }
+                />
+                {errorType === 'password' && (
+                  <p style={{ fontSize: 10, color: '#f87171', marginTop: 6, letterSpacing: '0.08em' }}>
+                    Incorrect password. Please try again.
+                  </p>
+                )}
+                <div style={{ height: 18 }} />
+                <DesktopSubmitBtn cfg={cfg} onClick={handleEnter} label="Enter Portal" />
+                <DevGatewayUI settings={settings} onLogin={onLogin} />
+              </div>
+            )}
+
+            {/* ── Admin form ── */}
+            {role === 'admin' && (
+              <div style={{ maxWidth: 620, width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', position: 'relative', zIndex: 2 }}>
+                {errorType === 'admin' && (
+                  <p style={{ fontSize: 10, color: '#f87171', marginBottom: 12, letterSpacing: '0.1em', textTransform: 'uppercase', fontWeight: 700 }}>
+                    Invalid Administrative Credentials
+                  </p>
+                )}
+                <DesktopInput
+                  icon="verified_user" placeholder="Enter Secure PIN"
+                  value={inputValue} onChange={handleAdminInputChange}
+                  cfg={cfg} type="password" error={errorType === 'admin'}
+                  label="Administrative PIN"
+                />
+              </div>
+            )}
+            <div
+              style={{
+                position: 'absolute',
+                right: 20,
+                bottom: -48,
+                width: 156,
+                height: 156,
+                borderRadius: '50%',
+                background: cfg.iconBg,
+                border: `1px solid ${cfg.borderColor}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: `0 0 46px ${cfg.accentGlow}`,
+                pointerEvents: 'none',
+                zIndex: 0,
+              }}
+            >
+              <span
+                className="material-symbols-outlined"
+                style={{
+                  fontSize: 82,
+                  color: cfg.accent,
+                  opacity: 0.35,
+                  fontVariationSettings: "'FILL' 1",
+                }}
+              >
+                {cfg.icon}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Hover pulse on collapsed */}
+        {!isActive && (
+          <div
+            style={{
+              position: 'absolute', inset: 0, borderRadius: 28,
+              background: `linear-gradient(180deg, transparent 40%, ${cfg.accentGlow} 100%)`,
+              opacity: 0,
+              transition: 'opacity 0.35s',
+              pointerEvents: 'none',
+            }}
+            className="panel-hover-glow"
+          />
+        )}
+      </div>
+    );
+  };
+
+  /* Shared desktop input */
+  const DesktopInput = ({ icon, placeholder, value, onChange, cfg, type = 'text', error, label, extra }: any) => (
+    <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 20 }}>
+      <label
+        style={{
+          width: 142,
+          flexShrink: 0,
+          fontSize: 9,
+          fontWeight: 700,
+          letterSpacing: '0.1em',
+          textTransform: 'uppercase',
+          color: error ? '#fca5a5' : 'rgba(232,245,242,0.72)',
+          textAlign: 'left',
+        }}
+      >
+        {label}
+      </label>
+      <div style={{ position: 'relative', flex: 1 }}>
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 12,
+          background: '#070c14', borderRadius: 18,
+          border: `1px solid ${error ? '#ef4444' : 'rgba(255,255,255,0.05)'}`,
+          padding: '12px 16px',
+          boxShadow: 'inset 0 2px 6px rgba(0,0,0,0.35)',
+          transition: 'border-color 0.22s ease, transform 0.22s ease',
+        }}>
+          <span className="material-symbols-outlined" style={{ fontSize: 16, color: 'rgba(221,234,231,0.38)', opacity: 1 }}>{icon}</span>
+          <input
+            type={type} value={value} placeholder={placeholder}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleEnter()}
+            style={{
+              background: 'none', border: 'none', outline: 'none',
+              color: '#e2e8f0', fontSize: 13, fontWeight: 500,
+              width: '100%', letterSpacing: type === 'password' ? '0.12em' : '0.02em',
+            }}
+          />
+        </div>
+        {extra}
+      </div>
+    </div>
+  );
+
+  const DesktopSubmitBtn = ({ cfg, onClick, label = 'Enter Portal' }: any) => (
+    <button
+      onClick={onClick}
+      style={{
+        width: '100%', maxWidth: 392, padding: '13px 18px', borderRadius: 18, border: 'none',
+        background: `linear-gradient(135deg, ${cfg.accent} 0%, ${cfg.accentDim} 100%)`,
+        color: '#081018', fontWeight: 700, fontSize: 10,
+        letterSpacing: '0.14em', textTransform: 'uppercase', cursor: 'pointer',
+        boxShadow: `0 8px 24px -10px ${cfg.accentGlow}, 0 4px 12px rgba(0,0,0,0.42)`,
+        transition: 'transform 0.22s ease, box-shadow 0.22s ease',
+      }}
+      onMouseEnter={(e) => {
+        (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(-1px) scale(1.005)';
+        (e.currentTarget as HTMLButtonElement).style.boxShadow = `0 14px 30px -10px ${cfg.accentGlow}`;
+      }}
+      onMouseLeave={(e) => {
+        (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(0) scale(1)';
+        (e.currentTarget as HTMLButtonElement).style.boxShadow = `0 8px 24px -10px ${cfg.accentGlow}, 0 4px 12px rgba(0,0,0,0.42)`;
+      }}
+    >
+      {label}
+    </button>
+  );
+
+  /* ─── RENDER ─── */
+  return (
+    <div
+      className="gateway-shell"
+      style={{ minHeight: '100dvh', height: '100dvh', background: 'linear-gradient(180deg, #10161d 0%, #0c1118 100%)', fontFamily: 'Manrope, sans-serif', overflow: 'hidden', position: 'relative', display: 'flex', flexDirection: 'column' }}
+    >
+      {/* Background mesh */}
+      <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+        <div className="gateway-photo-layer" />
+        <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(circle at top left, rgba(68,217,236,0.05), transparent 36%)' }} />
+        <div style={{ position: 'absolute', top: 38, right: '11%', width: 320, height: 260, borderRadius: 36, background: 'linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.01))', opacity: 0.35, transform: 'skewX(-6deg)', overflow: 'hidden' }} />
+        <div style={{ position: 'absolute', top: 38, right: '11%', width: 320, height: 260, borderRadius: 36, background: 'repeating-linear-gradient(90deg, rgba(255,255,255,0.18) 0 2px, transparent 2px 28px)', opacity: 0.12, transform: 'skewX(-6deg)' }} />
+        <div style={{ position: 'absolute', bottom: 72, left: '8%', width: 220, height: 260, borderRadius: 32, background: 'linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.01))', opacity: 0.18, transform: 'rotate(-12deg)' }} />
+        <div style={{ position: 'absolute', bottom: 200, left: '12%', width: 120, height: 120, borderRadius: 28, background: 'linear-gradient(180deg, rgba(94,234,212,0.12), rgba(94,234,212,0.03))', opacity: 0.4 }} />
+        <div style={{ position: 'absolute', top: '58%', left: '53%', transform: 'translate(-50%,-50%)', width: 920, height: 920, borderRadius: '50%', background: 'radial-gradient(circle, rgba(94,234,212,0.06) 0%, transparent 68%)', filter: 'blur(40px)' }} />
+      </div>
+
+      {/* ── University header (top center) ── */}
+      <header
+        style={{
+          display: 'flex', flexDirection: 'column', alignItems: 'center',
+          paddingTop: 14, paddingBottom: 10, zIndex: 10, position: 'relative',
+          opacity: isVisible ? 1 : 0, transition: 'opacity 0.6s ease-out',
+        }}
+      >
+        {settings.logoUrl ? (
+          <img
+            src={settings.logoUrl}
+            alt="Logo"
+            style={{ width: 74, height: 74, objectFit: 'contain', marginBottom: 10, filter: 'drop-shadow(0 10px 24px rgba(0,0,0,0.28))' }}
+          />
+        ) : (
+          <span className="material-symbols-outlined" style={{ color: '#8af5e7', fontSize: 40, marginBottom: 8 }}>
+            account_balance
+          </span>
+        )}
+
+        {/* University Name */}
+        <h1
+          style={{
+            fontSize: 22, fontWeight: 700, color: '#f5f7fa',
+            fontFamily: 'Noto Serif, serif', letterSpacing: '0.13em',
+            textTransform: 'uppercase', textAlign: 'center', marginBottom: 6,
+            textShadow: '0 2px 0 rgba(0,0,0,0.45)',
+          }}
+        >
+          {settings.name || 'Noida International University'}
+        </h1>
+
+        {/* Decorative Divider */}
+        <div
+          style={{
+            height: 2, width: 'min(82vw, 900px)',
+            background: 'linear-gradient(90deg, transparent, rgba(68,217,236,0.95) 12%, rgba(68,217,236,0.95) 88%, transparent)',
+            marginBottom: 8
+          }}
+        />
+
+        <p style={{ fontSize: 9, letterSpacing: '0.28em', textTransform: 'uppercase', color: 'rgba(107,227,241,0.9)', fontWeight: 800 }}>
+          Internal Assessment Portal
+        </p>
+      </header>
+
+      {/* ── Desktop: horizontal accordion ── */}
+      <main
+        style={{
+          flex: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+          gap: 18, padding: '0 54px', zIndex: 10, position: 'relative',
+          opacity: isVisible ? 1 : 0, transition: 'opacity 0.4s 0.1s',
+        }}
+        className="hidden md:flex"
+      >
+        <div
+          style={{
+            display: 'flex', gap: 16, width: '100%', maxWidth: 1020,
+            minHeight: 360,
+            height: 'clamp(360px, 40vh, 430px)',
+            alignItems: 'stretch',
+          }}
+        >
+          {(visibleRoles as PanelRole[]).map((role) => (
+            <DesktopPanel key={role} role={role} />
+          ))}
+        </div>
+      </main>
+
+      <main
+        style={{
+          flex: 1,
+          alignItems: 'flex-start',
+          justifyContent: 'center',
+          padding: '8px 18px 18px',
+          zIndex: 10,
+          position: 'relative',
+          opacity: isVisible ? 1 : 0,
+          transition: 'opacity 0.4s 0.1s',
+        }}
+        className="flex md:hidden"
+      >
+        <div style={{ width: '100%', maxWidth: 380 }}>
+          <MobileAccordion />
+        </div>
+      </main>
+
+
+
+      {/* ── Final Footer (Version & Info) ── */}
+      <footer
+        style={{
+          padding: '12px 32px 14px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 12,
+          opacity: isVisible ? 1 : 0,
+          transition: 'opacity 0.8s 0.6s',
+          zIndex: 10,
+          borderTop: '1px solid rgba(255,255,255,0.04)',
+          marginTop: 10,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <div style={{ position: 'relative' }}>
+            <button
+              onClick={() => setShowInfoTooltip(!showInfoTooltip)}
+              onBlur={() => setTimeout(() => setShowInfoTooltip(false), 200)}
+              style={{
+                background: 'none', border: 'none', color: showInfoTooltip ? '#79e7d3' : 'rgba(255,255,255,0.2)',
+                cursor: 'pointer', display: 'flex', alignItems: 'center'
+              }}
+            >
+              <span className="material-symbols-outlined" style={{ fontSize: 18 }}>info</span>
+            </button>
+
+            {showInfoTooltip && (
+              <div
+                style={{
+                  position: 'absolute', bottom: 30, left: '50%', transform: 'translateX(-50%)',
+                  width: 220, padding: 16, borderRadius: 16,
+                  background: '#131e1c', border: '1px solid rgba(121,231,211,0.2)',
+                  boxShadow: '0 20px 60px rgba(0,0,0,0.8)', zIndex: 100,
+                  animation: 'fadeSlideIn 0.15s ease forwards',
+                  textAlign: 'left'
+                }}
+              >
+                <p style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', marginBottom: 6 }}>Support Portal</p>
+                <a href={`mailto:${settings.supportEmail || 'admin@niu.edu'}`}
+                  style={{ color: '#79e7d3', fontWeight: 700, fontSize: 12, display: 'block', marginBottom: 12, textDecoration: 'none' }}>
+                  {settings.supportEmail || 'admin@niu.edu'}
+                </a>
+                <p style={{ fontSize: 11, color: 'rgba(226,232,240,0.68)', marginBottom: 10 }}>
+                  Developed by Naman Soni
+                </p>
+                <button
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    setShowInfoTooltip(false);
+                    setShowChangelogModal(true);
+                  }}
+                  style={{ background: 'none', border: 'none', color: '#e2e8f0', fontSize: 11, fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                >
+                  View Release Notes
+                </button>
+              </div>
+            )}
+          </div>
+          <div style={{ color: 'rgba(255,255,255,0.34)', fontSize: 9, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase' }}>
+            Version {APP_VERSION || '2024.1'}
+          </div>
+        </div>
+      </footer>
+
+      {/* Changelog Modal */}
+      {showChangelogModal && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+          <div
+            style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)' }}
+            onClick={() => setShowChangelogModal(false)}
+          />
+          <div style={{
+            position: 'relative', width: '100%', maxWidth: 520,
+            background: '#111b18', borderRadius: 24,
+            border: '1px solid rgba(20,184,166,0.15)',
+            boxShadow: '0 40px 100px rgba(0,0,0,0.8)',
+            display: 'flex', flexDirection: 'column', maxHeight: '82vh', overflow: 'hidden',
+            animation: 'fadeSlideIn 0.2s ease forwards',
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid rgba(255,255,255,0.06)', flexShrink: 0 }}>
+              <button
+                onClick={() => setShowChangelogModal(false)}
+                style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,0.08)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              >
+                <span className="material-symbols-outlined" style={{ fontSize: 18, color: '#e2e8f0' }}>close</span>
+              </button>
+              <h3 style={{ flex: 1, textAlign: 'center', fontSize: 12, fontWeight: 800, letterSpacing: '0.2em', textTransform: 'uppercase', color: '#e2e8f0' }}>
+                Release Notes
+              </h3>
+            </div>
+            <div style={{ overflowY: 'auto', padding: 24 }}>
+              {CHANGELOG.slice(0, 10).map((entry, i) => (
+                <div key={entry.version}>
+                  {i === 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+                      <span style={{ padding: '4px 12px', fontSize: 10, fontWeight: 800, letterSpacing: '0.15em', textTransform: 'uppercase', background: '#14b8a6', color: '#fff', borderRadius: 20 }}>
+                        Latest · {entry.version}
+                      </span>
+                      <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)' }}>{entry.date}</span>
+                    </div>
+                  )}
+                  {i > 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, marginTop: 28 }}>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: '#e2e8f0' }}>{entry.version}</span>
+                      <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.25)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>{entry.date}</span>
+                    </div>
+                  )}
+                  <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {entry.fixes.map((fix, j) => (
+                      <li key={j} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, background: 'rgba(255,255,255,0.03)', padding: '10px 14px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <span className="material-symbols-outlined" style={{ fontSize: 16, color: '#14b8a6', flexShrink: 0, marginTop: 1 }}>task_alt</span>
+                        <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', lineHeight: 1.6 }}>{fix}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {i < CHANGELOG.length - 1 && <div style={{ marginTop: 28, borderTop: '1px dashed rgba(255,255,255,0.06)' }} />}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Hover + animation styles */}
+      <style>{`
+        @keyframes fadeSlideIn {
+          from { opacity: 0; transform: translateY(8px); }
+          to   { opacity: 1; transform: translateY(0); }
+        }
+        .gateway-photo-layer {
+          position: absolute;
+          inset: 0;
+          background-image: linear-gradient(180deg, rgba(10,15,24,0.74), rgba(9,13,20,0.82)), url('/walkthrough_video.webp');
+          background-size: cover;
+          background-position: center center;
+          background-repeat: no-repeat;
+          opacity: 0.22;
+          filter: saturate(0.65) contrast(1.02);
+        }
+        .portal-card {
+          will-change: transform, flex-basis;
+        }
+        .portal-card-collapsed:hover {
+          transform: translateY(-2px);
+        }
+        .portal-card-active:hover {
+          transform: translateY(-1px);
+        }
+        .panel-hover-glow:hover { opacity: 1 !important; }
+        input::placeholder { color: rgba(255,255,255,0.32); }
+        @media (min-width: 768px) and (max-width: 1023px) {
+          .gateway-photo-layer {
+            background-size: 145% auto;
+            background-position: center 22%;
+            opacity: 0.18;
+          }
+        }
+        @media (max-width: 767px) {
+          .gateway-shell {
+            height: auto !important;
+            min-height: 100dvh;
+            overflow-y: auto !important;
+          }
+          .gateway-photo-layer {
+            background-size: cover;
+            background-position: center top;
+            opacity: 0.16;
+          }
+        }
+      `}</style>
+    </div>
+  );
+};
+
+export default Gateway;

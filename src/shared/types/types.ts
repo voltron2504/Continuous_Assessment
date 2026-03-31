@@ -131,8 +131,10 @@ export interface Submission {
   driveFolderId?: string; // Folder where student's files are stored for this submission
   id: string; // Composite Key: assessmentId_studentId
   startedAt?: number; // Timestamp when the attempt started
-  driveFileId?: string; // ID of the PDF Question Paper containing the answers (generated on submit)
+  driveFileId?: string; // ID of the PDF containing the student's typed answers (generated on submit)
   notesDriveFileId?: string; // ID of the uploaded handwritten notes PDF
+  answersJsonDriveId?: string; // ID of the JSON answers file on Drive (preserves answers after Firestore strip)
+  submissionMethod?: 'typed' | 'handwritten';
   remainingTime?: number; // Seconds remaining when the submission was saved
   violations?: { timestamp: number; type: 'blur' | 'paste'; detail?: string }[];
 }
@@ -146,6 +148,7 @@ export interface ActiveAttempt {
   lastSavedAt: number;
   remainingTime?: number;
   draftAnswers?: Record<string, any>;
+  submissionMethod?: 'typed' | 'handwritten';
 }
 
 export interface Mark {

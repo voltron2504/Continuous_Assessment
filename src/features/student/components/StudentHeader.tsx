@@ -75,7 +75,7 @@ const StudentHeader: React.FC<StudentHeaderProps> = ({
         </div>
         <button
           onClick={onLogout}
-          className="hidden lg:block text-red-500 hover:text-red-600 text-[10px] font-semibold uppercase tracking-wide transition-colors"
+          className="hidden lg:flex items-center justify-center bg-red-500 text-white hover:bg-red-600 px-4 py-2 rounded-xl text-[10px] font-bold uppercase tracking-wide transition-colors shadow-sm"
         >
           Sign Out
         </button>

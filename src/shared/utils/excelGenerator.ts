@@ -4,6 +4,7 @@ import { Course, Assessment, Student, Mark, Program, UniversitySettings } from '
 export interface StudentEvaluationWorkbook {
   workbook: XLSX.WorkBook;
   worksheet: XLSX.WorkSheet;
+  wsData: any[][];
   fileName: string;
 }
 
@@ -76,13 +77,7 @@ export const buildStudentEvaluationWorkbook = (
 
   const styleDataCenter = {
     font: { name: 'Calibri', sz: 10 },
-    alignment: { horizontal: 'center', vertical: 'center' },
-    border: thinBorder,
-  };
-
-  const styleDataLeft = {
-    font: { name: 'Calibri', sz: 10 },
-    alignment: { horizontal: 'left', vertical: 'center', wrapText: true },
+    alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
     border: thinBorder,
   };
 
@@ -181,49 +176,55 @@ export const buildStudentEvaluationWorkbook = (
 
   // --- 4. STUDENT DATA ROWS ---
 
-  students
-    .sort((a, b) => a.prfId.localeCompare(b.prfId))
-    .forEach((student, idx) => {
-      const row: any[] = [];
+  // --- Merge Programme Name, Course Code, Course Name for all students ---
+  const sortedStudents = students.sort((a, b) => a.prfId.localeCompare(b.prfId));
+  sortedStudents.forEach((student, idx) => {
+    const row: any[] = [];
+    row.push(idx + 1); // S.No.
+    row.push(student.prfId); // Enrollment
+    row.push(student.name); // Name
+    if (idx === 0) {
+      // Only first row gets the values, rest are empty for merged cells
       const prog = programs.find((p) => p.id === student.programId);
       const programDisplayName = `${prog?.name || student.programId} (${student.specialization})`;
-
-      row.push(idx + 1);
-      row.push(student.prfId);
-      row.push(student.name);
       row.push(programDisplayName);
       row.push(course.code);
       row.push(course.title);
-
-      // Fill Scores based on mapping
-      componentMap.forEach((comp) => {
-        // Find assessment that precisely matches this component slot via specific keywords
-        const assessment = assessments.find((a) => {
-          const t = (a.title + ' ' + a.type).toLowerCase();
-          return comp.keywords.some((kw) => t.includes(kw));
-        });
-        let score = 0;
-        if (assessment) {
-          const mark = marks[`${assessment.id}_${student.id}`];
-          if (mark && typeof mark.score === 'number') {
-            score = mark.score;
-          }
-        }
-        row.push(score);
+    } else {
+      row.push('', '', '');
+    }
+    // Fill Scores based on mapping
+    componentMap.forEach((comp) => {
+      const assessment = assessments.find((a) => {
+        const t = (a.title + ' ' + a.type).toLowerCase();
+        return comp.keywords.some((kw) => t.includes(kw));
       });
-
-      // Total Formula (will be set via cell object, here just placeholder 0)
-      // Formula: SUM(G{row}:O{row})
-      row.push(0);
-
-      // Remarks
-      row.push('');
-
-      wsData.push(row);
+      let score = 0;
+      if (assessment) {
+        const mark = marks[`${assessment.id}_${student.id}`];
+        if (mark && typeof mark.score === 'number') {
+          score = mark.score;
+        }
+      }
+      row.push(score);
     });
+    row.push(0); // Total
+    row.push(''); // Remarks
+    wsData.push(row);
+  });
 
   // Create Sheet
   const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+  // Add merges for Programme Name, Course Code, Course Name columns (after ws is initialized)
+  const studentRowStart = 9;
+  const studentRowEnd = 9 + sortedStudents.length - 1;
+  if (!ws['!merges']) ws['!merges'] = [];
+  ws['!merges'].push(
+    { s: { r: studentRowStart, c: 3 }, e: { r: studentRowEnd, c: 3 } }, // Programme Name
+    { s: { r: studentRowStart, c: 4 }, e: { r: studentRowEnd, c: 4 } }, // Course Code
+    { s: { r: studentRowStart, c: 5 }, e: { r: studentRowEnd, c: 5 } }, // Course Name
+  );
 
   // --- 5. APPLY STYLES & MERGES ---
 
@@ -314,16 +315,13 @@ export const buildStudentEvaluationWorkbook = (
 
       // 4. Data Rows (R >= 9)
       else if (R >= 9) {
-        // Name Column (Index 2) is left aligned, others centered
-        if (C === 2) cell.s = styleDataLeft;
-        else cell.s = styleDataCenter;
-
+        // All data cells center aligned (styleDataCenter)
+        cell.s = styleDataCenter;
         // Inject Formula for Total (Col 15 / P)
         if (C === 15) {
-          // Excel rows are 1-based, so R+1
           const rowNum = R + 1;
           cell.f = `SUM(G${rowNum}: O${rowNum})`;
-          cell.v = undefined; // Clear value to let Excel calc
+          cell.v = undefined;
           cell.t = 'n';
         }
       }
@@ -336,6 +334,7 @@ export const buildStudentEvaluationWorkbook = (
   return {
     workbook: wb,
     worksheet: ws,
+    wsData,
     fileName,
   };
 };

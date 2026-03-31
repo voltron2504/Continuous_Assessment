@@ -37,7 +37,7 @@ window.addEventListener('unhandledrejection', (event) => {
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <ErrorBoundary boundaryName="Application" onRecover={() => window.location.replace('/')}>  
+    <ErrorBoundary boundaryName="Application" onRecover={() => window.location.replace('/')}>
       <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <AppProvider>
           <OfflineBanner />

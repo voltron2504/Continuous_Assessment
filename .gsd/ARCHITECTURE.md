@@ -22,20 +22,24 @@ The Continuous Assessment project is a React-based application designed for facu
 ## Components
 
 ### Core Application
+
 - **Purpose:** Central UI shell and entry point.
 - **Location:** `src/App.tsx`
 - **Dependencies:** React Router, Firebase SDK.
 
 ### Feature Modules
+
 - **Location:** `src/features/`
 - **Purpose:** Encapsulated logic for Admin and Faculty portals.
 
 ### Services Layer
+
 - **Location:** `src/shared/services/`
 - **Component:** `googleDriveService.ts`
 - **Purpose:** Handles complex interactions with Google Drive API and external processing scripts.
 
 ### Backend Functions
+
 - **Location:** `functions/`
 - **Purpose:** Server-side logic for secondary processing and automated triggers.
 
@@ -48,12 +52,12 @@ The Continuous Assessment project is a React-based application designed for facu
 
 ## Integration Points
 
-| Service | Type | Purpose |
-|---------|------|---------|
-| Firebase Auth | Identity | User authentication |
-| Firebase Firestore | NoSQL DB | Faculty, student, and assessment metadata |
-| Google Drive | Storage | Storage for uploaded student files and generated reports |
-| Sentry | Monitoring | Error tracking and debugging |
+| Service            | Type       | Purpose                                                  |
+| ------------------ | ---------- | -------------------------------------------------------- |
+| Firebase Auth      | Identity   | User authentication                                      |
+| Firebase Firestore | NoSQL DB   | Faculty, student, and assessment metadata                |
+| Google Drive       | Storage    | Storage for uploaded student files and generated reports |
+| Sentry             | Monitoring | Error tracking and debugging                             |
 
 ## Technical Debt
 

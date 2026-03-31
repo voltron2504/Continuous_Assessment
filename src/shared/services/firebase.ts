@@ -60,7 +60,8 @@ try {
   db = initializeFirestore(app, {
     localCache: memoryLocalCache(),
   });
-  if (import.meta.env.DEV) console.warn('[Firestore] Persistent cache unavailable. Using memory cache.', err);
+  if (import.meta.env.DEV)
+    console.warn('[Firestore] Persistent cache unavailable. Using memory cache.', err);
 }
 
 // Keep this export for compatibility with existing callers.

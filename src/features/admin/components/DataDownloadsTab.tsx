@@ -4,8 +4,10 @@ import html2pdf from 'html2pdf.js';
 import { Course, Submission } from '../../../shared/types/types';
 import { useAppContext } from '../../../shared/context/AppContext';
 import { generateStudentEvaluationReport } from '../../../shared/utils/excelGenerator';
+import { syncMarksheet } from '../../../shared/utils/syncUtils';
 import { escapeHtml, sanitizeUrl } from '../../../shared/utils/sanitize';
 import { toastError, toastInfo, toastSuccess } from '../../../shared/utils/toast';
+import { downloadFileAsBlob } from '../../../shared/services/googleDriveService';
 
 interface DataDownloadsTabProps {
   isDarkMode: boolean;
@@ -30,6 +32,7 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
     settings,
     programs,
     unlockExamAttempt: onUnlockExamAttempt,
+    updateCourse: onUpdateCourse,
   } = useAppContext();
 
   // Filter assessments by session (legacy assessments without session pass through)
@@ -174,7 +177,7 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
         </div>
 
         {/* View Content */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 lg:gap-8">
+        <div className="flex flex-col gap-4 lg:gap-6">
           {dataCenterTab === 'QP' &&
             (() => {
               const byFaculty: Record<string, Course[]> = {};
@@ -185,12 +188,12 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
               });
 
               return Object.entries(byFaculty).map(([facName, facCourses]) => (
-                <div
+                <details
                   key={facName}
-                  className={`rounded-[2.5rem] border overflow-hidden flex flex-col transition-all ${isDarkMode ? 'bg-slate-900/40 border-white/5' : 'bg-white border-slate-200 shadow-xl shadow-slate-200/40'}`}
+                  className={`group rounded-[2rem] border overflow-hidden flex flex-col transition-all ${isDarkMode ? 'bg-slate-900/40 border-white/5' : 'bg-white border-slate-200 shadow-sm'}`}
                 >
-                  <div
-                    className={`p-8 border-b flex items-center justify-between ${isDarkMode ? 'bg-rose-950/20 border-white/5' : 'bg-rose-50 border-rose-100'}`}
+                  <summary
+                    className={`cursor-pointer p-6 lg:p-8 flex items-center justify-between list-none outline-none [&::-webkit-details-marker]:hidden transition-all ${isDarkMode ? 'bg-rose-950/20 hover:bg-rose-950/30' : 'bg-rose-50 hover:bg-rose-100'}`}
                   >
                     <div className="flex items-center gap-4">
                       <div className="size-10 rounded-xl bg-glass-rose/20 flex items-center justify-center">
@@ -198,43 +201,51 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                           person
                         </span>
                       </div>
-                      <h3 className="text-xs font-semibold uppercase tracking-wide">{facName}</h3>
+                      <h3 className="text-sm font-bold uppercase tracking-wide">{facName}</h3>
                     </div>
-                    <span className="px-3 py-1 rounded-full bg-glass-teal/10 text-glass-teal text-[8px] font-semibold uppercase tracking-wide">
-                      Active
-                    </span>
-                  </div>
-                  <div className="p-8 space-y-6 max-h-[400px] overflow-y-auto custom-scrollbar">
-                    {facCourses.map((course) => {
-                      const scheme =
-                        course.evaluationScheme ||
-                        assessmentTemplates.map((t) => ({ id: t.id, name: t.name }));
-                      return (
-                        <div
-                          key={course.id}
-                          className={`p-6 rounded-[2rem] border ${isDarkMode ? 'bg-white/[0.03] border-white/5' : 'bg-slate-50 border-slate-200'}`}
-                        >
-                          <p className="text-[10px] font-semibold uppercase tracking-wide opacity-40 mb-4 truncate">
-                            {course.code} • {course.title}
-                          </p>
-                          <div className="grid grid-cols-2 gap-3">
-                            {scheme.map((comp) => {
-                              const ass = viewAssessments.find(
-                                (a) => a.courseId === course.id && a.type === comp.name,
-                              );
-                              const hasQ = ass && (questions[ass.id] || []).length > 0;
-                              return (
-                                <div key={comp.name} className="flex flex-col gap-2">
-                                  <button
-                                    disabled={!hasQ}
-                                    onClick={() => {
-                                      const ass = viewAssessments.find(
-                                        (a) => a.courseId === course.id && a.type === comp.name,
-                                      );
-                                      if (!ass) return;
-                                      const qList = questions[ass.id] || [];
-                                      const element = document.createElement('div');
-                                      element.innerHTML = `
+                    <div className="flex items-center gap-4">
+                      <span className="px-3 py-1 rounded-full bg-glass-teal/10 text-glass-teal text-[8px] font-semibold uppercase tracking-wide hidden sm:block">
+                        Active
+                      </span>
+                      <span className="material-symbols-outlined text-slate-500 transition-transform group-open:rotate-180">
+                        expand_more
+                      </span>
+                    </div>
+                  </summary>
+                  <div
+                    className={`p-6 lg:p-8 border-t ${isDarkMode ? 'border-white/5' : 'border-slate-100'}`}
+                  >
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 max-h-[500px] overflow-y-auto custom-scrollbar">
+                      {facCourses.map((course) => {
+                        const scheme =
+                          course.evaluationScheme ||
+                          assessmentTemplates.map((t) => ({ id: t.id, name: t.name }));
+                        return (
+                          <div
+                            key={course.id}
+                            className={`p-6 rounded-[2rem] border ${isDarkMode ? 'bg-white/[0.03] border-white/5' : 'bg-slate-50 border-slate-200'}`}
+                          >
+                            <p className="text-[10px] font-semibold uppercase tracking-wide opacity-40 mb-4 truncate">
+                              {course.code} • {course.title}
+                            </p>
+                            <div className="grid grid-cols-2 gap-3">
+                              {scheme.map((comp) => {
+                                const ass = viewAssessments.find(
+                                  (a) => a.courseId === course.id && a.type === comp.name,
+                                );
+                                const hasQ = ass && (questions[ass.id] || []).length > 0;
+                                return (
+                                  <div key={comp.name} className="flex flex-col gap-2">
+                                    <button
+                                      disabled={!hasQ}
+                                      onClick={() => {
+                                        const ass = viewAssessments.find(
+                                          (a) => a.courseId === course.id && a.type === comp.name,
+                                        );
+                                        if (!ass) return;
+                                        const qList = questions[ass.id] || [];
+                                        const element = document.createElement('div');
+                                        element.innerHTML = `
                                         <div style="font-family: 'Times New Roman', serif; padding: 40px; color: black; background: white;">
                                           <div style="text-align: center; border-bottom: 2px solid black; padding-bottom: 20px; margin-bottom: 30px;">
                                             ${settings.headerImageUrl ? `<img src="${sanitizeUrl(settings.headerImageUrl)}" style="max-height: 80px; margin-bottom: 10px;" />` : ''}
@@ -265,41 +276,42 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                                           </div>
                                         </div>
                                       `;
-                                      html2pdf()
-                                        .from(element)
-                                        .set({
-                                          margin: 0.5,
-                                          filename:
-                                            `${course.code}_${course.title}_${comp.name}_QP.pdf`.replace(
-                                              /[^a-z0-9.]/gi,
-                                              '_',
-                                            ),
-                                          image: { type: 'jpeg', quality: 0.98 },
-                                          html2canvas: { scale: 2 },
-                                          jsPDF: {
-                                            unit: 'in',
-                                            format: 'a4',
-                                            orientation: 'portrait',
-                                          },
-                                        })
-                                        .save();
-                                    }}
-                                    className={`py-3 rounded-xl text-[9px] font-black uppercase transition-all ${hasQ ? 'bg-glass-rose/10 text-glass-rose border border-glass-rose/20 hover:scale-105' : 'bg-slate-500/5 text-slate-500 opacity-20 cursor-not-allowed'}`}
-                                  >
-                                    {comp.name}
-                                  </button>
-                                  <p className="text-[7px] font-black uppercase text-center opacity-40">
-                                    {hasQ ? 'Ready' : 'Pending'}
-                                  </p>
-                                </div>
-                              );
-                            })}
+                                        html2pdf()
+                                          .from(element)
+                                          .set({
+                                            margin: 0.5,
+                                            filename:
+                                              `${course.code}_${course.title}_${comp.name}_QP.pdf`.replace(
+                                                /[^a-z0-9.]/gi,
+                                                '_',
+                                              ),
+                                            image: { type: 'jpeg', quality: 0.98 },
+                                            html2canvas: { scale: 2 },
+                                            jsPDF: {
+                                              unit: 'in',
+                                              format: 'a4',
+                                              orientation: 'portrait',
+                                            },
+                                          })
+                                          .save();
+                                      }}
+                                      className={`py-3 rounded-xl text-[9px] font-black uppercase transition-all ${hasQ ? 'bg-glass-rose/10 text-glass-rose border border-glass-rose/20 hover:scale-105' : 'bg-slate-500/5 text-slate-500 opacity-20 cursor-not-allowed'}`}
+                                    >
+                                      {comp.name}
+                                    </button>
+                                    <p className="text-[7px] font-black uppercase text-center opacity-40">
+                                      {hasQ ? 'Ready' : 'Pending'}
+                                    </p>
+                                  </div>
+                                );
+                              })}
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                </details>
               ));
             })()}
 
@@ -313,12 +325,12 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
               });
 
               return Object.entries(byFaculty).map(([facName, facCourses]) => (
-                <div
+                <details
                   key={facName}
-                  className={`rounded-[2.5rem] border overflow-hidden flex flex-col transition-all ${isDarkMode ? 'bg-slate-900/40 border-white/5' : 'bg-white border-slate-200 shadow-xl shadow-slate-200/40'}`}
+                  className={`group rounded-[2rem] border overflow-hidden flex flex-col transition-all ${isDarkMode ? 'bg-slate-900/40 border-white/5' : 'bg-white border-slate-200 shadow-sm'}`}
                 >
-                  <div
-                    className={`p-8 border-b flex items-center justify-between ${isDarkMode ? 'bg-violet-950/20 border-white/5' : 'bg-violet-50 border-violet-100'}`}
+                  <summary
+                    className={`cursor-pointer p-6 lg:p-8 flex items-center justify-between list-none outline-none [&::-webkit-details-marker]:hidden transition-all ${isDarkMode ? 'bg-violet-950/20 hover:bg-violet-950/30' : 'bg-violet-50 hover:bg-violet-100'}`}
                   >
                     <div className="flex items-center gap-4">
                       <div className="size-10 rounded-xl bg-glass-violet/20 flex items-center justify-center">
@@ -326,66 +338,74 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                           person
                         </span>
                       </div>
-                      <h3 className="text-xs font-semibold uppercase tracking-wide">{facName}</h3>
+                      <h3 className="text-sm font-bold uppercase tracking-wide">{facName}</h3>
                     </div>
-                    <span className="material-symbols-outlined text-slate-500 text-sm">
-                      lock_open
-                    </span>
-                  </div>
-                  <div className="p-8 space-y-6 max-h-[400px] overflow-y-auto custom-scrollbar">
-                    {facCourses.map((course) => {
-                      const stCount = students.filter(
-                        (s) => s.programId === course.programId && s.semester === course.semester,
-                      ).length;
-                      return (
-                        <div
-                          key={course.id}
-                          className={`p-6 rounded-[2rem] border ${isDarkMode ? 'bg-white/[0.03] border-white/5' : 'bg-slate-50 border-slate-200'}`}
-                        >
-                          <div className="flex justify-between items-center mb-4">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide opacity-40 truncate">
-                              {course.code}
-                            </p>
-                            <span className="text-[8px] font-black opacity-30 tracking-wide">
-                              {stCount} STU.
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-2 gap-3">
-                            {assessments
-                              .filter((a) => a.courseId === course.id)
-                              .map((a) => {
-                                const subsCount = Object.values(submissions).filter(
-                                  (s: any) => s.assessmentId === a.id,
-                                ).length;
-                                return (
-                                  <div key={a.id} className="relative">
-                                    <button
-                                      disabled={subsCount === 0}
-                                      onClick={async () => {
-                                        const subList = (
-                                          Object.values(submissions) as Submission[]
-                                        ).filter((s) => s.assessmentId === a.id);
-                                        if (subList.length === 0) return;
-                                        const btn = document.activeElement as HTMLButtonElement;
-                                        const originalText = btn.innerHTML;
-                                        btn.innerHTML =
-                                          '<span class="animate-spin material-symbols-outlined text-xs">sync</span>';
-                                        btn.disabled = true;
-                                        try {
-                                          const zip = new JSZip();
-                                          const folderName =
-                                            `${course.code}_${a.type}_Submissions`.replace(
-                                              /[^a-z0-9]/gi,
-                                              '_',
-                                            );
-                                          const zipFolder = zip.folder(folderName);
-                                          for (const sub of subList) {
-                                            const student = students.find(
-                                              (s) => s.id === sub.studentId,
-                                            );
-                                            if (!student) continue;
-                                            const element = document.createElement('div');
-                                            element.innerHTML = `
+                    <div className="flex items-center gap-4">
+                      <span className="material-symbols-outlined text-slate-500 text-sm hidden sm:block">
+                        lock_open
+                      </span>
+                      <span className="material-symbols-outlined text-slate-500 transition-transform group-open:rotate-180">
+                        expand_more
+                      </span>
+                    </div>
+                  </summary>
+                  <div
+                    className={`p-6 lg:p-8 border-t ${isDarkMode ? 'border-white/5' : 'border-slate-100'}`}
+                  >
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 max-h-[500px] overflow-y-auto custom-scrollbar">
+                      {facCourses.map((course) => {
+                        const stCount = students.filter(
+                          (s) => s.programId === course.programId && s.semester === course.semester,
+                        ).length;
+                        return (
+                          <div
+                            key={course.id}
+                            className={`p-6 rounded-[2rem] border ${isDarkMode ? 'bg-white/[0.03] border-white/5' : 'bg-slate-50 border-slate-200'}`}
+                          >
+                            <div className="flex justify-between items-center mb-4">
+                              <p className="text-[10px] font-semibold uppercase tracking-wide opacity-40 truncate">
+                                {course.code}
+                              </p>
+                              <span className="text-[8px] font-black opacity-30 tracking-wide">
+                                {stCount} STU.
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                              {assessments
+                                .filter((a) => a.courseId === course.id)
+                                .map((a) => {
+                                  const subsCount = Object.values(submissions).filter(
+                                    (s: any) => s.assessmentId === a.id,
+                                  ).length;
+                                  return (
+                                    <div key={a.id} className="relative">
+                                      <button
+                                        disabled={subsCount === 0}
+                                        onClick={async () => {
+                                          const subList = (
+                                            Object.values(submissions) as Submission[]
+                                          ).filter((s) => s.assessmentId === a.id);
+                                          if (subList.length === 0) return;
+                                          const btn = document.activeElement as HTMLButtonElement;
+                                          const originalText = btn.innerHTML;
+                                          btn.innerHTML =
+                                            '<span class="animate-spin material-symbols-outlined text-xs">sync</span>';
+                                          btn.disabled = true;
+                                          try {
+                                            const zip = new JSZip();
+                                            const folderName =
+                                              `${course.code}_${a.type}_Submissions`.replace(
+                                                /[^a-z0-9]/gi,
+                                                '_',
+                                              );
+                                            const zipFolder = zip.folder(folderName);
+                                            for (const sub of subList) {
+                                              const student = students.find(
+                                                (s) => s.id === sub.studentId,
+                                              );
+                                              if (!student) continue;
+                                              const element = document.createElement('div');
+                                              element.innerHTML = `
                                             <div style="font-family: 'Times New Roman', serif; padding: 40px; color: black; background: white;">
                                               <div style="text-align: center; border-bottom: 2px solid black; padding-bottom: 20px; margin-bottom: 30px;">
                                                 ${settings.headerImageUrl ? `<img src="${sanitizeUrl(settings.headerImageUrl)}" style="max-height: 80px; margin-bottom: 10px;" />` : ''}
@@ -420,61 +440,95 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                                               </div>
                                             </div>
                                           `;
-                                            const pdfBlob = await html2pdf()
-                                              .from(element)
-                                              .set({
-                                                margin: 0.5,
-                                                filename: 'TEMP.pdf',
-                                                image: { type: 'jpeg', quality: 0.98 },
-                                                html2canvas: { scale: 1.5 },
-                                                jsPDF: {
-                                                  unit: 'in',
-                                                  format: 'a4',
-                                                  orientation: 'portrait',
-                                                },
-                                              })
-                                              .outputPdf('blob');
-                                            const fileName =
-                                              `${student.name}_${student.prfId}_${course.code}_${a.type}.pdf`.replace(
-                                                /[^a-z0-9.]/gi,
-                                                '_',
-                                              );
-                                            zipFolder?.file(fileName, pdfBlob);
+                                              let pdfBlob: Blob | null = null;
+                                              const driveId =
+                                                sub.driveFileId || sub.notesDriveFileId;
+
+                                              if (driveId && settings.googleAppsScriptUrl) {
+                                                try {
+                                                  pdfBlob = await downloadFileAsBlob(
+                                                    driveId,
+                                                    settings.googleAppsScriptUrl,
+                                                  );
+                                                } catch (err) {
+                                                  console.error(
+                                                    `Failed to fetch PDF from Drive for ${student.name}:`,
+                                                    err,
+                                                  );
+                                                  // Fallback to on-the-fly generation if sub.answers still exists
+                                                }
+                                              }
+
+                                              if (!pdfBlob) {
+                                                // On-the-fly generation fallback (only works if answers are not stripped)
+                                                if (
+                                                  !sub.answers ||
+                                                  Object.keys(sub.answers).length === 0
+                                                ) {
+                                                  console.warn(
+                                                    `No answers and no Drive file for ${student.name}`,
+                                                  );
+                                                  continue;
+                                                }
+                                                pdfBlob = await html2pdf()
+                                                  .from(element)
+                                                  .set({
+                                                    margin: 0.5,
+                                                    filename: 'TEMP.pdf',
+                                                    image: { type: 'jpeg', quality: 0.98 },
+                                                    html2canvas: { scale: 1.5 },
+                                                    jsPDF: {
+                                                      unit: 'in',
+                                                      format: 'a4',
+                                                      orientation: 'portrait',
+                                                    },
+                                                  })
+                                                  .outputPdf('blob');
+                                              }
+                                              const fileName =
+                                                `${student.name}_${student.prfId}_${course.code}_${a.type}.pdf`.replace(
+                                                  /[^a-z0-9.]/gi,
+                                                  '_',
+                                                );
+                                              zipFolder?.file(fileName, pdfBlob);
+                                            }
+                                            const zipBlob = await zip.generateAsync({
+                                              type: 'blob',
+                                            });
+                                            const link = document.createElement('a');
+                                            link.href = URL.createObjectURL(zipBlob);
+                                            link.download = `${folderName}.zip`;
+                                            link.click();
+                                            URL.revokeObjectURL(link.href);
+                                          } catch (err) {
+                                            console.error('ZIP Generation failed:', err);
+                                            toastError(
+                                              'Failed to generate ZIP archive. Please try again.',
+                                            );
+                                          } finally {
+                                            btn.innerHTML = originalText;
+                                            btn.disabled = false;
                                           }
-                                          const zipBlob = await zip.generateAsync({ type: 'blob' });
-                                          const link = document.createElement('a');
-                                          link.href = URL.createObjectURL(zipBlob);
-                                          link.download = `${folderName}.zip`;
-                                          link.click();
-                                          URL.revokeObjectURL(link.href);
-                                        } catch (err) {
-                                          console.error('ZIP Generation failed:', err);
-                                          toastError(
-                                            'Failed to generate ZIP archive. Please try again.',
-                                          );
-                                        } finally {
-                                          btn.innerHTML = originalText;
-                                          btn.disabled = false;
-                                        }
-                                      }}
-                                      className={`w-full py-3 rounded-xl text-[9px] font-black uppercase transition-all ${subsCount > 0 ? 'bg-glass-violet/10 text-glass-violet border border-glass-violet/20 hover:scale-105' : 'bg-slate-500/5 text-slate-500 opacity-20 cursor-not-allowed'}`}
-                                    >
-                                      {a.type}
-                                    </button>
-                                    {subsCount > 0 && (
-                                      <span className="absolute -top-1 -right-1 size-3.5 bg-glass-violet text-white text-[7px] flex items-center justify-center rounded-full font-black border border-white">
-                                        {subsCount}
-                                      </span>
-                                    )}
-                                  </div>
-                                );
-                              })}
+                                        }}
+                                        className={`w-full py-3 rounded-xl text-[9px] font-black uppercase transition-all ${subsCount > 0 ? 'bg-glass-violet/10 text-glass-violet border border-glass-violet/20 hover:scale-105' : 'bg-slate-500/5 text-slate-500 opacity-20 cursor-not-allowed'}`}
+                                      >
+                                        {a.type}
+                                      </button>
+                                      {subsCount > 0 && (
+                                        <span className="absolute -top-1 -right-1 size-3.5 bg-glass-violet text-white text-[7px] flex items-center justify-center rounded-full font-black border border-white">
+                                          {subsCount}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                </details>
               ));
             })()}
 
@@ -488,12 +542,12 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
               });
 
               return Object.entries(byFaculty).map(([facName, facCourses]) => (
-                <div
+                <details
                   key={facName}
-                  className={`rounded-[2.5rem] border overflow-hidden flex flex-col transition-all ${isDarkMode ? 'bg-slate-900/40 border-white/5' : 'bg-white border-slate-200 shadow-xl shadow-slate-200/40'}`}
+                  className={`group rounded-[2rem] border overflow-hidden flex flex-col transition-all ${isDarkMode ? 'bg-slate-900/40 border-white/5' : 'bg-white border-slate-200 shadow-sm'}`}
                 >
-                  <div
-                    className={`p-8 border-b flex items-center justify-between ${isDarkMode ? 'bg-teal-950/20 border-white/5' : 'bg-teal-50 border-teal-100'}`}
+                  <summary
+                    className={`cursor-pointer p-6 lg:p-8 flex items-center justify-between list-none outline-none [&::-webkit-details-marker]:hidden transition-all ${isDarkMode ? 'bg-teal-950/20 hover:bg-teal-950/30' : 'bg-teal-50 hover:bg-teal-100'}`}
                   >
                     <div className="flex items-center gap-4">
                       <div className="size-10 rounded-xl bg-glass-teal/20 flex items-center justify-center">
@@ -501,150 +555,187 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                           person
                         </span>
                       </div>
-                      <h3 className="text-xs font-semibold uppercase tracking-wide">{facName}</h3>
+                      <h3 className="text-sm font-bold uppercase tracking-wide">{facName}</h3>
                     </div>
-                    <span className="px-3 py-1 rounded-full bg-slate-500/10 text-slate-500 text-[8px] font-semibold uppercase tracking-wide underline underline-offset-4">
-                      Reports Ready
-                    </span>
-                  </div>
-                  <div className="p-8 space-y-6 max-h-[400px] overflow-y-auto custom-scrollbar">
-                    {facCourses.map((course) => {
-                      const courseAss = viewAssessments.filter((a) => a.courseId === course.id);
-                      const hasM = courseAss.some((a) =>
-                        Object.keys(marks).some((k) => k.startsWith(`${a.id}_`)),
-                      );
-                      return (
-                        <div
-                          key={course.id}
-                          className={`p-6 rounded-[2rem] border ${isDarkMode ? 'bg-white/[0.03] border-white/5' : 'bg-slate-50 border-slate-200'}`}
-                        >
-                          <p className="text-[10px] font-semibold uppercase tracking-wide opacity-40 mb-4 truncate">
-                            {course.code} • {course.title}
-                          </p>
-                          <button
-                            disabled={!hasM}
-                            onClick={() => {
+                    <div className="flex items-center gap-4">
+                      <span className="px-3 py-1 rounded-full bg-slate-500/10 text-slate-500 text-[8px] font-semibold uppercase tracking-wide underline underline-offset-4 hidden sm:block">
+                        Reports Ready
+                      </span>
+                      <span className="material-symbols-outlined text-slate-500 transition-transform group-open:rotate-180">
+                        expand_more
+                      </span>
+                    </div>
+                  </summary>
+                  <div
+                    className={`p-6 lg:p-8 border-t ${isDarkMode ? 'border-white/5' : 'border-slate-100'}`}
+                  >
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 max-h-[500px] overflow-y-auto custom-scrollbar">
+                      {facCourses.map((course) => {
+                        const courseAss = viewAssessments.filter((a) => a.courseId === course.id);
+                        const hasM = courseAss.some((a) =>
+                          Object.keys(marks).some((k) => k.startsWith(`${a.id}_`)),
+                        );
+                        return (
+                          <div
+                            key={course.id}
+                            className={`p-6 rounded-[2rem] border ${isDarkMode ? 'bg-white/[0.03] border-white/5' : 'bg-slate-50 border-slate-200'}`}
+                          >
+                            <p className="text-[10px] font-semibold uppercase tracking-wide opacity-40 mb-4 truncate">
+                              {course.code} • {course.title}
+                            </p>
+                            <button
+                              disabled={!hasM}
+                              onClick={async () => {
+                                const courseStudents = students.filter(
+                                  (s) =>
+                                    s.programId === course.programId &&
+                                    s.semester === course.semester,
+                                );
+                                const courseFacultyName =
+                                  faculty.find((f) => f.id === course.facultyId)?.name ||
+                                  'Unassigned';
+                                const courseAssessments = viewAssessments.filter(
+                                  (a) => a.courseId === course.id,
+                                );
+
+                                // 1. Local Download
+                                generateStudentEvaluationReport(
+                                  course,
+                                  courseFacultyName,
+                                  courseStudents,
+                                  courseAssessments,
+                                  marks,
+                                  programs,
+                                  settings,
+                                );
+
+                                // 2. Drive Sync
+                                if (settings?.googleAppsScriptUrl) {
+                                  toastInfo('Synchronizing report to Google Drive...');
+                                  try {
+                                    const fileId = await syncMarksheet(
+                                      course,
+                                      courseAssessments,
+                                      courseStudents,
+                                      marks,
+                                      programs,
+                                      settings,
+                                      settings.googleAppsScriptUrl,
+                                      courseFacultyName,
+                                    );
+
+                                    if (fileId && fileId !== course.marksheetDriveId) {
+                                      await onUpdateCourse({ ...course, marksheetDriveId: fileId });
+                                    }
+                                    toastSuccess('Successfully synchronized to Google Drive.');
+                                  } catch (error) {
+                                    console.error('[DRIVE SYNC ERROR]:', error);
+                                    toastError('Local export succeeded, but Drive sync failed.');
+                                  }
+                                }
+                              }}
+                              className={`w-full py-4 rounded-xl text-[9px] font-semibold uppercase tracking-wide transition-all ${hasM ? 'bg-glass-teal/10 text-glass-teal border border-glass-teal/20 hover:scale-[1.02] shadow-lg shadow-glass-teal/5' : 'bg-slate-500/5 text-slate-500 opacity-20 cursor-not-allowed'}`}
+                            >
+                              Download Marksheet (.xlsx)
+                            </button>
+
+                            {(() => {
+                              const courseAss2 = viewAssessments.filter(
+                                (a) => a.courseId === course.id,
+                              );
                               const courseStudents = students.filter(
                                 (s) =>
                                   s.programId === course.programId &&
                                   s.semester === course.semester,
                               );
-                              const courseFacultyName =
-                                faculty.find((f) => f.id === course.facultyId)?.name ||
-                                'Unassigned';
-                              const courseAssessments = viewAssessments.filter(
-                                (a) => a.courseId === course.id,
+                              const lockedAttempts = courseStudents.flatMap((student) =>
+                                courseAss2
+                                  .map((ass) => {
+                                    const subKey = `${ass.id}_${student.id}`;
+                                    const sub = submissions[subKey] as Submission | undefined;
+                                    if (!sub) return null;
+                                    const isLocked =
+                                      (sub.attempts ?? 0) >= 1 ||
+                                      sub.status === 'submitted' ||
+                                      sub.status === 'graded';
+                                    if (!isLocked) return null;
+                                    return { sub, subKey, student, ass };
+                                  })
+                                  .filter(Boolean),
                               );
-                              generateStudentEvaluationReport(
-                                course,
-                                courseFacultyName,
-                                courseStudents,
-                                courseAssessments,
-                                marks,
-                                programs,
-                                settings,
-                              );
-                            }}
-                            className={`w-full py-4 rounded-xl text-[9px] font-semibold uppercase tracking-wide transition-all ${hasM ? 'bg-glass-teal/10 text-glass-teal border border-glass-teal/20 hover:scale-[1.02] shadow-lg shadow-glass-teal/5' : 'bg-slate-500/5 text-slate-500 opacity-20 cursor-not-allowed'}`}
-                          >
-                            Download Marksheet (.xlsx)
-                          </button>
 
-                          {(() => {
-                            const courseAss2 = viewAssessments.filter(
-                              (a) => a.courseId === course.id,
-                            );
-                            const courseStudents = students.filter(
-                              (s) =>
-                                s.programId === course.programId && s.semester === course.semester,
-                            );
-                            const lockedAttempts = courseStudents.flatMap((student) =>
-                              courseAss2
-                                .map((ass) => {
-                                  const subKey = `${ass.id}_${student.id}`;
-                                  const sub = submissions[subKey] as Submission | undefined;
-                                  if (!sub) return null;
-                                  const isLocked =
-                                    (sub.attempts ?? 0) >= 1 ||
-                                    sub.status === 'submitted' ||
-                                    sub.status === 'graded';
-                                  if (!isLocked) return null;
-                                  return { sub, subKey, student, ass };
-                                })
-                                .filter(Boolean),
-                            );
+                              if (lockedAttempts.length === 0) return null;
 
-                            if (lockedAttempts.length === 0) return null;
-
-                            return (
-                              <div className="mt-4 space-y-2">
-                                <p
-                                  className={`text-[9px] font-semibold uppercase tracking-wide ${isDarkMode ? 'text-orange-300' : 'text-orange-600'}`}
-                                >
-                                  Reopenable Attempts ({lockedAttempts.length})
-                                </p>
-                                <div className="max-h-64 overflow-y-auto space-y-1">
-                                  {lockedAttempts.map((item: any) => (
-                                    <div
-                                      key={item.subKey}
-                                      className={`flex items-center justify-between p-2 rounded-lg ${isDarkMode ? 'bg-slate-800/50' : 'bg-slate-100'}`}
-                                    >
-                                      <div className="flex flex-col">
-                                        <span
-                                          className={`text-[10px] font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
-                                        >
-                                          {item.student.name}
-                                        </span>
-                                        <span
-                                          className={`text-[8px] ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
-                                        >
-                                          {item.ass.type} • Attempts: {item.sub.attempts ?? 1}
-                                        </span>
-                                      </div>
-                                      <button
-                                        onClick={async () => {
-                                          if (
-                                            !window.confirm(
-                                              `Reopen ${item.student.name}'s ${item.ass.type} attempt?`,
-                                            )
-                                          )
-                                            return;
-
-                                          try {
-                                            await onUnlockExamAttempt(
-                                              item.ass.id,
-                                              item.student.id,
-                                              'Offline reopen request approved by admin.',
-                                            );
-                                            toastSuccess('Component reopened successfully.');
-                                          } catch (error: any) {
-                                            toastError(
-                                              error?.message || 'Failed to reopen exam attempt.',
-                                            );
-                                          }
-                                        }}
-                                        className={`px-2 py-1 rounded-lg text-[8px] font-bold uppercase tracking-wider transition-all ${isDarkMode ? 'bg-orange-500/20 text-orange-300 hover:bg-orange-500/30' : 'bg-orange-100 text-orange-700 hover:bg-orange-200'}`}
+                              return (
+                                <div className="mt-4 space-y-2">
+                                  <p
+                                    className={`text-[9px] font-semibold uppercase tracking-wide ${isDarkMode ? 'text-orange-300' : 'text-orange-600'}`}
+                                  >
+                                    Reopenable Attempts ({lockedAttempts.length})
+                                  </p>
+                                  <div className="max-h-64 overflow-y-auto space-y-1">
+                                    {lockedAttempts.map((item: any) => (
+                                      <div
+                                        key={item.subKey}
+                                        className={`flex items-center justify-between p-2 rounded-lg ${isDarkMode ? 'bg-slate-800/50' : 'bg-slate-100'}`}
                                       >
-                                        Reopen
-                                      </button>
-                                    </div>
-                                  ))}
-                                  {false && (
-                                    <p
-                                      className={`text-[8px] text-center ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
-                                    >
-                                      +{lockedAttempts.length - 5} more locked attempts
-                                    </p>
-                                  )}
+                                        <div className="flex flex-col">
+                                          <span
+                                            className={`text-[10px] font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                                          >
+                                            {item.student.name}
+                                          </span>
+                                          <span
+                                            className={`text-[8px] ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
+                                          >
+                                            {item.ass.type} • Attempts: {item.sub.attempts ?? 1}
+                                          </span>
+                                        </div>
+                                        <button
+                                          onClick={async () => {
+                                            if (
+                                              !window.confirm(
+                                                `Reopen ${item.student.name}'s ${item.ass.type} attempt?`,
+                                              )
+                                            )
+                                              return;
+
+                                            try {
+                                              await onUnlockExamAttempt(
+                                                item.ass.id,
+                                                item.student.id,
+                                                'Offline reopen request approved by admin.',
+                                              );
+                                              toastSuccess('Component reopened successfully.');
+                                            } catch (error: any) {
+                                              toastError(
+                                                error?.message || 'Failed to reopen exam attempt.',
+                                              );
+                                            }
+                                          }}
+                                          className={`px-2 py-1 rounded-lg text-[8px] font-bold uppercase tracking-wider transition-all ${isDarkMode ? 'bg-orange-500/20 text-orange-300 hover:bg-orange-500/30' : 'bg-orange-100 text-orange-700 hover:bg-orange-200'}`}
+                                        >
+                                          Reopen
+                                        </button>
+                                      </div>
+                                    ))}
+                                    {false && (
+                                      <p
+                                        className={`text-[8px] text-center ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
+                                      >
+                                        +{lockedAttempts.length - 5} more locked attempts
+                                      </p>
+                                    )}
+                                  </div>
                                 </div>
-                              </div>
-                            );
-                          })()}
-                        </div>
-                      );
-                    })}
+                              );
+                            })()}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                </details>
               ));
             })()}
         </div>
@@ -751,7 +842,8 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                     }
                   >
                     <option value="QP">Question Papers</option>
-                    <option value="SUB">Submissions</option>
+                    <option value="SUB">JSON Submissions</option>
+                    <option value="PDF">PDF Submissions (Archive)</option>
                   </select>
                 </div>
               </div>
@@ -778,7 +870,7 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                           zip.file(`${c.code}/${a.type}_QP_Data.txt`, JSON.stringify(qs, null, 2));
                           hasData = true;
                         }
-                      } else {
+                      } else if (bulkSelection.type === 'SUB') {
                         const subs = (Object.values(submissions) as Submission[]).filter(
                           (s) => s.assessmentId === a.id,
                         );
@@ -788,6 +880,43 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                             JSON.stringify(subs, null, 2),
                           );
                           hasData = true;
+                        }
+                      } else if (bulkSelection.type === 'PDF') {
+                        const subs = (Object.values(submissions) as Submission[]).filter(
+                          (s) => s.assessmentId === a.id,
+                        );
+                        for (const sub of subs) {
+                          const student = students.find((s) => s.id === sub.studentId);
+                          if (!student) continue;
+
+                          const driveId = sub.driveFileId || sub.notesDriveFileId;
+                          let pdfBlob: Blob | null = null;
+
+                          if (driveId && settings.googleAppsScriptUrl) {
+                            try {
+                              pdfBlob = await downloadFileAsBlob(
+                                driveId,
+                                settings.googleAppsScriptUrl,
+                              );
+                            } catch (err) {
+                              console.error(
+                                `Bulk check: Drive fetch fail for ${student.name}`,
+                                err,
+                              );
+                            }
+                          }
+
+                          // If no Drive file, we cannot generate on-the-fly here easily without the template element
+                          // So we skip or log error. For batch, we prioritize finalized PDFs.
+                          if (pdfBlob) {
+                            const fileName =
+                              `${c.code}/${a.type}/${student.name}_${student.prfId}.pdf`.replace(
+                                /[^a-z0-9./]/gi,
+                                '_',
+                              );
+                            zip.file(fileName, pdfBlob);
+                            hasData = true;
+                          }
                         }
                       }
                     }

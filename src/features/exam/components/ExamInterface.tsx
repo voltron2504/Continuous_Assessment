@@ -10,10 +10,7 @@ import {
   validateAppsScriptPayloadSize,
   validateManyFiles,
 } from '../../../shared/utils/fileValidator';
-import {
-  buildCanonicalDrivePath,
-  sanitizeDrivePathSegment,
-} from '../../../shared/utils/drivePaths';
+import { buildCanonicalDrivePath } from '../../../shared/utils/drivePaths';
 
 interface ExamInterfaceProps {
   isDarkMode: boolean;
@@ -57,7 +54,12 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   const [isUploadingNotes, setIsUploadingNotes] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [tabSwitchCount, setTabSwitchCount] = useState(0);
-  const [uploadedNotesDriveId, setUploadedNotesDriveId] = useState<string | null>(null);
+  const [uploadedNotesDriveId, setUploadedNotesDriveId] = useState<string | null>(
+    resumeAttempt?.notesDriveFileId || null,
+  );
+  const [attemptMethod, setAttemptMethod] = useState<'typed' | 'handwritten' | null>(
+    resumeAttempt?.submissionMethod || (resumeAttempt?.notesDriveFileId ? 'handwritten' : null),
+  );
   const [, setUploadedNotesName] = useState<string | null>(null);
   const [, setNotesUploadError] = useState<string | null>(null);
   const hasInitializedAttemptRef = useRef(false);
@@ -83,7 +85,20 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
   useEffect(() => {
     uploadedNotesDriveIdRef.current = uploadedNotesDriveId;
-  }, [uploadedNotesDriveId]);
+    if (uploadedNotesDriveId && !attemptMethod) {
+      setAttemptMethod('handwritten');
+    }
+  }, [uploadedNotesDriveId, attemptMethod]);
+
+  useEffect(() => {
+    if (!attemptMethod && Object.keys(answers).length > 0) {
+      console.log(
+        '[LOCK DEBUG] useEffect setting typed, answers keys:',
+        Object.keys(answers).length,
+      );
+      setAttemptMethod('typed');
+    }
+  }, [answers, attemptMethod]);
 
   const isReportComponent = (type: string) => {
     const reportTypes = [
@@ -142,59 +157,42 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     const latestNotesDriveId = uploadedNotesDriveIdRef.current;
     const answersWithMeta = { ...latestAnswers, _tabSwitchViolations: latestTabSwitchCount };
 
-    // --- Generate typed-answers PDF (best-effort: never blocks submission) ---
+    // --- Generate typed-answers PDF + JSON backup (best-effort: never blocks submission) ---
     let typedAnswersDriveId: string | undefined = undefined;
+    let answersJsonDriveId: string | undefined = undefined;
     const currentActiveQuestions = localQuestions[examState] || questions[examState] || [];
 
-    if (currentActiveQuestions.length > 0 && settings?.googleAppsScriptUrl) {
+    if (
+      currentActiveQuestions.length > 0 &&
+      settings?.googleAppsScriptUrl &&
+      attemptMethod !== 'handwritten'
+    ) {
       try {
+        const typedCategory = 'Submissions';
         const course = courses.find((c) => c.id === activeAssessment.courseId);
         const courseFaculty = faculty.find((f) => f.id === course?.facultyId);
-        const facultyName = courseFaculty ? courseFaculty.name : 'Unknown Faculty';
+        const facultyName = courseFaculty?.name || 'Unknown Faculty';
+
+        if (import.meta.env.DEV) {
+          console.log('[DriveSync] Starting typed submission sync...', {
+            courseId: activeAssessment.courseId,
+            facultyId: course?.facultyId,
+            facultyFound: !!courseFaculty,
+            facultyName,
+            activeAssessmentId: activeAssessment.id,
+          });
+        }
 
         const doc = new jsPDF();
         const pageWidth = doc.internal.pageSize.getWidth();
-        const pageHeight = doc.internal.pageSize.getHeight();
         const margin = 20;
-        let y = margin;
-
-        // Header image
-        if (settings.headerImageUrl) {
-          try {
-            const imgData = await new Promise<string>((resolve, reject) => {
-              const img = new Image();
-              img.crossOrigin = 'Anonymous';
-              img.onload = () => {
-                const canvas = document.createElement('canvas');
-                canvas.width = img.width;
-                canvas.height = img.height;
-                const ctx = canvas.getContext('2d');
-                ctx?.drawImage(img, 0, 0);
-                resolve(canvas.toDataURL('image/png'));
-              };
-              img.onerror = () => reject();
-              img.src = settings.headerImageUrl!;
-            });
-            doc.addImage(imgData, 'PNG', (pageWidth - 60) / 2, y, 60, 15);
-            y += 22;
-          } catch {
-            // Continue without header image
-          }
-        }
-
-        doc.setFont('times', 'bold');
-        doc.setFontSize(18);
-        doc.text(settings.name || 'UNIVERSITY NAME', pageWidth / 2, y, { align: 'center' });
-        y += 10;
-        doc.setFontSize(14);
-        doc.text(settings.school || 'SCHOOL NAME', pageWidth / 2, y, { align: 'center' });
+        // Use centralized header
+        let y = renderPdfHeader(doc, activeAssessment.type, settings, {
+          extraLines: ['STUDENT TYPED SUBMISSION'],
+        });
+        doc.setLineWidth(0.5);
+        doc.line(margin, y, pageWidth - margin, y);
         y += 8;
-        doc.setFontSize(12);
-        doc.text(activeAssessment.type.toUpperCase(), pageWidth / 2, y, { align: 'center' });
-        y += 7;
-        doc.text('STUDENT TYPED SUBMISSION', pageWidth / 2, y, { align: 'center' });
-        doc.line(pageWidth / 2 - 45, y + 2, pageWidth / 2 + 45, y + 2);
-        y += 14;
 
         const detailsX = 30;
         const valueX = 75;
@@ -244,7 +242,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
           doc.setFontSize(11);
           const qLines = doc.splitTextToSize(q.text, pageWidth - 2 * margin - 6);
           for (const line of qLines) {
-            if (y > pageHeight - margin) {
+            if (y > doc.internal.pageSize.getHeight() - margin) {
               doc.addPage();
               y = margin;
             }
@@ -253,55 +251,20 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
           }
           y += 3;
 
-          if (q.type === 'mcq' && q.options) {
-            const optionLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-            const hasCorrect = q.correctAnswer != null && q.correctAnswer !== '';
-
-            for (let oi = 0; oi < q.options.length; oi++) {
-              if (y > pageHeight - margin) {
-                doc.addPage();
-                y = margin;
-              }
-              const opt = q.options[oi];
-              const letter = optionLetters[oi] || String(oi + 1);
-              const isChosen = studentAnswer === opt;
-              const isCorrect = hasCorrect && q.correctAnswer === opt;
-
-              let prefix = `   ${letter}. `;
-              let indicator = '';
-              if (isChosen && isCorrect) {
-                prefix = `  \u25CF ${letter}. `;
-                indicator = '  \u2713';
-                doc.setTextColor(0, 140, 0);
-              } else if (isChosen && hasCorrect) {
-                prefix = `  \u25CF ${letter}. `;
-                indicator = '  \u2717';
-                doc.setTextColor(200, 0, 0);
-              } else if (isChosen) {
-                prefix = `  \u25CF ${letter}. `;
-                doc.setTextColor(30, 30, 200);
-              } else if (isCorrect) {
-                indicator = '  \u2713';
-                doc.setTextColor(0, 140, 0);
-              } else {
-                doc.setTextColor(90, 90, 90);
-              }
-
-              const optLines = doc.splitTextToSize(
-                prefix + opt + indicator,
-                pageWidth - 2 * margin - 12,
-              );
-              for (const line of optLines) {
-                if (y > pageHeight - margin) {
+          // Render MCQ/Quiz options
+          if (activeAssessment.type.toLowerCase().includes('quiz') || q.type === 'mcq') {
+            if (q.options && Array.isArray(q.options)) {
+              for (let oi = 0; oi < q.options.length; oi++) {
+                if (y > doc.internal.pageSize.getHeight() - margin) {
                   doc.addPage();
                   y = margin;
                 }
-                doc.text(line, margin + 10, y);
-                y += 6;
+                const optLabel = String.fromCharCode(65 + oi); // A, B, C, D
+                doc.text(`${optLabel}. ${q.options[oi]}`, margin + 10, y);
+                y += 5;
               }
-              doc.setTextColor(0, 0, 0);
+              y += 2;
             }
-
             if (hasCorrect) {
               const earned = studentAnswer === q.correctAnswer ? (q.marks ?? 0) : 0;
               autoGradedTotal += earned;
@@ -367,11 +330,19 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
         const typedBlob = doc.output('blob');
         const typedFileName =
-          `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course?.code || ''}_TypedAnswers`
+          `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course?.code || ''}`
             .replace(/[^a-z0-9._-]/gi, '_')
             .concat('.pdf');
-        const typedCategory = `TypedAnswers_${sanitizeDrivePathSegment(activeAssessment.type || 'Typed')}`;
-        const typedPath = buildCanonicalDrivePath(facultyName, course || null, typedCategory);
+        const typedPath = buildCanonicalDrivePath(
+          facultyName,
+          course || null,
+          typedCategory,
+          activeAssessment.type || 'Assessment',
+        );
+
+        if (import.meta.env.DEV) {
+          console.log('[DriveSync] Typed Answers Path:', typedPath);
+        }
 
         const uploadedId = await syncFileWithRetry(
           typedBlob,
@@ -388,8 +359,43 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
           },
         );
         if (uploadedId) typedAnswersDriveId = uploadedId;
-      } catch {
-        // Best-effort — don't block submission if PDF generation or upload fails
+
+        // Also save a lightweight JSON answers file alongside the PDF.
+        // This preserves the answers for the faculty grader even after Firestore strips them.
+        if (typedAnswersDriveId && course) {
+          try {
+            const jsonBlob = new Blob([JSON.stringify(latestAnswers)], {
+              type: 'application/json',
+            });
+            const jsonFileName =
+              `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course.code || ''}_Answers`
+                .replace(/[^a-z0-9._-]/gi, '_')
+                .concat('.json');
+            // JSON goes in the same Submissions folder as the PDF
+            const jsonPath = buildCanonicalDrivePath(
+              facultyName,
+              course || null,
+              'Submissions',
+              activeAssessment.type || 'Assessment',
+            );
+            if (import.meta.env.DEV) {
+              console.log('[DriveSync] JSON Backup Path:', jsonPath);
+            }
+            const jsonId = await syncFileWithRetry(
+              jsonBlob,
+              jsonFileName,
+              jsonPath,
+              settings.googleAppsScriptUrl,
+              undefined,
+              { maxAttempts: 2, baseDelayMs: 500 },
+            );
+            if (jsonId) answersJsonDriveId = jsonId;
+          } catch (err: any) {
+            console.error('[DriveSync] JSON backup failed (Continuing):', err);
+          }
+        }
+      } catch (err: any) {
+        console.error('[DriveSync] Typed PDF sync failed critically:', err);
       }
     }
 
@@ -402,6 +408,8 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
         latestTimeLeft !== null ? latestTimeLeft : undefined,
         nextAttempt,
         latestNotesDriveId || undefined,
+        attemptMethod || undefined,
+        answersJsonDriveId,
       );
       await clearExamAttempt(examState, user.id);
       setExamState(null);
@@ -453,19 +461,30 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
     setNotesUploadError(null);
     setIsUploadingNotes(true);
+    setAttemptMethod('handwritten');
 
     try {
       const course = courses.find((c) => c.id === activeAssessment.courseId);
       const courseFaculty = faculty.find((f) => f.id === course?.facultyId);
-      const facultyName = courseFaculty ? courseFaculty.name : 'Unknown Faculty';
+      const facultyName = courseFaculty?.name || 'Unknown Faculty';
 
-      // --- Build header/cover page in jsPDF ---
+      if (import.meta.env.DEV) {
+        console.log('[DriveSync] Starting notes upload sync...', {
+          courseId: activeAssessment.courseId,
+          facultyId: course?.facultyId,
+          facultyFound: !!courseFaculty,
+          facultyName,
+        });
+      }
+
+      // --- Build cover page in jsPDF ---
       const doc = new jsPDF();
       const pageWidth = doc.internal.pageSize.getWidth();
       const pageHeight = doc.internal.pageSize.getHeight();
       const margin = 20;
       let y = margin;
 
+      // Header image — constrained to proper width, no pixel-stretching
       if (settings.headerImageUrl) {
         try {
           const imgData = await new Promise<string>((resolve, reject) => {
@@ -482,45 +501,89 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
             img.onerror = () => reject();
             img.src = settings.headerImageUrl!;
           });
-          doc.addImage(imgData, 'PNG', (pageWidth - 60) / 2, y, 60, 15);
-          y += 22;
+          // Intrinsic size — scale to max width 80mm, preserve aspect ratio, never stretch
+          const tmpImg = new Image();
+          tmpImg.src = imgData;
+          await new Promise<void>((r) => {
+            tmpImg.onload = () => r();
+            tmpImg.onerror = () => r();
+          });
+          const maxImgWidth = 80; // mm
+          const maxImgHeight = 20; // mm hard cap
+          const naturalW = tmpImg.naturalWidth || 300;
+          const naturalH = tmpImg.naturalHeight || 60;
+          const ratio = Math.min(maxImgWidth / naturalW, maxImgHeight / naturalH);
+          const imgW = naturalW * ratio;
+          const imgH = naturalH * ratio;
+          doc.addImage(imgData, 'PNG', (pageWidth - imgW) / 2, y, imgW, imgH);
+          y += imgH + 6;
         } catch {
           // Continue without header image when loading fails.
         }
       }
 
+      // University & school header
       doc.setFont('times', 'bold');
-      doc.setFontSize(18);
+      doc.setFontSize(16);
       doc.text(settings.name || 'UNIVERSITY NAME', pageWidth / 2, y, { align: 'center' });
-      y += 10;
-      doc.setFontSize(14);
+      y += 8;
+      doc.setFontSize(13);
       doc.text(settings.school || 'SCHOOL NAME', pageWidth / 2, y, { align: 'center' });
       y += 8;
+
+      // Assessment type title
       doc.setFontSize(12);
       doc.text(activeAssessment.type.toUpperCase(), pageWidth / 2, y, { align: 'center' });
       y += 7;
-      doc.text('STUDENT HANDWRITTEN SUBMISSION', pageWidth / 2, y, { align: 'center' });
-      doc.line(pageWidth / 2 - 48, y + 2, pageWidth / 2 + 48, y + 2);
-      y += 14;
 
-      const detailsX = 30;
-      const valueX = 75;
+      // "STUDENT SUBMISSION REPORT" — bold + underlined
       doc.setFontSize(11);
-      const detailRows: [string, string][] = [
-        ['Student Name:', user.name],
-        ['PRF No:', user.prfId],
-        ['Subject:', course?.title || ''],
-        ['Course Code:', course?.code || ''],
-        ['Semester:', course?.semester || ''],
-        ['Upload Date:', new Date().toLocaleString()],
+      const subtitle = 'STUDENT SUBMISSION REPORT';
+      doc.text(subtitle, pageWidth / 2, y, { align: 'center' });
+      const subtitleWidth = doc.getTextWidth(subtitle);
+      doc.setDrawColor(0, 0, 0);
+      doc.line(
+        pageWidth / 2 - subtitleWidth / 2,
+        y + 1.5,
+        pageWidth / 2 + subtitleWidth / 2,
+        y + 1.5,
+      );
+      y += 10;
+
+      // Divider line — separates header from details
+      doc.setLineWidth(0.5);
+      doc.line(margin, y, pageWidth - margin, y);
+      y += 8;
+
+      // Details grid — two columns, bold labels, normal values
+      const labelX = margin;
+      const valueX = 72;
+      const col2LabelX = pageWidth / 2 + 5;
+      const col2ValueX = pageWidth / 2 + 37;
+      doc.setFontSize(11);
+
+      const detailPairs: [string, string, string, string][] = [
+        ['Student Name:', user.name, 'PRF No:', user.prfId],
+        ['Subject:', course?.title || '', 'Course Code:', course?.code || ''],
+        ['Semester:', course?.semester || '', 'Upload Date:', new Date().toLocaleString()],
       ];
-      for (const [label, value] of detailRows) {
+      for (const [l1, v1, l2, v2] of detailPairs) {
         doc.setFont('times', 'bold');
-        doc.text(label, detailsX, y);
+        doc.text(l1, labelX, y);
         doc.setFont('times', 'normal');
-        doc.text(value, valueX, y);
+        doc.text(v1, valueX, y);
+        doc.setFont('times', 'bold');
+        doc.text(l2, col2LabelX, y);
+        doc.setFont('times', 'normal');
+        doc.text(v2, col2ValueX, y);
         y += 8;
       }
+
+      // Second divider under details
+      y += 2;
+      doc.setLineWidth(0.3);
+      doc.line(margin, y, pageWidth - margin, y);
+      y += 8;
 
       // --- Process each uploaded file and add content into doc / collect PDFs ---
       const pdfPageBuffers: ArrayBuffer[] = [];
@@ -622,7 +685,8 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
         }
 
         const mergedBytes = await mergedDoc.save();
-        finalBlob = new Blob([mergedBytes], { type: 'application/pdf' });
+        // Use Uint8Array directly, but cast to any to avoid strict BlobPart type mismatch in some environments
+        finalBlob = new Blob([mergedBytes as any], { type: 'application/pdf' });
       } else {
         finalBlob = doc.output('blob');
       }
@@ -636,15 +700,24 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
       const baseName = `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course?.code || ''}_Handwritten`;
       const fileName = baseName.replace(/[^a-z0-9._-]/gi, '_') + '.pdf';
-      const category = `Handwritten_${sanitizeDrivePathSegment(activeAssessment.type || 'Notes')}`;
-      const path = buildCanonicalDrivePath(facultyName, course || null, category);
+      const category = 'Submissions';
+      const path = buildCanonicalDrivePath(
+        facultyName,
+        course || null,
+        category,
+        activeAssessment.type || 'Notes',
+      );
+
+      if (import.meta.env.DEV) {
+        console.log('[DriveSync] Notes Upload Path:', path);
+      }
 
       const driveId = await syncFileWithRetry(
         finalBlob,
         fileName,
         path,
         settings.googleAppsScriptUrl,
-        undefined,
+        uploadedNotesDriveId || undefined,
         {
           maxAttempts: 3,
           baseDelayMs: 1000,
@@ -715,10 +788,11 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
         user.id,
         answersRef.current,
         timeLeftRef.current ?? undefined,
+        attemptMethod ?? undefined,
       );
     };
 
-    const interval = setInterval(persistDraft, 30000);
+    const interval = setInterval(persistDraft, 60000);
 
     const handleBeforeUnload = () => persistDraft();
     const handleVisibilitySave = () => {
@@ -735,7 +809,8 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       window.removeEventListener('beforeunload', handleBeforeUnload);
       document.removeEventListener('visibilitychange', handleVisibilitySave);
     };
-  }, [activeAssessment?.id, user?.id, saveExamAttemptDraft, activeAssessment]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeAssessment?.id, user?.id, saveExamAttemptDraft, activeAssessment, attemptMethod]);
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -824,8 +899,31 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       )}
 
       <div
-        className={`w-full max-w-[98%] mx-auto p-6 md:p-14 rounded-[2.5rem] md:rounded-[3.5rem] border shadow-2xl ${isDarkMode ? 'bg-slate-900 border-primary/10' : 'bg-white border-primary/20'}`}
+        className={`w-full max-w-[98%] mx-auto p-6 md:p-14 rounded-[2.5rem] md:rounded-[3.5rem] border shadow-2xl transition-all duration-500 ${isDarkMode ? 'bg-slate-900 border-primary/10' : 'bg-white border-primary/20'}`}
       >
+        {/* MUTUAL EXCLUSIVITY WARNING BANNER */}
+        {attemptMethod && (
+          <div
+            className={`mb-8 p-4 rounded-2xl border flex items-center gap-4 animate-in fade-in slide-in-from-top-4 duration-500
+            ${attemptMethod === 'typed' ? 'bg-blue-500/10 border-blue-500/20 text-blue-400' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'}`}
+          >
+            <span className="material-symbols-outlined shrink-0">
+              {attemptMethod === 'typed' ? 'edit_note' : 'attachment'}
+            </span>
+            <div className="flex-1">
+              <p className="text-sm font-bold uppercase tracking-wider mb-0.5">
+                {attemptMethod === 'typed'
+                  ? 'Manual Typing Mode Active'
+                  : 'Notes Upload Mode Active'}
+              </p>
+              <p className="text-[11px] opacity-80 leading-relaxed font-medium">
+                {attemptMethod === 'typed'
+                  ? 'You have started typing your answers. Handwritten notes upload is now locked for this attempt.'
+                  : 'You have uploaded handwritten notes. Manual typing is now locked for this attempt.'}
+              </p>
+            </div>
+          </div>
+        )}
         <div
           className={`flex flex-col md:flex-row items-center justify-between mb-10 border-b pb-8 gap-6 ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}
         >
@@ -848,32 +946,59 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
           <div className="w-full md:flex-1 flex flex-col md:flex-row items-center md:justify-center gap-3 order-3 md:order-2 mt-2 md:mt-0">
             {activeAssessment.allowNotesUpload && (
               <>
-                <label
-                  className={`flex items-center justify-center gap-3 border-2 transition-all shadow-lg shrink-0
-                  ${isMobile ? 'w-full py-4 rounded-2xl' : 'px-6 py-2.5 rounded-2xl h-[52px]'}
-                  ${
-                    isUploadingNotes
-                      ? 'border-amber-300 bg-amber-50 text-amber-700 animate-pulse'
-                      : uploadedNotesDriveId
-                        ? 'border-emerald-500 bg-emerald-500 text-white'
-                        : 'border-emerald-500 bg-emerald-500 text-white cursor-pointer'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-lg">
-                    {isUploadingNotes ? 'hourglass_empty' : 'add_photo_alternate'}
-                  </span>
-                  <span className="text-[11px] font-semibold uppercase tracking-wide">
-                    {isUploadingNotes ? 'Uploading...' : 'Upload Notes'}
-                  </span>
-                  <input
-                    type="file"
-                    multiple
-                    accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tiff"
-                    className="hidden"
-                    disabled={isUploadingNotes}
-                    onChange={handleNotesUpload}
-                  />
-                </label>
+                {attemptMethod === 'typed'
+                  ? (() => {
+                      console.log(
+                        '[LOCK DEBUG] Rendering LOCKED upload div. attemptMethod:',
+                        attemptMethod,
+                      );
+                      return (
+                        <div
+                          className={`flex items-center justify-center gap-3 border-2 transition-all shadow-lg shrink-0
+                    ${isMobile ? 'w-full py-4 rounded-2xl' : 'px-6 py-2.5 rounded-2xl h-[52px]'}
+                    border-slate-700 bg-slate-800/50 text-slate-500 cursor-not-allowed opacity-50 select-none`}
+                        >
+                          <span className="material-symbols-outlined text-lg">lock</span>
+                          <span className="text-[11px] font-semibold uppercase tracking-wide">
+                            Upload Locked
+                          </span>
+                        </div>
+                      );
+                    })()
+                  : (() => {
+                      console.log(
+                        '[LOCK DEBUG] Rendering ACTIVE upload label. attemptMethod:',
+                        attemptMethod,
+                      );
+                      return (
+                        <label
+                          className={`flex items-center justify-center gap-3 border-2 transition-all shadow-lg shrink-0
+                    ${isMobile ? 'w-full py-4 rounded-2xl' : 'px-6 py-2.5 rounded-2xl h-[52px]'}
+                    ${
+                      isUploadingNotes
+                        ? 'border-amber-300 bg-amber-50 text-amber-700 animate-pulse cursor-wait'
+                        : uploadedNotesDriveId
+                          ? 'border-emerald-500 bg-emerald-500 text-white cursor-pointer active:scale-95'
+                          : 'border-emerald-500 bg-emerald-500 text-white cursor-pointer active:scale-95'
+                    }`}
+                        >
+                          <span className="material-symbols-outlined text-lg">
+                            {isUploadingNotes ? 'hourglass_empty' : 'add_photo_alternate'}
+                          </span>
+                          <span className="text-[11px] font-semibold uppercase tracking-wide">
+                            {isUploadingNotes ? 'Uploading...' : 'Upload Notes'}
+                          </span>
+                          <input
+                            type="file"
+                            multiple
+                            accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tiff"
+                            className="hidden"
+                            disabled={isUploadingNotes}
+                            onChange={handleNotesUpload}
+                          />
+                        </label>
+                      );
+                    })()}
                 {!isMobile && (
                   <div
                     className={`text-[10px] max-w-[200px] leading-tight opacity-70 space-y-1.5 ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}
@@ -936,32 +1061,53 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                 </div>
                 {q.type === 'mcq' && q.options ? (
                   <div className="space-y-3">
-                    {q.options.map((opt, optIdx) => (
-                      <label
-                        key={optIdx}
-                        className={`flex items-center gap-4 p-4 rounded-xl border-2 cursor-pointer ${answers[q.id] === opt ? 'border-primary bg-primary/20' : 'border-slate-800 bg-slate-900'}`}
-                      >
-                        <input
-                          type="radio"
-                          checked={answers[q.id] === opt}
-                          onChange={() => {
-                            if (!isTimerRunning && timeLeft) startTimerCountdown();
-                            setAnswers({ ...answers, [q.id]: opt });
-                          }}
-                          className="hidden"
-                        />
-                        <span className="font-bold">{opt}</span>
-                      </label>
-                    ))}
+                    {q.options.map((opt, optIdx) =>
+                      attemptMethod === 'handwritten' ? (
+                        <div
+                          key={optIdx}
+                          className="flex items-center gap-4 p-4 rounded-xl border-2 border-slate-800 bg-slate-900 opacity-40 grayscale cursor-not-allowed select-none"
+                        >
+                          <span className="font-bold">{opt}</span>
+                        </div>
+                      ) : (
+                        <label
+                          key={optIdx}
+                          className={`flex items-center gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                            answers[q.id] === opt
+                              ? 'border-primary bg-primary/20'
+                              : 'border-slate-800 bg-slate-900 hover:border-slate-700'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            checked={answers[q.id] === opt}
+                            onChange={() => {
+                              if (!isTimerRunning && timeLeft) startTimerCountdown();
+                              if (!attemptMethod) setAttemptMethod('typed');
+                              setAnswers({ ...answers, [q.id]: opt });
+                            }}
+                            className="hidden"
+                          />
+                          <span className="font-bold">{opt}</span>
+                        </label>
+                      ),
+                    )}
                   </div>
                 ) : (
                   <textarea
-                    className="w-full p-5 md:p-10 rounded-[1.5rem] md:rounded-[2rem] border-2 outline-none font-bold text-lg bg-slate-900 border-slate-800 text-slate-200 focus:border-primary"
+                    className={`w-full p-5 md:p-10 rounded-[1.5rem] md:rounded-[2rem] border-2 outline-none font-bold text-lg bg-slate-900 border-slate-800 text-slate-200 focus:border-primary transition-all
+                      ${attemptMethod === 'handwritten' ? 'opacity-40 grayscale cursor-not-allowed border-slate-800' : 'hover:border-slate-700'}`}
                     rows={6}
-                    placeholder="Draft your response..."
+                    placeholder={
+                      attemptMethod === 'handwritten'
+                        ? 'Manual typing is locked because you uploaded notes.'
+                        : 'Draft your response...'
+                    }
+                    disabled={attemptMethod === 'handwritten'}
                     value={answers[q.id] || ''}
                     onChange={(e) => {
                       if (!isTimerRunning && timeLeft) startTimerCountdown();
+                      if (!attemptMethod) setAttemptMethod('typed'); // immediate lock — no useEffect delay
                       setAnswers({ ...answers, [q.id]: e.target.value });
                     }}
                   />

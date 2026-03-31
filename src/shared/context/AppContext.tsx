@@ -1,5 +1,16 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
-import { collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  setDoc,
+  getDoc,
+  deleteDoc,
+  onSnapshot,
+  writeBatch,
+  query,
+  where,
+  getDocs,
+} from 'firebase/firestore';
 import { db } from '../services/firebase';
 import {
   INITIAL_SETTINGS,
@@ -12,6 +23,7 @@ import {
 import { captureError } from '../utils/errorLogger';
 import { cleanUndefined } from '../utils/cleanUndefined';
 import { syncSubmission } from '../utils/syncUtils';
+import { deleteFile } from '../services/googleDriveService';
 import {
   UniversitySettings,
   Faculty,
@@ -25,6 +37,33 @@ import {
   AssessmentTemplate,
   ActiveAttempt,
 } from '../types/types';
+
+/**
+ * Extract a clean Google Drive File ID from a variety of potential inputs:
+ * 1. A raw File ID (e.g., '1abc_123')
+ * 2. A full view URL (.../file/d/FILE_ID/view)
+ * 3. An open URL (...?id=FILE_ID)
+ */
+const extractDriveId = (input: string | null | undefined): string | null => {
+  if (!input || typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  // 1. Check for /d/FILE_ID/ pattern
+  const dMatch = trimmed.match(/\/d\/([a-zA-Z0-9_-]{25,})\b/);
+  if (dMatch) return dMatch[1];
+
+  // 2. Check for id=FILE_ID pattern
+  const idMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]{25,})\b/);
+  if (idMatch) return idMatch[1];
+
+  // 3. Fallback: If it looks like a raw ID (no slashes, no dots, right length)
+  if (!trimmed.includes('/') && !trimmed.includes('.') && trimmed.length >= 20) {
+    return trimmed;
+  }
+
+  return null;
+};
 
 interface AppContextType {
   view: 'gateway' | 'admin' | 'faculty' | 'student';
@@ -100,6 +139,8 @@ interface AppContextType {
   addStudents: (items: any[], skip?: boolean) => Promise<void>;
   updateStudent: (item: any, skip?: boolean) => Promise<void>;
   deleteStudent: (id: string, skip?: boolean) => Promise<void>;
+  batchUpdateStudents: (items: any[]) => Promise<void>;
+  addCourses: (items: any[]) => Promise<void>;
   addTemplate: (item: any, skip?: boolean) => Promise<void>;
   deleteTemplate: (id: string, skip?: boolean) => Promise<void>;
   addAssessment: (item: any, skip?: boolean) => Promise<void>;
@@ -182,24 +223,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  // Always-on collections needed for gateway & login
+  // Gateway: only settings needed for branding + admin PIN
   useEffect(() => {
-    const unsubs = [
-      setupCollection('settings', setSettingsList, [INITIAL_SETTINGS]),
-      setupCollection('programs', setPrograms, INITIAL_PROGRAMS),
-      setupCollection('faculty', setFaculty, INITIAL_FACULTY),
-      setupCollection('courses', setCourses, INITIAL_COURSES),
-      setupCollection('students', setStudents, INITIAL_STUDENTS),
-    ];
+    const unsub = setupCollection('settings', setSettingsList, [INITIAL_SETTINGS]);
     setIsLoading(false);
-    return () => unsubs.forEach((u) => u());
+    return () => unsub();
   }, []);
 
-  // Portal-scoped collections — only subscribe once a user leaves the gateway
+  // All data collections — deferred until after login to eliminate gateway read costs
   const isLoggedIn = view !== 'gateway';
   useEffect(() => {
     if (!isLoggedIn) return;
     const unsubs = [
+      setupCollection('programs', setPrograms, INITIAL_PROGRAMS),
+      setupCollection('faculty', setFaculty, INITIAL_FACULTY),
+      setupCollection('courses', setCourses, INITIAL_COURSES),
+      setupCollection('students', setStudents, INITIAL_STUDENTS),
       setupCollection('assessmentTemplates', setAssessmentTemplates, INITIAL_ASSESSMENT_TEMPLATES),
       setupCollection('assessments', setAssessments, []),
       setupCollection('questions', setQuestions, []),
@@ -207,7 +246,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setupCollection('activeAttempts', setActiveAttempts, []),
       setupCollection('marks', setMarks, []),
     ];
-    return () => unsubs.forEach((u) => u());
+    return () => {
+      unsubs.forEach((u) => u());
+      // Reset all deferred collections on logout to prevent stale data flash
+      setPrograms(INITIAL_PROGRAMS);
+      setFaculty(INITIAL_FACULTY);
+      setCourses(INITIAL_COURSES);
+      setStudents(INITIAL_STUDENTS);
+      setAssessmentTemplates(INITIAL_ASSESSMENT_TEMPLATES);
+      setAssessments([]);
+      setQuestions([]);
+      setSubmissions([]);
+      setActiveAttempts([]);
+      setMarks([]);
+    };
   }, [isLoggedIn]);
 
   const wrapFirestore = (colName: string, setter: any) => {
@@ -425,6 +477,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       remainingTime?: number,
       attemptCount?: number,
       notesDriveFileId?: string,
+      submissionMethod?: 'typed' | 'handwritten',
+      answersJsonDriveId?: string,
     ) => {
       const id = `${aId}_${sId}`;
       const before = submissions.find((sub: any) => sub.id === id) || null;
@@ -432,69 +486,106 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const finalAttemptCount = Number.isFinite(Number(attemptCount))
         ? Number(attemptCount)
         : currentAttempts + 1;
+      // --- Enhanced Submission Logic ---
+      // 1. Always upload both PDF and JSON for manual/typed answers
+      // 2. Always update file IDs after upload
+      // 3. For handwritten, ensure only one file per student per assessment
+      // 4. On unlock/resubmission, clear old file IDs and delete old files
+      // 5. Robust error handling
+
+      let updatedDriveFileId = driveFileId || before?.driveFileId;
+      let updatedAnswersJsonDriveId = answersJsonDriveId || before?.answersJsonDriveId;
+      let updatedNotesDriveFileId = notesDriveFileId || before?.notesDriveFileId;
+
+      // Only upload for submitted status
+      if (activeSettings?.googleAppsScriptUrl && status === 'submitted') {
+        const assessmentForSync = assessments.find((a: any) => a.id === aId);
+        const courseForSync = courses.find((c: any) => c.id === assessmentForSync?.courseId);
+        const studentForSync = students.find((s: any) => s.id === sId);
+        let courseFaculty = faculty.find((f: any) => f.id === courseForSync?.facultyId);
+        if (!courseFaculty && courseForSync?.facultyId) {
+          courseFaculty = faculty.find((f: any) => f.name === courseForSync.facultyId);
+        }
+        const facultyName = courseFaculty?.name || 'Unknown Faculty';
+        const questions = (questionsMap[aId] || []) as Question[];
+
+        // --- Manual/Typed: Upload PDF and JSON ---
+        if (submissionMethod === 'typed') {
+          // PDF
+          try {
+            const pdfId = await syncSubmission(
+              courseForSync,
+              assessmentForSync,
+              studentForSync,
+              { ...(before || {}), ...answers, driveFileId: updatedDriveFileId },
+              activeSettings,
+              activeSettings.googleAppsScriptUrl,
+              facultyName,
+              questions,
+            );
+            if (pdfId) updatedDriveFileId = pdfId;
+          } catch (err) {
+            captureError(err, {
+              source: 'submission.typedPdfSync',
+              assessmentId: aId,
+              studentId: sId,
+            });
+          }
+          // JSON
+          try {
+            const fileName =
+              `${studentForSync?.name}_${studentForSync?.prfId}_${assessmentForSync?.type}_${courseForSync?.code}_answers.json`.replace(
+                /[^a-z0-9._-]/gi,
+                '_',
+              );
+            const category = 'Submissions';
+            const path = buildCanonicalDrivePath(
+              facultyName,
+              courseForSync,
+              category,
+              assessmentForSync?.type,
+            );
+            const blob = new Blob([JSON.stringify(answers, null, 2)], { type: 'application/json' });
+            const jsonId = await syncFileWithRetry(
+              blob,
+              fileName,
+              path,
+              activeSettings.googleAppsScriptUrl,
+              updatedAnswersJsonDriveId,
+            );
+            if (jsonId) updatedAnswersJsonDriveId = jsonId;
+          } catch (err) {
+            captureError(err, {
+              source: 'submission.typedJsonSync',
+              assessmentId: aId,
+              studentId: sId,
+            });
+          }
+        }
+
+        // --- Handwritten: Only upload PDF, ensure no duplicates ---
+        if (submissionMethod === 'handwritten' && notesDriveFileId) {
+          // The UI should ensure only one upload, but we can enforce by always updating the fileId
+          updatedNotesDriveFileId = notesDriveFileId;
+        }
+      }
+
+      // Update Firestore with the latest file IDs
       const payload = {
         id: `${aId}_${sId}`,
         assessmentId: aId,
         studentId: sId,
         status: 'submitted' as const,
-        answers,
-        driveFileId,
+        answers: updatedDriveFileId || updatedNotesDriveFileId ? {} : answers,
+        driveFileId: updatedDriveFileId,
+        answersJsonDriveId: updatedAnswersJsonDriveId,
+        notesDriveFileId: updatedNotesDriveFileId,
         remainingTime,
+        submissionMethod,
         attempts: finalAttemptCount,
-        notesDriveFileId,
         submittedAt: new Date().toISOString(),
       };
       await submissionActions.update(payload);
-
-      // Keep submit UX instant: sync typed-answer PDF in the background and patch driveFileId once ready.
-      void (async () => {
-        try {
-          if (!activeSettings?.googleAppsScriptUrl) return;
-
-          const assessmentForSync = assessments.find((a: any) => a.id === aId);
-          if (!assessmentForSync) return;
-
-          const courseForSync = courses.find((c: any) => c.id === assessmentForSync.courseId);
-          if (!courseForSync) return;
-
-          const studentForSync = students.find((s: any) => s.id === sId);
-          if (!studentForSync) return;
-
-          const facultyName =
-            faculty.find((f: any) => f.id === courseForSync.facultyId)?.name || 'Unknown Faculty';
-
-          const submissionForSync: Submission = {
-            ...(payload as unknown as Submission),
-            driveFileId: payload.driveFileId || before?.driveFileId,
-            questionMarks: (payload as unknown as Submission).questionMarks || {},
-            attempts: finalAttemptCount,
-          };
-
-          const typedSubmissionDriveId = await syncSubmission(
-            courseForSync,
-            assessmentForSync,
-            studentForSync,
-            submissionForSync,
-            activeSettings,
-            activeSettings.googleAppsScriptUrl,
-            facultyName,
-            (questionsMap[aId] || []) as Question[],
-          );
-
-          if (typedSubmissionDriveId) {
-            await submissionActions.update({
-              id,
-              driveFileId: typedSubmissionDriveId,
-            });
-          }
-        } catch (error) {
-          captureError(error, {
-            source: 'submission.typedPdfSync',
-            assessmentId: aId,
-            studentId: sId,
-          });
-        }
-      })();
 
       // Auto-grade objective quiz/MCQ components when faculty-defined answers exist.
       const assessment = assessments.find((a: any) => a.id === aId);
@@ -552,6 +643,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       sId: string,
       draftAnswers: Record<string, any>,
       remainingTime?: number,
+      submissionMethod?: 'typed' | 'handwritten',
     ) => {
       const id = `${aId}_${sId}`;
       return activeAttemptActions.update({
@@ -562,6 +654,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         lastSavedAt: Date.now(),
         remainingTime,
         draftAnswers,
+        submissionMethod,
       });
     },
     clearExamAttempt: (aId: string, sId: string) => {
@@ -580,8 +673,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         attempts >= 1 || existing.status === 'submitted' || existing.status === 'graded';
       if (!isLocked) throw new Error('This attempt is not locked.');
 
-      const previousAnswers =
-        existing.answers && typeof existing.answers === 'object' ? existing.answers : {};
       const previousRemainingTime =
         typeof existing.remainingTime === 'number' ? existing.remainingTime : undefined;
       const nowMs = Date.now();
@@ -594,13 +685,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const unlockedSubmission: Record<string, any> = {
         attempts: 0,
         status: 'in_progress',
-        answers: previousAnswers,
+        answers: {}, // Clean slate: remove previous answers
         questionMarks: {},
         submittedAt: null,
         driveFileId: null,
-        notesDriveFileId: existing.notesDriveFileId || null,
+        notesDriveFileId: null, // Also clear handwritten upload reference
+        submissionMethod: null, // Clear method to allow fresh choice
         remainingTime: previousRemainingTime,
       };
+
+      // Cleanup Google Drive files in the background to prevent duplicates
+      if (activeSettings?.googleAppsScriptUrl) {
+        const ids: string[] = [];
+        const dId = extractDriveId(existing.driveFileId);
+        const nId = extractDriveId(existing.notesDriveFileId);
+        if (dId) ids.push(dId);
+        if (nId) ids.push(nId);
+        if (existing.driveLinks) {
+          Object.values(existing.driveLinks).forEach((val: any) => {
+            const fid = extractDriveId(val as string);
+            if (fid) ids.push(fid);
+          });
+        }
+
+        const uniqueIds = Array.from(new Set(ids));
+        uniqueIds.forEach((fid) => {
+          void deleteFile(fid, activeSettings.googleAppsScriptUrl!).catch((err) =>
+            console.error(`[UnlockAttemptCleanup] Failed to delete old file ${fid}:`, err),
+          );
+        });
+      }
 
       batch.set(submissionRef, cleanUndefined(unlockedSubmission), { merge: true });
       batch.set(
@@ -613,7 +727,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           startedAt: Number(existing.startedAt || nowMs),
           lastSavedAt: nowMs,
           remainingTime: previousRemainingTime,
-          draftAnswers: previousAnswers,
+          draftAnswers: {}, // Clean slate for draft as well
         },
         { merge: true },
       );
@@ -638,26 +752,250 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     addProgram: (item: any, skip = false) => programActions.add(item, skip),
     updateProgram: (item: any, skip = false) => programActions.update(item, skip),
-    deleteProgram: (id: string, skip = false) => programActions.remove(id, skip),
+    deleteProgram: async (id: string, skip = false) => {
+      try {
+        // Cascade to courses
+        const courseSnap = await getDocs(
+          query(collection(db, 'courses'), where('programId', '==', id)),
+        );
+        for (const cDoc of courseSnap.docs) {
+          await value.deleteCourse(cDoc.id);
+        }
+        // Cascade to students
+        const studentSnap = await getDocs(
+          query(collection(db, 'students'), where('programId', '==', id)),
+        );
+        for (const sDoc of studentSnap.docs) {
+          await value.deleteStudent(sDoc.id);
+        }
+        await programActions.remove(id, skip);
+      } catch (error) {
+        console.error('Failed to delete program and cascade:', error);
+        throw error;
+      }
+    },
     addFaculty: (item: any, skip = false) => facultyActions.add(item, skip),
     updateFaculty: (item: any, skip = false) => facultyActions.update(item, skip),
-    deleteFaculty: (id: string, skip = false) => facultyActions.remove(id, skip),
+    deleteFaculty: async (id: string, skip = false) => {
+      try {
+        // Cascade to courses
+        const courseSnap = await getDocs(
+          query(collection(db, 'courses'), where('facultyId', '==', id)),
+        );
+        for (const cDoc of courseSnap.docs) {
+          await value.deleteCourse(cDoc.id);
+        }
+        await facultyActions.remove(id, skip);
+      } catch (error) {
+        console.error('Failed to delete faculty and cascade:', error);
+        throw error;
+      }
+    },
     addCourse: (item: any, skip = false) => courseActions.add(item, skip),
     updateCourse: (item: any, skip = false) => courseActions.update(item, skip),
-    deleteCourse: (id: string, skip = false) => courseActions.remove(id, skip),
+    deleteCourse: async (id: string) => {
+      const scriptsUrl = activeSettings?.googleAppsScriptUrl;
+      try {
+        const courseSnap = await getDoc(doc(db, 'courses', id));
+        if (courseSnap.exists()) {
+          const courseData = courseSnap.data() as Course;
+          const marksheetId = extractDriveId(courseData.marksheetDriveId);
+          if (marksheetId && scriptsUrl) {
+            deleteFile(marksheetId, scriptsUrl).catch((err) =>
+              console.error(`[CourseCleanup] Failed to trash marksheet ${marksheetId}:`, err),
+            );
+          }
+        }
+
+        const assessSnap = await getDocs(
+          query(collection(db, 'assessments'), where('courseId', '==', id)),
+        );
+        for (const aDoc of assessSnap.docs) {
+          await value.deleteAssessment(aDoc.id);
+        }
+        await deleteDoc(doc(db, 'courses', id));
+      } catch (error) {
+        console.error('Failed to delete course and cascade:', error);
+        throw error;
+      }
+    },
     addStudents: (items: any[], skip = false) => studentActions.addMany(items, skip),
     updateStudent: (item: any, skip = false) => studentActions.update(item, skip),
-    deleteStudent: (id: string, skip = false) => studentActions.remove(id, skip),
+    deleteStudent: async (id: string) => {
+      const scriptsUrl = activeSettings?.googleAppsScriptUrl;
+      const fileIdsToDelete: string[] = [];
+      try {
+        const subSnap = await getDocs(
+          query(collection(db, 'submissions'), where('studentId', '==', id)),
+        );
+        const batch = writeBatch(db);
+
+        subSnap.docs.forEach((sDoc) => {
+          const s = sDoc.data() as Submission;
+          batch.delete(sDoc.ref);
+          const dId = extractDriveId(s.driveFileId);
+          const nId = extractDriveId(s.notesDriveFileId);
+          const fId = extractDriveId(s.driveFolderId);
+          if (dId) fileIdsToDelete.push(dId);
+          if (nId) {
+            fileIdsToDelete.push(nId);
+          } else if (s.submissionMethod === 'handwritten') {
+            console.warn(
+              `[DeleteStudent] Submission ${sDoc.id} is handwritten but notesDriveFileId is missing!`,
+            );
+          }
+          if (fId) fileIdsToDelete.push(fId);
+          if (s.driveLinks) {
+            Object.values(s.driveLinks).forEach((val) => {
+              const fid = extractDriveId(val as string);
+              if (fid) fileIdsToDelete.push(fid);
+            });
+          }
+        });
+
+        const marksSnap = await getDocs(
+          query(collection(db, 'marks'), where('studentId', '==', id)),
+        );
+        marksSnap.docs.forEach((mDoc) => batch.delete(mDoc.ref));
+
+        const activeSnap = await getDocs(
+          query(collection(db, 'activeAttempts'), where('studentId', '==', id)),
+        );
+        activeSnap.docs.forEach((aDoc) => batch.delete(aDoc.ref));
+
+        batch.delete(doc(db, 'students', id));
+        await batch.commit();
+
+        if (scriptsUrl && fileIdsToDelete.length > 0) {
+          const uniqueFileIds = Array.from(new Set(fileIdsToDelete));
+          uniqueFileIds.forEach((fid) => {
+            deleteFile(fid, scriptsUrl).catch((err) =>
+              console.error(`[StudentCleanup] Failed to trash file ${fid}:`, err),
+            );
+          });
+        }
+      } catch (error) {
+        console.error('Failed to delete student cleanup:', error);
+        throw error;
+      }
+    },
+    batchUpdateStudents: (items: any[]) => studentActions.addMany(items, false),
+    addCourses: (items: any[]) => courseActions.addMany(items, false),
     addTemplate: templateActions.add,
     deleteTemplate: templateActions.remove,
     addAssessment: (item: any, skip = false) => assessmentActions.add(item, skip),
     updateAssessment: (item: any, skip = false) => assessmentActions.update(item, skip),
-    deleteAssessment: (id: string, skip = false) => assessmentActions.remove(id, skip),
-    addQuestions: questionActions.add,
-    updateQuestions: questionActions.update,
-    deleteQuestions: questionActions.remove,
+    deleteAssessment: async (id: string) => {
+      const batch = writeBatch(db);
+      const scriptsUrl = activeSettings?.googleAppsScriptUrl;
+      const fileIdsToDelete: string[] = [];
+
+      try {
+        const qSnap = await getDocs(
+          query(collection(db, 'questions'), where('assessmentId', '==', id)),
+        );
+        qSnap.docs.forEach((qDoc) => batch.delete(qDoc.ref));
+
+        const subSnap = await getDocs(
+          query(collection(db, 'submissions'), where('assessmentId', '==', id)),
+        );
+        subSnap.docs.forEach((sDoc) => {
+          const s = sDoc.data() as Submission;
+          batch.delete(sDoc.ref);
+          const dId = extractDriveId(s.driveFileId);
+          const nId = extractDriveId(s.notesDriveFileId);
+          const fId = extractDriveId(s.driveFolderId);
+          if (dId) fileIdsToDelete.push(dId);
+          if (nId) {
+            fileIdsToDelete.push(nId);
+          } else if (s.submissionMethod === 'handwritten') {
+            console.warn(
+              `[DeleteAssessment] Submission ${sDoc.id} is handwritten but notesDriveFileId is missing!`,
+            );
+          }
+          if (fId) fileIdsToDelete.push(fId);
+          if (s.driveLinks) {
+            Object.values(s.driveLinks).forEach((val) => {
+              const fid = extractDriveId(val as string);
+              if (fid) fileIdsToDelete.push(fid);
+            });
+          }
+        });
+
+        const marksSnap = await getDocs(
+          query(collection(db, 'marks'), where('assessmentId', '==', id)),
+        );
+        marksSnap.docs.forEach((mDoc) => batch.delete(mDoc.ref));
+
+        const activeSnap = await getDocs(
+          query(collection(db, 'activeAttempts'), where('assessmentId', '==', id)),
+        );
+        activeSnap.docs.forEach((aDoc) => batch.delete(aDoc.ref));
+
+        const assessmentSnap = await getDoc(doc(db, 'assessments', id));
+        if (assessmentSnap.exists()) {
+          const assessmentData = assessmentSnap.data() as Assessment;
+          const pdfId = extractDriveId(assessmentData?.pdfFileId);
+          const jsonDataId = extractDriveId(assessmentData?.driveFileId);
+          if (pdfId) fileIdsToDelete.push(pdfId);
+          if (jsonDataId) fileIdsToDelete.push(jsonDataId);
+          batch.delete(assessmentSnap.ref);
+        }
+
+        await batch.commit();
+
+        if (scriptsUrl && fileIdsToDelete.length > 0) {
+          const uniqueFileIds = Array.from(new Set(fileIdsToDelete));
+          uniqueFileIds.forEach((fid) => {
+            deleteFile(fid, scriptsUrl).catch((err) =>
+              console.error(`[DriveCleanup] Failed to trash file ${fid}:`, err),
+            );
+          });
+        }
+      } catch (error) {
+        console.error('Failed to delete assessment cleanup:', error);
+        throw error;
+      }
+    },
+    addQuestions: (item: any, skip = false) => questionActions.add(item, skip),
+    updateQuestions: (item: any, skip = false) => questionActions.update(item, skip),
+    deleteQuestions: (id: string, skip = false) => questionActions.remove(id, skip),
     updateSubmissions: (item: any, skip = false) => submissionActions.update(item, skip),
-    deleteSubmission: (id: string, skip = false) => submissionActions.remove(id, skip),
+    deleteSubmission: async (id: string, skip = false) => {
+      const scriptsUrl = activeSettings?.googleAppsScriptUrl;
+      const fileIdsToDelete: string[] = [];
+      try {
+        const sub = submissions.find((s) => s.id === id);
+        if (sub) {
+          const dId = extractDriveId(sub.driveFileId);
+          const nId = extractDriveId(sub.notesDriveFileId);
+          const fId = extractDriveId(sub.driveFolderId);
+          if (dId) fileIdsToDelete.push(dId);
+          if (nId) fileIdsToDelete.push(nId);
+          if (fId) fileIdsToDelete.push(fId);
+          if (sub.driveLinks) {
+            Object.values(sub.driveLinks).forEach((val) => {
+              const fid = extractDriveId(val as string);
+              if (fid) fileIdsToDelete.push(fid);
+            });
+          }
+        }
+
+        await submissionActions.remove(id, skip);
+
+        if (scriptsUrl && fileIdsToDelete.length > 0) {
+          const uniqueFileIds = Array.from(new Set(fileIdsToDelete));
+          uniqueFileIds.forEach((fid) => {
+            deleteFile(fid, scriptsUrl).catch((err) =>
+              console.error(`[SubmissionCleanup] Failed to trash file ${fid}:`, err),
+            );
+          });
+        }
+      } catch (error) {
+        console.error('Failed to delete submission cleanup:', error);
+        throw error;
+      }
+    },
     updateMarks: (item: any, skip = false) => markActions.update(item, skip),
     deleteMark: (id: string, skip = false) => markActions.remove(id, skip),
     setStudents,

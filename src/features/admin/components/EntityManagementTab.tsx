@@ -37,11 +37,13 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
     updateFaculty: onUpdateFaculty,
     deleteFaculty: onDeleteFaculty,
     addCourse: onAddCourse,
+    addCourses: onAddCourses,
     updateCourse: onUpdateCourse,
     deleteCourse: onDeleteCourse,
     addStudents: onAddStudents,
     updateStudent: onUpdateStudent,
     deleteStudent: onDeleteStudent,
+    batchUpdateStudents: onBatchUpdateStudents,
   } = useAppContext();
 
   const [showModal, setShowModal] = useState<
@@ -127,9 +129,49 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
     setPromotionExceptions([]);
   };
 
+  const handleDeleteProgram = async (id: string) => {
+    if (
+      window.confirm(
+        'CAUTION: Deleting a Program will cascade through ALL associated Courses, Assessments, and Student Submissions. This will move ALL relevant files in Google Drive to the Trash. Proceed?',
+      )
+    ) {
+      await onDeleteProgram(id);
+    }
+  };
+
+  const handleDeleteFaculty = async (id: string) => {
+    if (
+      window.confirm(
+        'Are you sure you want to remove this Faculty? This will also delete ALL their assigned Courses, Assessments, and associated Google Drive files (Submissions, Question Papers, etc.). Proceed?',
+      )
+    ) {
+      await onDeleteFaculty(id);
+    }
+  };
+
+  const handleDeleteCourse = async (id: string) => {
+    if (
+      window.confirm(
+        'Delete this Course? This action is IRREVERSIBLE in the app and will also trash ALL associated assessments and student submission files on Google Drive.',
+      )
+    ) {
+      await onDeleteCourse(id);
+    }
+  };
+
+  const handleDeleteStudent = async (id: string) => {
+    if (
+      window.confirm(
+        'Remove this student? Their academic records, marks, and ALL uploaded submission files in Google Drive will be moved to the Trash.',
+      )
+    ) {
+      await onDeleteStudent(id);
+    }
+  };
+
   const getStudentsInSemester = (sem: string) => students.filter((s) => s.semester === sem);
 
-  const handlePromoteStudents = () => {
+  const handlePromoteStudents = async () => {
     if (!promotionSemester) return;
     const studentsToPromote = getStudentsInSemester(promotionSemester).filter(
       (s) => !promotionExceptions.includes(s.id),
@@ -137,6 +179,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
 
     let promotedCount = 0;
     let passoutCount = 0;
+    const updatedStudents: typeof students = [];
 
     studentsToPromote.forEach((s) => {
       const program = programs.find((p) => p.id === s.programId);
@@ -146,14 +189,17 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       if (isNaN(currentSem)) return; // Already passed out or invalid
 
       if (currentSem >= program.totalSemesters) {
-        onUpdateStudent({ ...s, semester: 'Passout' });
+        updatedStudents.push({ ...s, semester: 'Passout' });
         passoutCount++;
       } else {
-        const nextSemester = (currentSem + 1).toString();
-        onUpdateStudent({ ...s, semester: nextSemester });
+        updatedStudents.push({ ...s, semester: (currentSem + 1).toString() });
         promotedCount++;
       }
     });
+
+    if (updatedStudents.length > 0) {
+      await onBatchUpdateStudents(updatedStudents);
+    }
 
     toastSuccess(
       `Successfully promoted students. Promoted: ${promotedCount}, Graduated: ${passoutCount}.`,
@@ -231,7 +277,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
     const data: Faculty = {
       id: editId || `f_${Date.now()}`,
       name: facForm.name,
-      email: facForm.email,
+      email: facForm.email.toLowerCase().trim(),
       dept: facForm.dept,
     };
     if (editId) onUpdateFaculty(data);
@@ -282,7 +328,13 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
           name: t.name,
           maxMarks: t.defaultMaxScore,
         }));
-        if (import.meta.env.DEV) console.log('AdminPortal - Auto-corrected evaluation scheme from', schemeTotal, 'to', ciaTotal);
+        if (import.meta.env.DEV)
+          console.log(
+            'AdminPortal - Auto-corrected evaluation scheme from',
+            schemeTotal,
+            'to',
+            ciaTotal,
+          );
       }
     }
 
@@ -299,7 +351,6 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       evaluationScheme: finalScheme,
       ciaMaxMarks: ciaTotal,
     };
-
 
     if (editId) onUpdateCourse(data);
     else onAddCourse(data);
@@ -321,8 +372,8 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
     const data: Student = {
       id: editId || `s_${Date.now()}`,
       name: studentForm.name,
-      prfId: studentForm.prf,
-      password: studentForm.prf,
+      prfId: studentForm.prf.toUpperCase().trim(),
+      password: studentForm.prf.toUpperCase().trim(),
       programId: studentForm.programId,
       specialization: studentForm.spec,
       semester: studentForm.sem,
@@ -406,8 +457,8 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
         newStudents.push({
           id: `s_bulk_${Date.now()}_${i}`,
           name: name,
-          prfId: prfId,
-          password: prfId,
+          prfId: prfId.toUpperCase().trim(),
+          password: prfId.toUpperCase().trim(),
           programId: matchedProgram.id, // Use the matched program's ID
           specialization: matchedSpec, // Use the exact matched specialization
           semester: semester,
@@ -445,7 +496,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       const text = e.target?.result as string;
       const lines = text.split('\n');
       const newCourses: Course[] = [];
@@ -568,7 +619,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       }
 
       if (newCourses.length > 0) {
-        newCourses.forEach((course) => onAddCourse(course));
+        await onAddCourses(newCourses);
         toastSuccess(`Successfully imported ${newCourses.length} courses.`);
       } else if (errors.length === 0) {
         toastInfo('No valid course data found in the file.');
@@ -759,7 +810,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                           </span>
                         </button>
                         <button
-                          onClick={() => onDeleteProgram(p.id)}
+                          onClick={() => handleDeleteProgram(p.id)}
                           className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
                           title="Delete"
                         >
@@ -792,7 +843,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                           </span>
                         </button>
                         <button
-                          onClick={() => onDeleteFaculty(f.id)}
+                          onClick={() => handleDeleteFaculty(f.id)}
                           className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
                           title="Remove"
                         >
@@ -832,7 +883,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                           </span>
                         </button>
                         <button
-                          onClick={() => onDeleteCourse(c.id)}
+                          onClick={() => handleDeleteCourse(c.id)}
                           className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
                           title="Delete"
                         >
@@ -887,7 +938,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                               </span>
                             </button>
                             <button
-                              onClick={() => onDeleteCourse(c.id)}
+                              onClick={() => handleDeleteCourse(c.id)}
                               className={`size-9 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-lg group ${isDarkMode ? 'bg-glass-rose/10 hover:bg-glass-rose/20 hover:shadow-glass-rose/20' : 'bg-rose-50 hover:bg-rose-100 hover:shadow-rose-200'}`}
                               title="Remove"
                             >
@@ -1099,7 +1150,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                       <span className="material-symbols-outlined text-sm">edit</span> Edit
                     </button>
                     <button
-                      onClick={() => onDeleteProgram(p.id)}
+                      onClick={() => handleDeleteProgram(p.id)}
                       className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
                     >
                       <span className="material-symbols-outlined text-sm">delete</span> Delete
@@ -1136,7 +1187,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                       <span className="material-symbols-outlined text-sm">edit</span> Edit
                     </button>
                     <button
-                      onClick={() => onDeleteFaculty(f.id)}
+                      onClick={() => handleDeleteFaculty(f.id)}
                       className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
                     >
                       <span className="material-symbols-outlined text-sm">person_remove</span>{' '}
@@ -1179,7 +1230,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                       <span className="material-symbols-outlined text-sm">edit</span> Edit
                     </button>
                     <button
-                      onClick={() => onDeleteCourse(c.id)}
+                      onClick={() => handleDeleteCourse(c.id)}
                       className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
                     >
                       <span className="material-symbols-outlined text-sm">delete</span> Delete
@@ -1227,7 +1278,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                           Reassign
                         </button>
                         <button
-                          onClick={() => onDeleteCourse(c.id)}
+                          onClick={() => handleDeleteCourse(c.id)}
                           className="flex-1 py-3 rounded-xl bg-glass-rose/10 text-glass-rose font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-2"
                         >
                           <span className="material-symbols-outlined text-sm">delete</span> Remove
@@ -1371,7 +1422,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                                                         Edit
                                                       </button>
                                                       <button
-                                                        onClick={() => onDeleteStudent(s.id)}
+                                                        onClick={() => handleDeleteStudent(s.id)}
                                                         className="flex-1 py-2 rounded-lg bg-glass-rose/10 text-glass-rose font-semibold text-[10px] uppercase tracking-wide flex justify-center items-center gap-1.5"
                                                       >
                                                         <span className="material-symbols-outlined text-sm">
