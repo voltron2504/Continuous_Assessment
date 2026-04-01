@@ -19,6 +19,34 @@ export interface ChangelogEntry {
 // Only keep the last 10 changelog entries at build time
 const RAW_CHANGELOG: ChangelogEntry[] = [
   {
+    version: 'v2.13',
+    date: '01 Apr 2026',
+    fixes: [
+      'Student portal now shows the newest subject/component first and selects it by default.',
+      'Mandatory exam guidelines were reorganized into a lighter top notice layout to reduce crowding above pending and completed exams.',
+      'Student settings password field now uses a proper form flow for cleaner browser behavior.',
+    ],
+  },
+  {
+    version: 'v2.12',
+    date: '01 Apr 2026',
+    fixes: [
+      'Refined mobile exam attempt layout with a fixed full-width header, safer content spacing, and centered bottom submit action.',
+      'Improved exam header usability with a tap-open notes info popover and cleaner control sizing.',
+      'Updated page titles and final submission progress UI to better communicate saving and syncing states.',
+    ],
+  },
+  {
+    version: 'v2.11',
+    date: '01 Apr 2026',
+    fixes: [
+      'Exam attempt page now preserves typed answers more reliably during navigation, refresh, and weak-network situations.',
+      'Added clearer submission progress feedback while typed PDF and JSON backups are being saved.',
+      'Updated exam attempt header controls, theme toggle, and page titles for a cleaner student experience.',
+      'Reduced Firestore read pressure by scoping realtime listeners by portal role.',
+    ],
+  },
+  {
     version: 'v2.10',
     date: '30 Mar 2026',
     fixes: [

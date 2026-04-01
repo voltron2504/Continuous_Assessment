@@ -4,6 +4,7 @@ import Gateway from './features/auth/views/Gateway';
 const AdminPortal = React.lazy(() => import('./features/admin/views/AdminPortal'));
 const FacultyPortal = React.lazy(() => import('./features/faculty/views/FacultyPortal'));
 const StudentPortal = React.lazy(() => import('./features/student/views/StudentPortal'));
+const StudentExamRoute = React.lazy(() => import('./features/student/views/StudentExamRoute'));
 import SplashScreen from './shared/components/SplashScreen';
 import ErrorBoundary from './shared/components/ErrorBoundary';
 import NotFoundPage from './shared/components/NotFoundPage';
@@ -135,6 +136,20 @@ export default function App() {
       setFavicon('apple-touch-icon');
     }
   }, [settings.logoUrl, preloadedData.logoUrl]);
+
+  useEffect(() => {
+    const appName = settings.name || preloadedData.universityName || 'Continuous Assessment Portal';
+    const path = location.pathname.toLowerCase();
+
+    let pageLabel = appName;
+    if (path.startsWith('/admin')) pageLabel = `Admin Portal | ${appName}`;
+    else if (path.startsWith('/faculty')) pageLabel = `Faculty Portal | ${appName}`;
+    else if (path.startsWith('/student/exam/')) pageLabel = `Student Exam | ${appName}`;
+    else if (path.startsWith('/student')) pageLabel = `Student Portal | ${appName}`;
+    else if (path === '/') pageLabel = appName;
+
+    document.title = pageLabel;
+  }, [location.pathname, preloadedData.universityName, settings.name]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDarkMode);
@@ -284,6 +299,16 @@ export default function App() {
                 <ProtectedRoute user={user} requiredRole="faculty">
                   <ErrorBoundary boundaryName="Faculty Portal" onRecover={() => navigate('/')}>
                     <FacultyPortal isDarkMode={isDarkMode} onToggleTheme={toggleTheme} />
+                  </ErrorBoundary>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/exam/:id"
+              element={
+                <ProtectedRoute user={user} requiredRole="student">
+                  <ErrorBoundary boundaryName="Student Exam" onRecover={() => navigate('/student')}>
+                    <StudentExamRoute isDarkMode={isDarkMode} onToggleTheme={toggleTheme} />
                   </ErrorBoundary>
                 </ProtectedRoute>
               }

@@ -51,7 +51,7 @@ const getDriveClient = async () => {
 
 export const uploadToDrive = functions.https.onCall(async (request) => {
   try {
-    const { fileData, fileName, folderPath, rootFolderId } = request.data;
+    const { fileData, fileName, folderPath, rootFolderId, mimeType } = request.data;
     const drive = await getDriveClient();
 
     // 1. Traverse/Create Folders
@@ -85,13 +85,14 @@ export const uploadToDrive = functions.https.onCall(async (request) => {
 
     const buffer = Buffer.from(fileData, 'base64');
     const media = {
-      mimeType: 'application/pdf',
+      mimeType: mimeType || 'application/pdf',
       body: Readable.from(buffer),
     };
 
     // Dynamic MimeType based on extension
     if (fileName.endsWith('.xlsx'))
       media.mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    if (fileName.endsWith('.json')) media.mimeType = 'application/json';
 
     if (existingFile.data.files && existingFile.data.files.length > 0) {
       // Update

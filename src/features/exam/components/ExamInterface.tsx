@@ -1,7 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { jsPDF } from 'jspdf';
 import { useAppContext } from '../../../shared/context/AppContext';
-import { syncFileWithRetry, getFileContent } from '../../../shared/services/googleDriveService';
+import {
+  syncFileWithRetry,
+  syncJsonFileWithVerification,
+  getFileContent,
+} from '../../../shared/services/googleDriveService';
 import { ActiveAttempt, Question } from '../../../shared/types/types';
 import { toastError, toastInfo, toastSuccess } from '../../../shared/utils/toast';
 import { evaluateTimerTick } from '../../../shared/utils/examTimer';
@@ -11,9 +15,11 @@ import {
   validateManyFiles,
 } from '../../../shared/utils/fileValidator';
 import { buildCanonicalDrivePath } from '../../../shared/utils/drivePaths';
+import { renderPdfHeader } from '../../../shared/utils/pdfExport';
 
 interface ExamInterfaceProps {
   isDarkMode: boolean;
+  onToggleTheme: () => void;
   examState: string;
   setExamState: (state: string | null) => void;
   isMobile: boolean;
@@ -21,8 +27,66 @@ interface ExamInterfaceProps {
   resumeAttempt?: ActiveAttempt | null;
 }
 
+type ExamDraftBackup = {
+  draftAnswers: Record<string, any>;
+  remainingTime: number | null;
+  submissionMethod: 'typed' | 'handwritten' | null;
+  lastSavedAt: number;
+};
+
+type SubmissionPhase = 'preparing' | 'syncing_pdf' | 'syncing_json' | 'finalizing' | 'done';
+
+const submissionPhaseMeta: Record<SubmissionPhase, { label: string; progress: number }> = {
+  preparing: { label: 'Preparing submission package...', progress: 20 },
+  syncing_pdf: { label: 'Saving answer document to Drive...', progress: 50 },
+  syncing_json: { label: 'Saving answer data backup...', progress: 75 },
+  finalizing: { label: 'Finalizing submission record...', progress: 92 },
+  done: { label: 'Submission completed.', progress: 100 },
+};
+
+const getExamDraftStorageKey = (studentId: string, assessmentId: string) =>
+  `examDraft:${studentId}:${assessmentId}`;
+
+const readExamDraftBackup = (storageKey: string): ExamDraftBackup | null => {
+  if (typeof window === 'undefined') return null;
+
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    return {
+      draftAnswers:
+        parsed.draftAnswers && typeof parsed.draftAnswers === 'object' ? parsed.draftAnswers : {},
+      remainingTime:
+        typeof parsed.remainingTime === 'number'
+          ? parsed.remainingTime
+          : (parsed.remainingTime ?? null),
+      submissionMethod:
+        parsed.submissionMethod === 'typed' || parsed.submissionMethod === 'handwritten'
+          ? parsed.submissionMethod
+          : null,
+      lastSavedAt: Number(parsed.lastSavedAt || 0),
+    };
+  } catch {
+    return null;
+  }
+};
+
+const writeExamDraftBackup = (storageKey: string, backup: ExamDraftBackup) => {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(storageKey, JSON.stringify(backup));
+};
+
+const clearExamDraftBackup = (storageKey: string) => {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(storageKey);
+};
+
 const ExamInterface: React.FC<ExamInterfaceProps> = ({
   isDarkMode,
+  onToggleTheme,
   examState,
   setExamState,
   isMobile,
@@ -46,14 +110,17 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const [isTimerRunning, setIsTimerRunning] = useState(false);
+  const [_isTimerRunning, setIsTimerRunning] = useState(false);
   const [showTimerWarning, setShowTimerWarning] = useState(false);
   const [localQuestions, setLocalQuestions] = useState<Record<string, Question[]>>({});
   const [fetchingExamQuestions, setFetchingExamQuestions] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [isUploadingNotes, setIsUploadingNotes] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [tabSwitchCount, setTabSwitchCount] = useState(0);
+  const [submissionPhase, setSubmissionPhase] = useState<SubmissionPhase>('preparing');
+  const [lockNotice, setLockNotice] = useState<'typed' | 'handwritten' | null>(null);
+  const [isInfoOpen, setIsInfoOpen] = useState(false);
+  const [mobileHeaderOffset, setMobileHeaderOffset] = useState(140);
   const [uploadedNotesDriveId, setUploadedNotesDriveId] = useState<string | null>(
     resumeAttempt?.notesDriveFileId || null,
   );
@@ -66,10 +133,90 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   const autosaveSignatureRef = useRef<string>('');
   const answersRef = useRef<Record<string, any>>({});
   const timeLeftRef = useRef<number | null>(null);
-  const tabSwitchCountRef = useRef(0);
   const uploadedNotesDriveIdRef = useRef<string | null>(null);
+  const attemptMethodRef = useRef<'typed' | 'handwritten' | null>(
+    resumeAttempt?.submissionMethod || (resumeAttempt?.notesDriveFileId ? 'handwritten' : null),
+  );
+  const hydratedAttemptKeyRef = useRef<string>('');
+  const localDraftTimeoutRef = useRef<number | null>(null);
+  const lockNoticeTimeoutRef = useRef<number | null>(null);
+  const infoPopoverRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
 
   const activeAssessment = assessments.find((a) => a.id === examState);
+  const currentSubmissionPhase = submissionPhaseMeta[submissionPhase];
+
+  const getActiveDraftStorageKey = () => {
+    if (!activeAssessment?.id || !user?.id) return null;
+    return getExamDraftStorageKey(user.id, activeAssessment.id);
+  };
+
+  const clearScheduledLocalDraftWrite = () => {
+    if (localDraftTimeoutRef.current) {
+      window.clearTimeout(localDraftTimeoutRef.current);
+      localDraftTimeoutRef.current = null;
+    }
+  };
+
+  const clearLocalDraftBackupForCurrentExam = () => {
+    const storageKey = getActiveDraftStorageKey();
+    clearScheduledLocalDraftWrite();
+    if (storageKey) clearExamDraftBackup(storageKey);
+  };
+
+  const persistLocalDraftBackup = () => {
+    const storageKey = getActiveDraftStorageKey();
+    if (!storageKey) return;
+
+    const hasDraftData =
+      Object.keys(answersRef.current || {}).length > 0 ||
+      Boolean(attemptMethodRef.current) ||
+      typeof timeLeftRef.current === 'number';
+
+    if (!hasDraftData) {
+      clearExamDraftBackup(storageKey);
+      return;
+    }
+
+    writeExamDraftBackup(storageKey, {
+      draftAnswers: answersRef.current || {},
+      remainingTime: timeLeftRef.current ?? null,
+      submissionMethod: attemptMethodRef.current,
+      lastSavedAt: Date.now(),
+    });
+  };
+
+  const scheduleLocalDraftBackup = () => {
+    clearScheduledLocalDraftWrite();
+    localDraftTimeoutRef.current = window.setTimeout(() => {
+      persistLocalDraftBackup();
+      localDraftTimeoutRef.current = null;
+    }, 400);
+  };
+
+  const showAttemptLockNotice = (method: 'typed' | 'handwritten') => {
+    if (lockNoticeTimeoutRef.current) {
+      window.clearTimeout(lockNoticeTimeoutRef.current);
+    }
+    setLockNotice(method);
+    lockNoticeTimeoutRef.current = window.setTimeout(() => {
+      setLockNotice(null);
+      lockNoticeTimeoutRef.current = null;
+    }, 5000);
+  };
+
+  const applyDraftSnapshot = (
+    draftAnswers: Record<string, any>,
+    remainingTime: number | null,
+    submissionMethod: 'typed' | 'handwritten' | null,
+  ) => {
+    answersRef.current = draftAnswers;
+    timeLeftRef.current = remainingTime;
+    attemptMethodRef.current = submissionMethod;
+    setAnswers(draftAnswers);
+    setTimeLeft(remainingTime);
+    setAttemptMethod(submissionMethod);
+  };
 
   useEffect(() => {
     answersRef.current = answers;
@@ -80,25 +227,16 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   }, [timeLeft]);
 
   useEffect(() => {
-    tabSwitchCountRef.current = tabSwitchCount;
-  }, [tabSwitchCount]);
-
-  useEffect(() => {
     uploadedNotesDriveIdRef.current = uploadedNotesDriveId;
     if (uploadedNotesDriveId && !attemptMethod) {
+      attemptMethodRef.current = 'handwritten';
       setAttemptMethod('handwritten');
     }
   }, [uploadedNotesDriveId, attemptMethod]);
 
   useEffect(() => {
-    if (!attemptMethod && Object.keys(answers).length > 0) {
-      console.log(
-        '[LOCK DEBUG] useEffect setting typed, answers keys:',
-        Object.keys(answers).length,
-      );
-      setAttemptMethod('typed');
-    }
-  }, [answers, attemptMethod]);
+    attemptMethodRef.current = attemptMethod;
+  }, [attemptMethod]);
 
   const isReportComponent = (type: string) => {
     const reportTypes = [
@@ -136,6 +274,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     if (!activeAssessment || !user) return;
 
     setIsSubmitting(true);
+    setSubmissionPhase('preparing');
 
     if (timerRef.current) {
       clearInterval(timerRef.current);
@@ -153,9 +292,8 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     const nextAttempt = currentAttempts + 1;
     const latestAnswers = answersRef.current;
     const latestTimeLeft = timeLeftRef.current;
-    const latestTabSwitchCount = tabSwitchCountRef.current;
     const latestNotesDriveId = uploadedNotesDriveIdRef.current;
-    const answersWithMeta = { ...latestAnswers, _tabSwitchViolations: latestTabSwitchCount };
+    const latestAttemptMethod = attemptMethodRef.current || attemptMethod;
 
     // --- Generate typed-answers PDF + JSON backup (best-effort: never blocks submission) ---
     let typedAnswersDriveId: string | undefined = undefined;
@@ -165,9 +303,10 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     if (
       currentActiveQuestions.length > 0 &&
       settings?.googleAppsScriptUrl &&
-      attemptMethod !== 'handwritten'
+      latestAttemptMethod !== 'handwritten'
     ) {
       try {
+        setSubmissionPhase('syncing_pdf');
         const typedCategory = 'Submissions';
         const course = courses.find((c) => c.id === activeAssessment.courseId);
         const courseFaculty = faculty.find((f) => f.id === course?.facultyId);
@@ -185,6 +324,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
         const doc = new jsPDF();
         const pageWidth = doc.internal.pageSize.getWidth();
+        const pageHeight = doc.internal.pageSize.getHeight();
         const margin = 20;
         // Use centralized header
         let y = renderPdfHeader(doc, activeAssessment.type, settings, {
@@ -265,7 +405,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
               }
               y += 2;
             }
-            if (hasCorrect) {
+            if (hasCorrectAnswers) {
               const earned = studentAnswer === q.correctAnswer ? (q.marks ?? 0) : 0;
               autoGradedTotal += earned;
               autoGradedMax += q.marks ?? 0;
@@ -364,9 +504,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
         // This preserves the answers for the faculty grader even after Firestore strips them.
         if (typedAnswersDriveId && course) {
           try {
-            const jsonBlob = new Blob([JSON.stringify(latestAnswers)], {
-              type: 'application/json',
-            });
+            setSubmissionPhase('syncing_json');
             const jsonFileName =
               `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course.code || ''}_Answers`
                 .replace(/[^a-z0-9._-]/gi, '_')
@@ -381,8 +519,8 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
             if (import.meta.env.DEV) {
               console.log('[DriveSync] JSON Backup Path:', jsonPath);
             }
-            const jsonId = await syncFileWithRetry(
-              jsonBlob,
+            const jsonId = await syncJsonFileWithVerification(
+              latestAnswers,
               jsonFileName,
               jsonPath,
               settings.googleAppsScriptUrl,
@@ -400,22 +538,26 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     }
 
     try {
+      setSubmissionPhase('finalizing');
       await onAttemptExam(
         examState,
         user.id,
-        answersWithMeta,
+        latestAnswers,
         typedAnswersDriveId,
         latestTimeLeft !== null ? latestTimeLeft : undefined,
         nextAttempt,
         latestNotesDriveId || undefined,
-        attemptMethod || undefined,
+        latestAttemptMethod || undefined,
         answersJsonDriveId,
       );
       await clearExamAttempt(examState, user.id);
+      clearLocalDraftBackupForCurrentExam();
+      setSubmissionPhase('done');
       setExamState(null);
       toastSuccess('Submission recorded successfully.');
     } catch {
       setIsSubmitting(false);
+      setSubmissionPhase('preparing');
       toastError('Unable to finalize your submission. Please try again.');
     }
   };
@@ -429,6 +571,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     timerRef.current = setInterval(() => {
       setTimeLeft((prev) => {
         const tick = evaluateTimerTick(prev);
+        timeLeftRef.current = tick.nextTimeLeft;
 
         if (tick.shouldFinish) {
           if (timerRef.current) {
@@ -449,6 +592,12 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     }, 1000);
   };
 
+  const ensureTimerStarted = () => {
+    if (timerRef.current) return;
+    if (typeof timeLeftRef.current !== 'number' || timeLeftRef.current <= 0) return;
+    startTimerCountdown();
+  };
+
   const handleNotesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []) as File[];
     if (files.length === 0 || !settings?.googleAppsScriptUrl || !user || !activeAssessment) return;
@@ -461,7 +610,10 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
     setNotesUploadError(null);
     setIsUploadingNotes(true);
+    attemptMethodRef.current = 'handwritten';
     setAttemptMethod('handwritten');
+    showAttemptLockNotice('handwritten');
+    scheduleLocalDraftBackup();
 
     try {
       const course = courses.find((c) => c.id === activeAssessment.courseId);
@@ -728,6 +880,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       );
 
       if (driveId) {
+        uploadedNotesDriveIdRef.current = driveId;
         setUploadedNotesDriveId(driveId);
         setUploadedNotesName(files.length > 1 ? `${files.length} Files Merged` : files[0].name);
       }
@@ -743,14 +896,53 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
     const limit = activeAssessment.timeLimit ? parseInt(activeAssessment.timeLimit.toString()) : 0;
     const defaultSeconds = limit > 0 ? limit * 60 : null;
-    const savedAnswers = resumeAttempt?.draftAnswers || {};
-    const savedTime =
-      typeof resumeAttempt?.remainingTime === 'number'
-        ? resumeAttempt.remainingTime
-        : defaultSeconds;
+    const attemptKey = `${activeAssessment.id}_${user.id}`;
+    const storageKey = getExamDraftStorageKey(user.id, activeAssessment.id);
+    const localDraft = readExamDraftBackup(storageKey);
+    const serverDraft = resumeAttempt
+      ? {
+          draftAnswers: resumeAttempt.draftAnswers || {},
+          remainingTime:
+            typeof resumeAttempt.remainingTime === 'number'
+              ? resumeAttempt.remainingTime
+              : defaultSeconds,
+          submissionMethod: resumeAttempt.submissionMethod || null,
+          lastSavedAt: Number(resumeAttempt.lastSavedAt || 0),
+        }
+      : null;
 
-    setAnswers(savedAnswers);
-    setTimeLeft(savedTime);
+    const shouldHydrateFreshSession = hydratedAttemptKeyRef.current !== attemptKey;
+    const canHydrateLateServerDraft =
+      hydratedAttemptKeyRef.current === attemptKey &&
+      Boolean(serverDraft) &&
+      !attemptMethodRef.current &&
+      !uploadedNotesDriveIdRef.current &&
+      Object.keys(answersRef.current || {}).length === 0;
+
+    if (!shouldHydrateFreshSession && !canHydrateLateServerDraft) return;
+
+    const preferredDraft =
+      localDraft && (!serverDraft || localDraft.lastSavedAt >= serverDraft.lastSavedAt)
+        ? localDraft
+        : serverDraft;
+    const savedAnswers = preferredDraft?.draftAnswers || {};
+    const savedTime =
+      typeof preferredDraft?.remainingTime === 'number'
+        ? preferredDraft.remainingTime
+        : defaultSeconds;
+    const savedMethod = preferredDraft?.submissionMethod || null;
+
+    if (serverDraft && (!localDraft || serverDraft.lastSavedAt >= localDraft.lastSavedAt)) {
+      const serverIsFreshReset =
+        Object.keys(serverDraft.draftAnswers || {}).length === 0 && !serverDraft.submissionMethod;
+      if (serverIsFreshReset) {
+        clearExamDraftBackup(storageKey);
+      }
+    }
+
+    uploadedNotesDriveIdRef.current = resumeAttempt?.notesDriveFileId || null;
+    setUploadedNotesDriveId(resumeAttempt?.notesDriveFileId || null);
+    applyDraftSnapshot(savedAnswers, savedTime, savedMethod);
 
     const shouldResumeRunningTimer =
       typeof savedTime === 'number' && limit > 0 && savedTime < limit * 60 && savedTime > 0;
@@ -761,14 +953,15 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       setIsTimerRunning(false);
     }
 
-    if (!resumeAttempt && !hasInitializedAttemptRef.current) {
+    if (!resumeAttempt && (!hasInitializedAttemptRef.current || shouldHydrateFreshSession)) {
       startExamAttempt(activeAssessment.id, user.id, defaultSeconds ?? undefined);
       hasInitializedAttemptRef.current = true;
     }
 
-    autosaveSignatureRef.current = '';
+    hydratedAttemptKeyRef.current = attemptKey;
+    autosaveSignatureRef.current = `${JSON.stringify(savedAnswers)}::${savedTime ?? 'null'}::${savedMethod ?? 'null'}`;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeAssessment?.id, user?.id]);
+  }, [activeAssessment?.id, resumeAttempt, user?.id]);
 
   useEffect(() => {
     if (!activeAssessment || !user?.id) return;
@@ -780,23 +973,29 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       // NOTE: Callers must update answersRef/timeLeftRef whenever answers/timeLeft change.
       if (!answersRef.current) return;
       if (typeof timeLeftRef.current === 'undefined') return;
-      const signature = `${JSON.stringify(answersRef.current)}::${timeLeftRef.current ?? 'null'}`;
+      const signature = `${JSON.stringify(answersRef.current)}::${timeLeftRef.current ?? 'null'}::${attemptMethodRef.current ?? 'null'}`;
       if (signature === autosaveSignatureRef.current) return;
       autosaveSignatureRef.current = signature;
-      saveExamAttemptDraft(
+      void saveExamAttemptDraft(
         activeAssessment.id,
         user.id,
         answersRef.current,
         timeLeftRef.current ?? undefined,
-        attemptMethod ?? undefined,
+        attemptMethodRef.current ?? undefined,
       );
     };
 
     const interval = setInterval(persistDraft, 60000);
 
-    const handleBeforeUnload = () => persistDraft();
+    const handleBeforeUnload = () => {
+      persistLocalDraftBackup();
+      persistDraft();
+    };
     const handleVisibilitySave = () => {
-      if (document.hidden) persistDraft();
+      if (document.hidden) {
+        persistLocalDraftBackup();
+        persistDraft();
+      }
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -810,25 +1009,9 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       document.removeEventListener('visibilitychange', handleVisibilitySave);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeAssessment?.id, user?.id, saveExamAttemptDraft, activeAssessment, attemptMethod]);
+  }, [activeAssessment?.id, user?.id, saveExamAttemptDraft, activeAssessment]);
 
   useEffect(() => {
-    const handleVisibilityChange = () => {
-      const isMob = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-      if (document.hidden && examState && !isMob) {
-        setTabSwitchCount((prev) => {
-          const next = prev + 1;
-          if (next <= 2) {
-            toastInfo(`Tab switch detected (${next}/2 grace). Please stay on the exam page.`);
-          } else {
-            toastError(
-              'Repeated tab switching detected. Your activity will be flagged for review.',
-            );
-          }
-          return next;
-        });
-      }
-    };
     const handlePaste = (e: ClipboardEvent) => {
       if (examState) {
         if (activeAssessment && isReportComponent(activeAssessment.type)) return;
@@ -837,7 +1020,6 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
     document.addEventListener('paste', handlePaste);
 
     if (
@@ -865,12 +1047,72 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     }
 
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
       document.removeEventListener('paste', handlePaste);
-      if (timerRef.current) clearInterval(timerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [examState, activeAssessment, questions, settings]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      if (lockNoticeTimeoutRef.current) {
+        window.clearTimeout(lockNoticeTimeoutRef.current);
+        lockNoticeTimeoutRef.current = null;
+      }
+      clearScheduledLocalDraftWrite();
+    };
+  }, []);
+
+  useEffect(() => {
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      if (!infoPopoverRef.current) return;
+      const target = event.target as Node | null;
+      if (target && infoPopoverRef.current.contains(target)) return;
+      setIsInfoOpen(false);
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsInfoOpen(false);
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isMobile) return;
+
+    const updateHeaderOffset = () => {
+      const nextHeight = headerRef.current?.offsetHeight || 0;
+      if (nextHeight > 0) {
+        setMobileHeaderOffset(nextHeight + 12);
+      }
+    };
+
+    updateHeaderOffset();
+    window.addEventListener('resize', updateHeaderOffset);
+
+    return () => {
+      window.removeEventListener('resize', updateHeaderOffset);
+    };
+  }, [
+    isMobile,
+    attemptMethod,
+    isUploadingNotes,
+    isInfoOpen,
+    timeLeft,
+    activeAssessment?.allowNotesUpload,
+  ]);
 
   if (!activeAssessment) return null;
 
@@ -884,220 +1126,317 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
   return (
     <div
-      className={`min-h-screen p-4 md:p-8 font-display transition-colors duration-300 ${isDarkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'}`}
+      className={`min-h-screen font-display transition-colors duration-300 ${isDarkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'}`}
     >
       {showTimerWarning && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[999] animate-in slide-in-from-top duration-300">
-          <div className="flex items-center gap-3 px-6 py-4 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-2xl shadow-2xl shadow-amber-500/30">
+        <div className="fixed top-16 left-1/2 z-[999] -translate-x-1/2 animate-in slide-in-from-top duration-300">
+          <div className="flex items-center gap-3 border border-amber-400/40 bg-amber-500 px-4 py-3 text-white">
             <span className="material-symbols-outlined animate-bounce">timer</span>
             <div>
-              <p className="font-bold text-sm">1 Minute Remaining!</p>
+              <p className="text-xs font-bold">1 Minute Remaining!</p>
               <p className="text-xs text-white/80">Please wrap up your answers and submit.</p>
             </div>
           </div>
         </div>
       )}
 
-      <div
-        className={`w-full max-w-[98%] mx-auto p-6 md:p-14 rounded-[2.5rem] md:rounded-[3.5rem] border shadow-2xl transition-all duration-500 ${isDarkMode ? 'bg-slate-900 border-primary/10' : 'bg-white border-primary/20'}`}
-      >
-        {/* MUTUAL EXCLUSIVITY WARNING BANNER */}
-        {attemptMethod && (
+      {lockNotice && (
+        <div className="fixed top-28 left-1/2 z-[998] -translate-x-1/2 animate-in fade-in slide-in-from-top duration-300">
           <div
-            className={`mb-8 p-4 rounded-2xl border flex items-center gap-4 animate-in fade-in slide-in-from-top-4 duration-500
-            ${attemptMethod === 'typed' ? 'bg-blue-500/10 border-blue-500/20 text-blue-400' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'}`}
+            className={`border px-4 py-3 text-xs font-semibold ${lockNotice === 'typed' ? 'border-blue-500/30 bg-blue-500 text-white' : 'border-emerald-500/30 bg-emerald-500 text-white'}`}
           >
-            <span className="material-symbols-outlined shrink-0">
-              {attemptMethod === 'typed' ? 'edit_note' : 'attachment'}
-            </span>
-            <div className="flex-1">
-              <p className="text-sm font-bold uppercase tracking-wider mb-0.5">
-                {attemptMethod === 'typed'
-                  ? 'Manual Typing Mode Active'
-                  : 'Notes Upload Mode Active'}
-              </p>
-              <p className="text-[11px] opacity-80 leading-relaxed font-medium">
-                {attemptMethod === 'typed'
-                  ? 'You have started typing your answers. Handwritten notes upload is now locked for this attempt.'
-                  : 'You have uploaded handwritten notes. Manual typing is now locked for this attempt.'}
+            {lockNotice === 'typed'
+              ? 'Manual typing selected. Handwritten notes upload is now locked for this attempt.'
+              : 'Handwritten notes upload selected. Manual typing is now locked for this attempt.'}
+          </div>
+        </div>
+      )}
+
+      <div
+        ref={headerRef}
+        className={`z-40 border-b backdrop-blur ${isMobile ? 'fixed inset-x-0 top-0' : 'sticky top-0'} ${isDarkMode ? 'border-slate-800 bg-slate-950/95' : 'border-slate-300 bg-slate-100/95'}`}
+        style={isMobile ? { width: '100vw', maxWidth: '100vw' } : undefined}
+      >
+        <div className={`w-full px-4 py-3 md:mx-auto md:max-w-6xl md:px-6 ${isMobile ? '' : ''}`}>
+          <div className="flex items-start justify-between gap-3 md:hidden">
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-base font-bold">{activeAssessment.title}</h1>
+              <p
+                className={`text-[10px] uppercase tracking-wide ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
+              >
+                {activeAssessment.type}
               </p>
             </div>
-          </div>
-        )}
-        <div
-          className={`flex flex-col md:flex-row items-center justify-between mb-10 border-b pb-8 gap-6 ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}
-        >
-          <div className="w-full md:w-1/3 flex flex-col md:items-start gap-1">
-            <div className="flex items-center gap-4">
-              <h1 className="text-2xl md:text-3xl font-black tracking-tight leading-tight truncate">
-                {activeAssessment.title}
-              </h1>
-              {tabSwitchCount > 0 && (
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-500/10 border border-red-500/20 text-red-500 shrink-0">
-                  <span className="material-symbols-outlined text-sm">flag</span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider">
-                    Activity Flag
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="w-full md:flex-1 flex flex-col md:flex-row items-center md:justify-center gap-3 order-3 md:order-2 mt-2 md:mt-0">
-            {activeAssessment.allowNotesUpload && (
-              <>
-                {attemptMethod === 'typed'
-                  ? (() => {
-                      console.log(
-                        '[LOCK DEBUG] Rendering LOCKED upload div. attemptMethod:',
-                        attemptMethod,
-                      );
-                      return (
-                        <div
-                          className={`flex items-center justify-center gap-3 border-2 transition-all shadow-lg shrink-0
-                    ${isMobile ? 'w-full py-4 rounded-2xl' : 'px-6 py-2.5 rounded-2xl h-[52px]'}
-                    border-slate-700 bg-slate-800/50 text-slate-500 cursor-not-allowed opacity-50 select-none`}
-                        >
-                          <span className="material-symbols-outlined text-lg">lock</span>
-                          <span className="text-[11px] font-semibold uppercase tracking-wide">
-                            Upload Locked
-                          </span>
-                        </div>
-                      );
-                    })()
-                  : (() => {
-                      console.log(
-                        '[LOCK DEBUG] Rendering ACTIVE upload label. attemptMethod:',
-                        attemptMethod,
-                      );
-                      return (
-                        <label
-                          className={`flex items-center justify-center gap-3 border-2 transition-all shadow-lg shrink-0
-                    ${isMobile ? 'w-full py-4 rounded-2xl' : 'px-6 py-2.5 rounded-2xl h-[52px]'}
-                    ${
-                      isUploadingNotes
-                        ? 'border-amber-300 bg-amber-50 text-amber-700 animate-pulse cursor-wait'
-                        : uploadedNotesDriveId
-                          ? 'border-emerald-500 bg-emerald-500 text-white cursor-pointer active:scale-95'
-                          : 'border-emerald-500 bg-emerald-500 text-white cursor-pointer active:scale-95'
-                    }`}
-                        >
-                          <span className="material-symbols-outlined text-lg">
-                            {isUploadingNotes ? 'hourglass_empty' : 'add_photo_alternate'}
-                          </span>
-                          <span className="text-[11px] font-semibold uppercase tracking-wide">
-                            {isUploadingNotes ? 'Uploading...' : 'Upload Notes'}
-                          </span>
-                          <input
-                            type="file"
-                            multiple
-                            accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tiff"
-                            className="hidden"
-                            disabled={isUploadingNotes}
-                            onChange={handleNotesUpload}
-                          />
-                        </label>
-                      );
-                    })()}
-                {!isMobile && (
-                  <div
-                    className={`text-[10px] max-w-[200px] leading-tight opacity-70 space-y-1.5 ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}
-                  >
-                    <p>Upload handwritten answers here before finalizing your submission.</p>
-                    <p className="font-bold text-amber-500">
-                      Formats: .pdf, .doc, .docx, .jpg, .png, .webp, .heic, .gif
-                    </p>
-                    <p className="font-bold text-amber-500">Max: 30MB per file.</p>
-                  </div>
-                )}
-                {isMobile && (
-                  <div
-                    className={`text-[10px] text-center w-full flex flex-col items-center gap-1.5 mt-2 ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}
-                  >
-                    <p className="opacity-70">* Upload handwritten answers here first.</p>
-                    <span className="font-bold text-[9px] uppercase tracking-wide text-amber-500 px-2 py-1 rounded bg-amber-500/10 border border-amber-500/20">
-                      Accepted: PDF, DOC, DOCX, JPG, PNG, WEBP &bull; Max: 30MB
-                    </span>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-
-          <div className="w-full md:w-1/3 flex justify-between md:justify-end order-2 md:order-3">
             {timeLeft !== null && (
               <div
-                className={`text-xl md:text-2xl font-black px-4 py-2 md:p-4 rounded-xl md:rounded-2xl flex items-center shadow-xl ${isDarkMode ? 'bg-primary/10 text-primary' : 'bg-primary/20 text-primary'}`}
+                className={`flex h-[50px] shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-bold ${isDarkMode ? 'border-primary/30 bg-slate-900 text-primary' : 'border-primary/30 bg-white text-primary'}`}
               >
-                <span className="material-symbols-outlined mr-2">timer</span>
+                <span className="material-symbols-outlined text-[16px]">timer</span>
                 {formatTime(timeLeft)}
               </div>
             )}
           </div>
+
+          {isMobile && activeAssessment.allowNotesUpload && (
+            <div className="mt-3 flex items-center justify-center gap-3">
+              <div ref={infoPopoverRef} className="relative flex shrink-0 items-center">
+                <button
+                  type="button"
+                  aria-label="Upload notes help"
+                  aria-expanded={isInfoOpen}
+                  onClick={() => setIsInfoOpen((prev) => !prev)}
+                  className={`flex h-9 w-9 items-center justify-center rounded-full border text-[12px] transition-colors ${isDarkMode ? 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500' : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400'}`}
+                >
+                  <span className="material-symbols-outlined text-[16px]">info</span>
+                </button>
+                {isInfoOpen && (
+                  <div
+                    className={`absolute left-1/2 top-full z-20 mt-2 w-64 -translate-x-1/2 rounded-xl border px-3 py-2 text-[10px] leading-relaxed shadow-lg ${isDarkMode ? 'border-slate-700 bg-slate-900 text-slate-200' : 'border-slate-300 bg-white text-slate-700'}`}
+                  >
+                    Upload handwritten answers here before finalizing your submission. Accepted:
+                    PDF, DOC, DOCX, JPG, PNG, WEBP, HEIC, GIF. Max: 30MB per file.
+                  </div>
+                )}
+              </div>
+              {attemptMethod === 'typed' ? (
+                <div className="flex h-[52px] min-w-[180px] shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-400 bg-amber-500/15 px-4 text-amber-500 select-none">
+                  <span className="material-symbols-outlined text-[18px]">lock</span>
+                  <span className="text-[11px] font-semibold uppercase tracking-wide">
+                    Upload Locked
+                  </span>
+                </div>
+              ) : (
+                <label
+                  className={`flex h-[52px] min-w-[180px] shrink-0 items-center justify-center gap-2 rounded-xl border px-4 transition-all ${
+                    isUploadingNotes
+                      ? 'border-amber-300 bg-amber-50 text-amber-700 animate-pulse cursor-wait'
+                      : 'border-emerald-500 bg-emerald-500 text-white cursor-pointer active:scale-95'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[18px]">
+                    {isUploadingNotes ? 'hourglass_empty' : 'add_photo_alternate'}
+                  </span>
+                  <span className="text-[11px] font-semibold uppercase tracking-wide">
+                    {isUploadingNotes ? 'Uploading...' : 'Upload Notes'}
+                  </span>
+                  <input
+                    type="file"
+                    multiple
+                    accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tiff"
+                    className="hidden"
+                    disabled={isUploadingNotes}
+                    onChange={handleNotesUpload}
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
+          <div className="hidden md:flex md:items-center md:justify-between md:gap-4">
+            <div className="min-w-0 md:max-w-[26%] lg:max-w-[30%]">
+              <h1 className="truncate text-base font-bold md:text-lg">{activeAssessment.title}</h1>
+              <p
+                className={`text-[10px] uppercase tracking-wide ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
+              >
+                {activeAssessment.type}
+              </p>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center justify-center gap-2 md:flex-nowrap md:flex-1 md:justify-center md:gap-2">
+              {activeAssessment.allowNotesUpload && (
+                <>
+                  <div ref={infoPopoverRef} className="relative flex shrink-0 items-center">
+                    <button
+                      type="button"
+                      aria-label="Upload notes help"
+                      aria-expanded={isInfoOpen}
+                      onClick={() => setIsInfoOpen((prev) => !prev)}
+                      className={`flex h-[32px] w-[32px] items-center justify-center rounded-full border text-[12px] transition-colors ${isDarkMode ? 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500' : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400'}`}
+                    >
+                      <span className="material-symbols-outlined text-[14px]">info</span>
+                    </button>
+                    {isInfoOpen && (
+                      <div
+                        className={`absolute left-1/2 top-full z-20 mt-2 w-64 -translate-x-1/2 rounded-xl border px-3 py-2 text-[10px] leading-relaxed shadow-lg ${isDarkMode ? 'border-slate-700 bg-slate-900 text-slate-200' : 'border-slate-300 bg-white text-slate-700'}`}
+                      >
+                        Upload handwritten answers here before finalizing your submission. Accepted:
+                        PDF, DOC, DOCX, JPG, PNG, WEBP, HEIC, GIF. Max: 30MB per file.
+                      </div>
+                    )}
+                  </div>
+                  {attemptMethod === 'typed' ? (
+                    <div className="flex h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-400 bg-amber-500/15 px-3 text-amber-500 select-none">
+                      <span className="material-symbols-outlined text-base">lock</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wide">
+                        Upload Locked
+                      </span>
+                    </div>
+                  ) : (
+                    <label
+                      className={`flex h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3 transition-all ${
+                        isUploadingNotes
+                          ? 'border-amber-300 bg-amber-50 text-amber-700 animate-pulse cursor-wait'
+                          : 'border-emerald-500 bg-emerald-500 text-white cursor-pointer active:scale-95'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-base">
+                        {isUploadingNotes ? 'hourglass_empty' : 'add_photo_alternate'}
+                      </span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wide">
+                        {isUploadingNotes ? 'Uploading...' : 'Upload Notes'}
+                      </span>
+                      <input
+                        type="file"
+                        multiple
+                        accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tiff"
+                        className="hidden"
+                        disabled={isUploadingNotes}
+                        onChange={handleNotesUpload}
+                      />
+                    </label>
+                  )}
+                </>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center justify-center gap-2 md:justify-end">
+              {timeLeft !== null && (
+                <div
+                  className={`flex h-[48px] shrink-0 items-center gap-2 rounded-xl border px-3 text-sm font-bold ${isDarkMode ? 'border-primary/30 bg-slate-900 text-primary' : 'border-primary/30 bg-white text-primary'}`}
+                >
+                  <span className="material-symbols-outlined text-[15px]">timer</span>
+                  {formatTime(timeLeft)}
+                </div>
+              )}
+              <button
+                onClick={() => setShowSubmitConfirm(true)}
+                disabled={isUploadingNotes}
+                className={`h-[50px] shrink-0 rounded-xl border px-5 text-[11px] font-semibold uppercase tracking-wide transition-colors ${isUploadingNotes ? 'cursor-not-allowed border-slate-400 text-slate-400' : 'border-primary bg-primary text-slate-950'}`}
+              >
+                {isUploadingNotes ? 'Upload in Progress...' : 'Finalize & Submit'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={onToggleTheme}
+        aria-label={isDarkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+        className={`fixed bottom-4 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border transition-colors ${isDarkMode ? 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500' : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'}`}
+      >
+        <span className="material-symbols-outlined text-[18px]">
+          {isDarkMode ? 'light_mode' : 'dark_mode'}
+        </span>
+      </button>
+
+      {isMobile && (
+        <button
+          onClick={() => setShowSubmitConfirm(true)}
+          disabled={isUploadingNotes}
+          className={`fixed bottom-4 left-1/2 z-30 flex min-h-[54px] w-[min(248px,calc(100vw-7rem))] -translate-x-1/2 items-center justify-center rounded-2xl border px-6 py-3 text-center text-[13px] font-semibold uppercase tracking-wide transition-colors ${isUploadingNotes ? 'cursor-not-allowed border-slate-400 text-slate-400' : 'border-primary bg-primary text-slate-950'}`}
+        >
+          {isUploadingNotes ? 'Upload in Progress...' : 'Finalize & Submit'}
+        </button>
+      )}
+
+      <div
+        className={`mx-auto w-full max-w-6xl px-4 py-8 md:px-6 md:py-10 ${isMobile ? 'pb-24 pt-[124px]' : ''}`}
+        style={isMobile ? { paddingTop: mobileHeaderOffset } : undefined}
+      >
+        <div
+          className={`mb-6 flex flex-col gap-4 border-b pb-5 md:flex-row md:items-start md:justify-between ${isDarkMode ? 'border-slate-800' : 'border-slate-300'}`}
+        >
+          <div className="w-full md:w-1/3">
+            <h2
+              className={`text-[11px] font-semibold uppercase tracking-wide ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
+            >
+              Attempt Workspace
+            </h2>
+          </div>
         </div>
 
         {fetchingExamQuestions ? (
-          <div className="py-32 flex flex-col items-center justify-center">
-            <div className="size-16 border-4 border-primary border-t-transparent rounded-full animate-spin mb-8"></div>
-            <p className="font-black text-slate-400 uppercase tracking-[0.3em] text-xs">
+          <div className="flex flex-col items-center justify-center py-20">
+            <div className="mb-8 size-16 animate-spin rounded-full border-4 border-primary border-t-transparent"></div>
+            <p className="text-xs font-black uppercase tracking-[0.3em] text-slate-400">
               Securing Question Paper...
             </p>
           </div>
         ) : (
-          <div className="space-y-12 md:space-y-16">
+          <div className="space-y-8 md:space-y-10">
             {activeQuestions.map((q, idx) => (
-              <div key={q.id} className="space-y-6">
-                <div className="flex items-start gap-4">
+              <div
+                key={q.id}
+                className={`space-y-4 border-b pb-6 ${isDarkMode ? 'border-slate-800' : 'border-slate-300'}`}
+              >
+                <div className="flex items-start gap-3">
                   <div
-                    className={`size-8 rounded-lg ${isDarkMode ? 'bg-primary/20 text-primary' : 'bg-primary text-slate-900'} flex items-center justify-center font-black text-xs shrink-0`}
+                    className={`flex h-6 min-w-6 items-center justify-center border text-[11px] font-bold ${isDarkMode ? 'border-primary/30 text-primary' : 'border-primary/30 text-primary'}`}
                   >
                     {idx + 1}
                   </div>
-                  <div className="flex-1 space-y-4">
-                    <h3 className="text-lg md:text-2xl font-black leading-snug">
+                  <div className="flex-1 space-y-2">
+                    <h3 className="text-sm font-semibold leading-6 md:text-base">
                       {renderTextWithLinks(q.text)}
                     </h3>
                   </div>
                 </div>
                 {q.type === 'mcq' && q.options ? (
-                  <div className="space-y-3">
+                  <div className="space-y-2">
                     {q.options.map((opt, optIdx) =>
                       attemptMethod === 'handwritten' ? (
                         <div
                           key={optIdx}
-                          className="flex items-center gap-4 p-4 rounded-xl border-2 border-slate-800 bg-slate-900 opacity-40 grayscale cursor-not-allowed select-none"
+                          className={`flex items-center gap-3 border px-3 py-2 opacity-40 grayscale cursor-not-allowed select-none ${isDarkMode ? 'border-slate-800 bg-slate-900' : 'border-slate-300 bg-slate-200'}`}
                         >
-                          <span className="font-bold">{opt}</span>
+                          <span className="text-sm font-medium">{opt}</span>
                         </div>
                       ) : (
                         <label
                           key={optIdx}
-                          className={`flex items-center gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                          className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 transition-colors ${
                             answers[q.id] === opt
-                              ? 'border-primary bg-primary/20'
-                              : 'border-slate-800 bg-slate-900 hover:border-slate-700'
+                              ? 'border-primary bg-primary/10'
+                              : isDarkMode
+                                ? 'border-slate-800 bg-slate-900 hover:border-slate-700'
+                                : 'border-slate-300 bg-white hover:border-slate-400'
                           }`}
                         >
                           <input
                             type="radio"
                             checked={answers[q.id] === opt}
                             onChange={() => {
-                              if (!isTimerRunning && timeLeft) startTimerCountdown();
-                              if (!attemptMethod) setAttemptMethod('typed');
-                              setAnswers({ ...answers, [q.id]: opt });
+                              ensureTimerStarted();
+                              if (attemptMethodRef.current !== 'typed') {
+                                attemptMethodRef.current = 'typed';
+                                setAttemptMethod('typed');
+                                showAttemptLockNotice('typed');
+                              }
+                              answersRef.current = { ...answersRef.current, [q.id]: opt };
+                              setAnswers((prev) => ({ ...prev, [q.id]: opt }));
+                              scheduleLocalDraftBackup();
                             }}
                             className="hidden"
                           />
-                          <span className="font-bold">{opt}</span>
+                          <span className="text-sm font-medium">{opt}</span>
                         </label>
                       ),
                     )}
                   </div>
                 ) : (
                   <textarea
-                    className={`w-full p-5 md:p-10 rounded-[1.5rem] md:rounded-[2rem] border-2 outline-none font-bold text-lg bg-slate-900 border-slate-800 text-slate-200 focus:border-primary transition-all
-                      ${attemptMethod === 'handwritten' ? 'opacity-40 grayscale cursor-not-allowed border-slate-800' : 'hover:border-slate-700'}`}
-                    rows={6}
+                    className={`w-full rounded-xl border px-3 py-3 text-sm leading-6 outline-none transition-colors ${
+                      isDarkMode
+                        ? 'border-slate-800 bg-slate-950 text-slate-200 focus:border-primary'
+                        : 'border-slate-300 bg-white text-slate-900 focus:border-primary'
+                    } ${
+                      attemptMethod === 'handwritten'
+                        ? 'cursor-not-allowed border-slate-800 opacity-40 grayscale'
+                        : isDarkMode
+                          ? 'hover:border-slate-700'
+                          : 'hover:border-slate-400'
+                    }`}
+                    rows={5}
                     placeholder={
                       attemptMethod === 'handwritten'
                         ? 'Manual typing is locked because you uploaded notes.'
@@ -1106,9 +1445,15 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                     disabled={attemptMethod === 'handwritten'}
                     value={answers[q.id] || ''}
                     onChange={(e) => {
-                      if (!isTimerRunning && timeLeft) startTimerCountdown();
-                      if (!attemptMethod) setAttemptMethod('typed'); // immediate lock — no useEffect delay
-                      setAnswers({ ...answers, [q.id]: e.target.value });
+                      ensureTimerStarted();
+                      if (attemptMethodRef.current !== 'typed') {
+                        attemptMethodRef.current = 'typed';
+                        setAttemptMethod('typed');
+                        showAttemptLockNotice('typed');
+                      }
+                      answersRef.current = { ...answersRef.current, [q.id]: e.target.value };
+                      setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }));
+                      scheduleLocalDraftBackup();
                     }}
                   />
                 )}
@@ -1116,23 +1461,13 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
             ))}
           </div>
         )}
-
-        <div className="mt-12 md:mt-20 pt-8 border-t flex flex-col items-center justify-center sticky bottom-4 z-40">
-          <button
-            onClick={() => setShowSubmitConfirm(true)}
-            disabled={isUploadingNotes}
-            className="bg-primary text-slate-950 px-12 py-6 rounded-[1.5rem] font-semibold uppercase tracking-wide shadow-2xl hover:scale-[1.02] hover:shadow-primary/30 transition-all"
-          >
-            {isUploadingNotes ? 'Upload in Progress...' : 'Finalize & Submit'}
-          </button>
-        </div>
       </div>
 
       {showSubmitConfirm && (
         <div className="fixed inset-0 z-[5000] flex items-center justify-center p-4 bg-[#0a0f1c]/80 backdrop-blur-sm">
-          <div className="relative w-full md:w-auto max-w-[95vw] p-8 md:p-10 rounded-[2rem] shadow-2xl bg-[#131b2c] border border-white/5">
+          <div className="relative w-full max-w-[32rem] border border-white/5 bg-[#131b2c] p-6 md:p-8">
             <div className="flex flex-col items-center text-center gap-4">
-              <div className="size-16 rounded-full bg-[#1e2332] flex items-center justify-center mb-1 shrink-0">
+              <div className="mb-1 flex size-14 shrink-0 items-center justify-center border border-white/10 bg-[#1e2332]">
                 {isSubmitting ? (
                   <div className="size-8 border-4 border-[#34d399] border-t-transparent rounded-full animate-spin"></div>
                 ) : (
@@ -1145,9 +1480,20 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                 {isSubmitting ? 'Submitting…' : 'Finalize Submission?'}
               </h3>
               {isSubmitting ? (
-                <p className="text-[#9ca3af] text-sm md:text-base font-medium px-4">
-                  Generating your answer document and uploading to Drive. Please wait…
-                </p>
+                <div className="w-full space-y-3 px-4">
+                  <p className="text-[#9ca3af] text-sm md:text-base font-medium">
+                    {currentSubmissionPhase.label}
+                  </p>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-[#34d399] transition-all duration-500"
+                      style={{ width: `${currentSubmissionPhase.progress}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] uppercase tracking-wide text-slate-400">
+                    Please keep this window open until submission completes.
+                  </p>
+                </div>
               ) : (
                 <p className="text-[#9ca3af] text-sm md:text-base font-medium md:whitespace-nowrap px-4">
                   Warning: After submitting, you{' '}
@@ -1162,7 +1508,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                     if (!isSubmitting) setShowSubmitConfirm(false);
                   }}
                   disabled={isSubmitting}
-                  className="flex-1 py-5 px-6 rounded-[1rem] font-bold text-[13px] uppercase tracking-wide transition-colors bg-[#232a3b] text-slate-300 hover:bg-[#2d364b] hover:text-white whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="flex-1 border border-slate-600 bg-[#232a3b] px-5 py-4 text-[12px] font-bold uppercase tracking-wide text-slate-300 transition-colors hover:bg-[#2d364b] hover:text-white whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   Cancel
                 </button>
@@ -1172,7 +1518,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                     handleFinishExam();
                   }}
                   disabled={isUploadingNotes || isSubmitting}
-                  className={`flex-1 py-5 px-6 rounded-[1rem] font-bold text-[13px] uppercase tracking-wide transition-all flex items-center justify-center gap-2 whitespace-nowrap ${isUploadingNotes || isSubmitting ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-[#34d399] text-slate-950 hover:brightness-110 shadow-[0_0_20px_rgba(52,211,153,0.3)] hover:shadow-[0_0_25px_rgba(52,211,153,0.4)]'}`}
+                  className={`flex-1 flex items-center justify-center gap-2 whitespace-nowrap border px-5 py-4 text-[12px] font-bold uppercase tracking-wide transition-colors ${isUploadingNotes || isSubmitting ? 'cursor-not-allowed border-slate-400 bg-slate-300 text-slate-500' : 'border-[#34d399] bg-[#34d399] text-slate-950 hover:brightness-110'}`}
                 >
                   {isSubmitting
                     ? 'Please wait…'

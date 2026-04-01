@@ -234,6 +234,32 @@ export const syncFileWithRetry = async (
   throw lastError || createDriveError('Drive sync failed after retries.', 'RETRY_EXHAUSTED', false);
 };
 
+export const syncJsonFileWithVerification = async (
+  content: unknown,
+  fileName: string,
+  path: string[],
+  scriptUrl: string,
+  existingFileId?: string,
+  options: SyncRetryOptions = {},
+): Promise<string> => {
+  const blob = new Blob([JSON.stringify(content, null, 2)], {
+    type: 'application/json',
+  });
+
+  const fileId = await syncFileWithRetry(blob, fileName, path, scriptUrl, existingFileId, options);
+  const verifiedContent = await getFileContent(fileId, scriptUrl);
+
+  if (typeof verifiedContent === 'undefined' || verifiedContent === null) {
+    throw createDriveError(
+      'JSON Drive verification failed after upload.',
+      'JSON_VERIFY_FAILED',
+      false,
+    );
+  }
+
+  return fileId;
+};
+
 /**
  * Retrieves file content from Google Drive via Apps Script
  */

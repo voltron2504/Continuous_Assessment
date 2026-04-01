@@ -13,6 +13,7 @@ import {
 } from '../../../shared/types/types';
 import {
   syncFileWithRetry,
+  syncJsonFileWithVerification,
   getFileContent,
   deleteFile,
 } from '../../../shared/services/googleDriveService';
@@ -46,7 +47,8 @@ interface StudentPortalProps {
     attemptCount?: number,
     notesDriveFileId?: string,
     submissionMethod?: 'typed' | 'handwritten',
-  ) => void;
+    answersJsonDriveId?: string,
+  ) => Promise<void>;
   onChangePassword: (newPass: string) => void;
   settings: UniversitySettings;
 }
@@ -139,43 +141,14 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   }, [examState]);
 
   useEffect(() => {
-    if (!examState) return;
-
-    const activeSubmission = submissions[`${examState}_${user.id}`];
-    const shouldRestore =
-      !!activeSubmission &&
-      ((activeSubmission.attempts ?? 0) === 0 || activeSubmission.status === 'in_progress');
-
-    if (shouldRestore) {
-      const restoredAnswers =
-        activeSubmission.answers && typeof activeSubmission.answers === 'object'
-          ? activeSubmission.answers
-          : {};
-      if (!hasLocalStateChangesRef.current) {
-        setAnswers(restoredAnswers);
-
-        setUploadedNotesDriveId(activeSubmission.notesDriveFileId || null);
-        setUploadedNotesName((activeSubmission as any).notesFileName || null);
-
-        if ((activeSubmission as any).submissionMethod) {
-          setAttemptMethod((activeSubmission as any).submissionMethod as any);
-        } else if (activeSubmission.notesDriveFileId) {
-          setAttemptMethod('handwritten');
-        } else if (Object.keys(restoredAnswers).length > 0) {
-          setAttemptMethod('typed');
-        } else {
-          setAttemptMethod(null);
-        }
-      }
-
-      if (typeof activeSubmission.remainingTime === 'number') {
-        setTimeLeft(activeSubmission.remainingTime);
-      }
-      return;
-    }
+    if (examState) return;
 
     setAnswers({});
-  }, [examState, submissions, user.id]);
+    setUploadedNotesDriveId(null);
+    setUploadedNotesName(null);
+    setAttemptMethod(null);
+    setTimeLeft(null);
+  }, [examState]);
 
   useEffect(() => {
     const segments = location.pathname.split('/').filter(Boolean);
@@ -459,25 +432,29 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
 
       // --- Generate and Sync Typed Answers PDF (Standardized with ExamInterface) ---
       let driveFileId: string | undefined = undefined;
+      let answersJsonDriveId: string | undefined = undefined;
       const latestAnswers = answersRef.current;
       const currentAttemptMethod = attemptMethodRef.current;
+      const subId = `${assessment.id}_${user.id}`;
+      const existingSub = submissions[subId];
+      const currentAttempts = existingSub?.attempts ?? 0;
+      const nextAttempt = currentAttempts + 1;
 
       if (
         currentAttemptMethod === 'typed' &&
         settings?.googleAppsScriptUrl &&
         Object.keys(latestAnswers).length > 0
       ) {
+        const course = courses.find((c) => c.id === assessment.courseId);
+        // Robust Faculty Lookup
+        let courseFaculty = faculty.find((f) => f.id === course?.facultyId);
+        if (!courseFaculty && course?.facultyId) {
+          courseFaculty = faculty.find((f) => f.name === course.facultyId);
+        }
+        const facultyName = courseFaculty?.name || 'Unknown Faculty';
+        const assessmentQuestions = (questions[assessment.id] || []) as Question[];
+
         try {
-          const course = courses.find((c) => c.id === assessment.courseId);
-          // Robust Faculty Lookup
-          let courseFaculty = faculty.find((f) => f.id === course?.facultyId);
-          if (!courseFaculty && course?.facultyId) {
-            courseFaculty = faculty.find((f) => f.name === course.facultyId);
-          }
-          const facultyName = courseFaculty?.name || 'Unknown Faculty';
-
-          const assessmentQuestions = (questions[assessment.id] || []) as Question[];
-
           if (import.meta.env.DEV) {
             console.log('[DriveSync] Starting typed submission sync from StudentPortal...', {
               facultyName,
@@ -486,16 +463,22 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
             });
           }
 
-          driveFileId = await syncSubmission(
-            course!,
-            assessment,
-            user,
-            { answers: latestAnswers } as Submission,
-            settings,
-            settings.googleAppsScriptUrl,
-            facultyName,
-            assessmentQuestions,
-          );
+          if (course) {
+            driveFileId = await syncSubmission(
+              course,
+              assessment,
+              user,
+              {
+                ...(existingSub || {}),
+                answers: latestAnswers,
+                driveFileId: existingSub?.driveFileId,
+              } as Submission,
+              settings,
+              settings.googleAppsScriptUrl,
+              facultyName,
+              assessmentQuestions,
+            );
+          }
 
           if (import.meta.env.DEV && driveFileId) {
             console.log('[DriveSync] 🚀 Typed PDF Sync Successful:', driveFileId);
@@ -506,36 +489,84 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
         }
       }
 
-      // Calculate attempt count explicitly in the UI to ensure deterministic behavior
-      const subId = `${assessment.id}_${user.id}`;
-      const existingSub = submissions[subId];
-      const currentAttempts = existingSub?.attempts ?? 0;
-      const nextAttempt = currentAttempts + 1;
+      if (
+        currentAttemptMethod === 'typed' &&
+        settings?.googleAppsScriptUrl &&
+        Object.keys(latestAnswers).length > 0
+      ) {
+        const course = courses.find((c) => c.id === assessment.courseId);
+        let courseFaculty = faculty.find((f) => f.id === course?.facultyId);
+        if (!courseFaculty && course?.facultyId) {
+          courseFaculty = faculty.find((f) => f.name === course.facultyId);
+        }
+        const facultyName = courseFaculty?.name || 'Unknown Faculty';
+
+        if (course) {
+          try {
+            const jsonFileName =
+              `${user.name}_${user.prfId}_${assessment.type}_${course.code}_answers.json`.replace(
+                /[^a-z0-9._-]/gi,
+                '_',
+              );
+            const jsonPath = buildCanonicalDrivePath(
+              facultyName,
+              course,
+              'Submissions',
+              assessment.type,
+            );
+
+            answersJsonDriveId = await syncJsonFileWithVerification(
+              latestAnswers,
+              jsonFileName,
+              jsonPath,
+              settings.googleAppsScriptUrl,
+              existingSub?.answersJsonDriveId,
+            );
+
+            if (import.meta.env.DEV && answersJsonDriveId) {
+              console.log('[DriveSync] JSON Backup Sync Successful:', answersJsonDriveId);
+            }
+          } catch (error) {
+            console.error(
+              '[DriveSync] Typed JSON Backup Sync Failed (keeping Firestore answers):',
+              error,
+            );
+          }
+        }
+      }
+
       const latestTimeLeft = timeLeftRef.current;
       const latestNotesDriveId = uploadedNotesDriveIdRef.current;
 
-      onAttemptExam(
-        currentExamState,
-        user.id,
-        latestAnswers,
-        driveFileId,
-        latestTimeLeft !== null ? latestTimeLeft : undefined,
-        nextAttempt,
-        latestNotesDriveId || undefined,
-        currentAttemptMethod || undefined,
-      );
+      try {
+        await onAttemptExam(
+          currentExamState,
+          user.id,
+          latestAnswers,
+          driveFileId,
+          latestTimeLeft !== null ? latestTimeLeft : undefined,
+          nextAttempt,
+          latestNotesDriveId || undefined,
+          currentAttemptMethod || undefined,
+          answersJsonDriveId,
+        );
 
-      _setIsSubmitting(false);
-      navigate('/student');
-      setAnswers({});
-      hasLocalStateChangesRef.current = false;
-      setTimeLeft(null);
-      setUploadedNotesDriveId(null);
-      setUploadedNotesName(null);
-      setAttemptMethod(null);
-      setUploadedNotesSize(null);
-      setNotesUploadError(null);
-      alert('Submission Recorded Successfully.');
+        _setIsSubmitting(false);
+        navigate('/student');
+        setAnswers({});
+        hasLocalStateChangesRef.current = false;
+        setTimeLeft(null);
+        setUploadedNotesDriveId(null);
+        setUploadedNotesName(null);
+        setAttemptMethod(null);
+        setUploadedNotesSize(null);
+        setNotesUploadError(null);
+        alert('Submission Recorded Successfully.');
+      } catch (error) {
+        console.error('[Submission] Failed to record submission:', error);
+        _setIsSubmitting(false);
+        alert('Unable to record submission. Please try again.');
+      }
     }
   };
 
@@ -686,7 +717,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
     return target > 0 ? target.toString() : '0';
   })();
 
-  const allStudentCourses = safeCourses.filter((c) => {
+  const studentCoursesBase = safeCourses.filter((c) => {
     if (c.programId !== user.programId) return false;
     // Match the projected semester for the selected session
     if (c.semester !== targetSemester) return false;
@@ -697,7 +728,22 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
     if (viewFilter.session !== 'All' && c.year && c.year !== viewFilter.session) return false;
     return true;
   });
-  const assignedCourseIds = new Set(allStudentCourses.map((c) => c.id));
+  const assignedCourseIds = new Set(studentCoursesBase.map((c) => c.id));
+  const courseAssessmentOrder = safeAssessments.reduce<Record<string, number>>(
+    (acc, assessment, index) => {
+      if (!assignedCourseIds.has(assessment.courseId)) return acc;
+      if (isDirectMarkingComponent(assessment.type)) return acc;
+      acc[assessment.courseId] = index;
+      return acc;
+    },
+    {},
+  );
+  const allStudentCourses = [...studentCoursesBase].sort((a, b) => {
+    const assessmentOrderDiff =
+      (courseAssessmentOrder[b.id] ?? -1) - (courseAssessmentOrder[a.id] ?? -1);
+    if (assessmentOrderDiff !== 0) return assessmentOrderDiff;
+    return a.title.localeCompare(b.title);
+  });
 
   useEffect(() => {
     if (allStudentCourses.length === 0) {
@@ -1656,8 +1702,58 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
       )}
 
       <main className="w-full px-5 md:px-12 py-8 md:py-12 space-y-10 md:space-y-12">
-        <div className="flex flex-col lg:flex-row justify-between items-start gap-8">
-          <div className="w-full lg:flex-1 relative">
+        <div className="space-y-5">
+          {/* Exam Instructions Panel */}
+          <div
+            className={`w-full p-4 rounded-[1.5rem] border animate-in slide-in-from-right duration-500 delay-200 ${isDarkMode ? 'bg-red-500/10 border-red-500/20' : 'bg-red-50 border-red-100 shadow-sm'}`}
+          >
+            <div className="flex items-center gap-2 mb-2">
+              <span
+                className={`material-symbols-outlined text-base ${isDarkMode ? 'text-red-400' : 'text-red-500'}`}
+              >
+                gpp_maybe
+              </span>
+              <h4
+                className={`text-[10px] font-semibold uppercase tracking-wide ${isDarkMode ? 'text-red-400/80' : 'text-red-600/80'}`}
+              >
+                Mandatory Exam Guidelines
+              </h4>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {[
+                { icon: 'priority_high', text: 'All questions are mandatory' },
+                { icon: 'schedule', text: 'Timer starts on first keystroke' },
+                { icon: 'content_paste_off', text: 'Clipboard pasting is disabled' },
+                {
+                  icon: 'upload_file',
+                  text: 'Handwritten notes can be uploaded as .pdf or .png',
+                },
+                {
+                  icon: 'lock',
+                  text: 'Typing and handwritten modes lock each other',
+                },
+                { icon: 'menu_book', text: 'Read question paper carefully before writing' },
+              ].map((item, i) => (
+                <div
+                  key={i}
+                  className={`inline-flex items-center gap-2 px-3 py-2 rounded-full border ${isDarkMode ? 'bg-red-500/5 border-red-500/15' : 'bg-white/80 border-red-100'}`}
+                >
+                  <span
+                    className={`material-symbols-outlined text-[13px] ${isDarkMode ? 'text-red-400/70' : 'text-red-500/70'}`}
+                  >
+                    {item.icon}
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold leading-tight ${isDarkMode ? 'text-red-300/75' : 'text-red-700/75'}`}
+                  >
+                    {item.text}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="w-full relative">
             <div className="flex gap-3 overflow-x-auto pt-2 pb-4 px-1 custom-scrollbar items-center">
               {allStudentCourses.map((course: any) => {
                 const hasPending = pendingAssessmentsUnfiltered.some(
@@ -1679,53 +1775,6 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                   </button>
                 );
               })}
-            </div>
-          </div>
-
-          {/* Exam Instructions Panel */}
-          <div
-            className={`w-full lg:w-[550px] xl:w-[750px] shrink-0 p-5 rounded-[1.5rem] border animate-in slide-in-from-right duration-500 delay-200 ${isDarkMode ? 'bg-red-500/10 border-red-500/20' : 'bg-red-50 border-red-100 shadow-sm'}`}
-          >
-            <div className="flex items-center gap-2 mb-3">
-              <span
-                className={`material-symbols-outlined text-lg ${isDarkMode ? 'text-red-400' : 'text-red-500'}`}
-              >
-                gpp_maybe
-              </span>
-              <h4
-                className={`text-[10px] font-semibold uppercase tracking-wide ${isDarkMode ? 'text-red-400/80' : 'text-red-600/80'}`}
-              >
-                Mandatory Exam Guidelines
-              </h4>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-3">
-              {[
-                { icon: 'priority_high', text: 'All questions are mandatory' },
-                { icon: 'schedule', text: 'Timer starts on first keystroke' },
-                { icon: 'content_paste_off', text: 'Clipboard pasting is disabled' },
-                {
-                  icon: 'upload_file',
-                  text: 'Incase of hand written notes, take a photo of your notes and upload it using the green button on the top in .pdf or .png',
-                },
-                {
-                  icon: 'lock',
-                  text: 'Submission methods (Manual Typing vs Handwritten) are mutually exclusive. Choosing one locks the other.',
-                },
-                { icon: 'menu_book', text: 'Read question paper carefully before writing' },
-              ].map((item, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <span
-                    className={`material-symbols-outlined text-[14px] ${isDarkMode ? 'text-red-400/60' : 'text-red-500/60'}`}
-                  >
-                    {item.icon}
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold ${isDarkMode ? 'text-red-300/60' : 'text-red-700/60'}`}
-                  >
-                    {item.text}
-                  </span>
-                </div>
-              ))}
             </div>
           </div>
         </div>
@@ -2131,7 +2180,13 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                   Identity Management
                 </h2>
 
-                <div className="space-y-6">
+                <form
+                  className="space-y-6"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleApplySettings();
+                  }}
+                >
                   <div className="space-y-3">
                     <label
                       className={`text-[10px] font-semibold uppercase tracking-wide ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
@@ -2156,12 +2211,12 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                   </div>
 
                   <button
-                    onClick={handleApplySettings}
+                    type="submit"
                     className="w-full bg-primary text-slate-950 py-5 rounded-[1.5rem] md:rounded-[2rem] font-semibold text-[11px] uppercase tracking-wide shadow-2xl shadow-primary/20 hover:brightness-110 active:scale-[0.98] transition-all mt-6"
                   >
                     Apply Profile Updates
                   </button>
-                </div>
+                </form>
               </div>
             </div>
           </div>

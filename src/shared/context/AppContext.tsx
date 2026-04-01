@@ -5,6 +5,7 @@ import {
   setDoc,
   getDoc,
   deleteDoc,
+  documentId,
   onSnapshot,
   writeBatch,
   query,
@@ -23,7 +24,8 @@ import {
 import { captureError } from '../utils/errorLogger';
 import { cleanUndefined } from '../utils/cleanUndefined';
 import { syncSubmission } from '../utils/syncUtils';
-import { deleteFile } from '../services/googleDriveService';
+import { deleteFile, syncJsonFileWithVerification } from '../services/googleDriveService';
+import { buildCanonicalDrivePath } from '../utils/drivePaths';
 import {
   UniversitySettings,
   Faculty,
@@ -114,6 +116,8 @@ interface AppContextType {
     remainingTime?: number,
     attemptCount?: number,
     notesDriveFileId?: string,
+    submissionMethod?: 'typed' | 'handwritten',
+    answersJsonDriveId?: string,
   ) => Promise<void>;
   startExamAttempt: (aId: string, sId: string, initialRemainingTime?: number) => Promise<void>;
   saveExamAttemptDraft: (
@@ -121,6 +125,7 @@ interface AppContextType {
     sId: string,
     draftAnswers: Record<string, any>,
     remainingTime?: number,
+    submissionMethod?: 'typed' | 'handwritten',
   ) => Promise<void>;
   clearExamAttempt: (aId: string, sId: string) => Promise<void>;
   unlockExamAttempt: (aId: string, sId: string, reason: string) => Promise<void>;
@@ -187,7 +192,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const seededCollectionsRef = useRef<Set<string>>(new Set());
 
-  const setupCollection = (name: string, setter: any, initial: any[]) => {
+  const setupSeededCollection = (name: string, setter: any, initial: any[]) => {
     const colRef = collection(db, name);
     return onSnapshot(
       colRef,
@@ -223,44 +228,278 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
+  const setupScopedCollection = (name: string, queryRef: any, setter: any) =>
+    onSnapshot(
+      queryRef,
+      (snapshot) => {
+        setter(snapshot.docs.map((d: any) => ({ id: d.id, ...d.data() })));
+      },
+      (error) => {
+        captureError(error, { source: 'firestore.onSnapshot.scoped', collection: name });
+      },
+    );
+
+  const setupChunkedInCollection = (
+    name: string,
+    fieldPath: any,
+    rawValues: Array<string | undefined | null>,
+    setter: any,
+    chunkSize = 10,
+  ) => {
+    const values = Array.from(
+      new Set(
+        rawValues.filter((value): value is string => typeof value === 'string' && value.length > 0),
+      ),
+    );
+
+    if (values.length === 0) {
+      setter([]);
+      return () => {};
+    }
+
+    const chunks: string[][] = [];
+    for (let i = 0; i < values.length; i += chunkSize) {
+      chunks.push(values.slice(i, i + chunkSize));
+    }
+
+    const chunkSnapshots = new Map<number, any[]>();
+    const syncMergedResults = () => {
+      const merged = new Map<string, any>();
+      chunkSnapshots.forEach((items) => {
+        items.forEach((item) => merged.set(item.id, item));
+      });
+      setter(Array.from(merged.values()));
+    };
+
+    const unsubs = chunks.map((chunk, index) =>
+      onSnapshot(
+        query(collection(db, name), where(fieldPath, 'in', chunk)),
+        (snapshot) => {
+          chunkSnapshots.set(
+            index,
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() })),
+          );
+          syncMergedResults();
+        },
+        (error) => {
+          captureError(error, {
+            source: 'firestore.onSnapshot.chunked',
+            collection: name,
+            chunkIndex: index,
+          });
+        },
+      ),
+    );
+
+    return () => {
+      unsubs.forEach((unsub) => unsub());
+    };
+  };
+
+  const resetDeferredCollections = () => {
+    setPrograms(INITIAL_PROGRAMS);
+    setFaculty(INITIAL_FACULTY);
+    setCourses(INITIAL_COURSES);
+    setStudents(INITIAL_STUDENTS);
+    setAssessmentTemplates(INITIAL_ASSESSMENT_TEMPLATES);
+    setAssessments([]);
+    setQuestions([]);
+    setSubmissions([]);
+    setActiveAttempts([]);
+    setMarks([]);
+  };
+
   // Gateway: only settings needed for branding + admin PIN
   useEffect(() => {
-    const unsub = setupCollection('settings', setSettingsList, [INITIAL_SETTINGS]);
+    const unsub = setupSeededCollection('settings', setSettingsList, [INITIAL_SETTINGS]);
     setIsLoading(false);
     return () => unsub();
   }, []);
 
   // All data collections — deferred until after login to eliminate gateway read costs
-  const isLoggedIn = view !== 'gateway';
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (view === 'gateway') resetDeferredCollections();
+  }, [view]);
+
+  useEffect(() => {
+    if (user?.role !== 'admin') return;
+
     const unsubs = [
-      setupCollection('programs', setPrograms, INITIAL_PROGRAMS),
-      setupCollection('faculty', setFaculty, INITIAL_FACULTY),
-      setupCollection('courses', setCourses, INITIAL_COURSES),
-      setupCollection('students', setStudents, INITIAL_STUDENTS),
-      setupCollection('assessmentTemplates', setAssessmentTemplates, INITIAL_ASSESSMENT_TEMPLATES),
-      setupCollection('assessments', setAssessments, []),
-      setupCollection('questions', setQuestions, []),
-      setupCollection('submissions', setSubmissions, []),
-      setupCollection('activeAttempts', setActiveAttempts, []),
-      setupCollection('marks', setMarks, []),
+      setupSeededCollection('programs', setPrograms, INITIAL_PROGRAMS),
+      setupSeededCollection('faculty', setFaculty, INITIAL_FACULTY),
+      setupSeededCollection('courses', setCourses, INITIAL_COURSES),
+      setupSeededCollection('students', setStudents, INITIAL_STUDENTS),
+      setupSeededCollection(
+        'assessmentTemplates',
+        setAssessmentTemplates,
+        INITIAL_ASSESSMENT_TEMPLATES,
+      ),
+      setupSeededCollection('assessments', setAssessments, []),
+      setupSeededCollection('questions', setQuestions, []),
+      setupSeededCollection('submissions', setSubmissions, []),
+      setupSeededCollection('activeAttempts', setActiveAttempts, []),
+      setupSeededCollection('marks', setMarks, []),
     ];
+
     return () => {
-      unsubs.forEach((u) => u());
-      // Reset all deferred collections on logout to prevent stale data flash
-      setPrograms(INITIAL_PROGRAMS);
-      setFaculty(INITIAL_FACULTY);
-      setCourses(INITIAL_COURSES);
-      setStudents(INITIAL_STUDENTS);
-      setAssessmentTemplates(INITIAL_ASSESSMENT_TEMPLATES);
+      unsubs.forEach((unsub) => unsub());
+      resetDeferredCollections();
+    };
+  }, [user?.role]);
+
+  useEffect(() => {
+    if (user?.role !== 'student' || !user?.id || !user.programId) return;
+
+    setCourses([]);
+    setAssessments([]);
+    setQuestions([]);
+    setSubmissions([]);
+    setActiveAttempts([]);
+    setMarks([]);
+
+    const courseQuery =
+      user.semester && user.semester.trim()
+        ? query(
+            collection(db, 'courses'),
+            where('programId', '==', user.programId),
+            where('semester', '==', user.semester),
+          )
+        : query(collection(db, 'courses'), where('programId', '==', user.programId));
+
+    const unsubs = [
+      setupSeededCollection('faculty', setFaculty, INITIAL_FACULTY),
+      setupScopedCollection('courses', courseQuery, setCourses),
+      setupScopedCollection(
+        'submissions',
+        query(collection(db, 'submissions'), where('studentId', '==', user.id)),
+        setSubmissions,
+      ),
+      setupScopedCollection(
+        'activeAttempts',
+        query(collection(db, 'activeAttempts'), where('studentId', '==', user.id)),
+        setActiveAttempts,
+      ),
+      setupScopedCollection(
+        'marks',
+        query(collection(db, 'marks'), where('studentId', '==', user.id)),
+        setMarks,
+      ),
+    ];
+
+    setPrograms([]);
+    setStudents([]);
+    setAssessmentTemplates([]);
+
+    return () => {
+      unsubs.forEach((unsub) => unsub());
+      setFaculty([]);
+      setCourses([]);
+      setSubmissions([]);
+      setActiveAttempts([]);
+      setMarks([]);
+    };
+  }, [user?.id, user?.programId, user?.role, user?.semester]);
+
+  useEffect(() => {
+    if (user?.role !== 'student' || !user?.id) return;
+
+    return setupChunkedInCollection(
+      'assessments',
+      'courseId',
+      courses.map((course) => course.id),
+      setAssessments,
+    );
+  }, [courses, user?.id, user?.role]);
+
+  useEffect(() => {
+    if (user?.role !== 'student' || !user?.id) return;
+
+    return setupChunkedInCollection(
+      'questions',
+      documentId(),
+      assessments.map((assessment) => assessment.id),
+      setQuestions,
+    );
+  }, [assessments, user?.id, user?.role]);
+
+  useEffect(() => {
+    if (user?.role !== 'faculty' || !user?.id) return;
+
+    setCourses([]);
+    setStudents([]);
+    setAssessments([]);
+    setQuestions([]);
+    setSubmissions([]);
+    setActiveAttempts([]);
+    setMarks([]);
+
+    const unsubs = [
+      setupSeededCollection('programs', setPrograms, INITIAL_PROGRAMS),
+      setupSeededCollection(
+        'assessmentTemplates',
+        setAssessmentTemplates,
+        INITIAL_ASSESSMENT_TEMPLATES,
+      ),
+      setupScopedCollection(
+        'courses',
+        query(collection(db, 'courses'), where('facultyId', '==', user.id)),
+        setCourses,
+      ),
+    ];
+
+    setFaculty([]);
+
+    return () => {
+      unsubs.forEach((unsub) => unsub());
+      setPrograms([]);
+      setAssessmentTemplates([]);
+      setCourses([]);
+    };
+  }, [user?.id, user?.role]);
+
+  useEffect(() => {
+    if (user?.role !== 'faculty' || !user?.id) return;
+
+    const studentsUnsub = setupChunkedInCollection(
+      'students',
+      'programId',
+      courses.map((course) => course.programId),
+      setStudents,
+    );
+    const assessmentsUnsub = setupChunkedInCollection(
+      'assessments',
+      'courseId',
+      courses.map((course) => course.id),
+      setAssessments,
+    );
+
+    return () => {
+      studentsUnsub();
+      assessmentsUnsub();
+      setStudents([]);
       setAssessments([]);
+    };
+  }, [courses, user?.id, user?.role]);
+
+  useEffect(() => {
+    if (user?.role !== 'faculty' || !user?.id) return;
+
+    const assessmentIds = assessments.map((assessment) => assessment.id);
+    const unsubs = [
+      setupChunkedInCollection('questions', documentId(), assessmentIds, setQuestions),
+      setupChunkedInCollection('submissions', 'assessmentId', assessmentIds, setSubmissions),
+      setupChunkedInCollection('activeAttempts', 'assessmentId', assessmentIds, setActiveAttempts),
+      setupChunkedInCollection('marks', 'assessmentId', assessmentIds, setMarks),
+    ];
+
+    return () => {
+      unsubs.forEach((unsub) => unsub());
       setQuestions([]);
       setSubmissions([]);
       setActiveAttempts([]);
       setMarks([]);
     };
-  }, [isLoggedIn]);
+  }, [assessments, user?.id, user?.role]);
 
   const wrapFirestore = (colName: string, setter: any) => {
     const colRef = collection(db, colName);
@@ -497,8 +736,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       let updatedAnswersJsonDriveId = answersJsonDriveId || before?.answersJsonDriveId;
       let updatedNotesDriveFileId = notesDriveFileId || before?.notesDriveFileId;
 
-      // Only upload for submitted status
-      if (activeSettings?.googleAppsScriptUrl && status === 'submitted') {
+      // Backfill Drive artifacts when the caller did not already provide them.
+      if (activeSettings?.googleAppsScriptUrl) {
         const assessmentForSync = assessments.find((a: any) => a.id === aId);
         const courseForSync = courses.find((c: any) => c.id === assessmentForSync?.courseId);
         const studentForSync = students.find((s: any) => s.id === sId);
@@ -510,56 +749,63 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const questions = (questionsMap[aId] || []) as Question[];
 
         // --- Manual/Typed: Upload PDF and JSON ---
-        if (submissionMethod === 'typed') {
+        if (submissionMethod === 'typed' && assessmentForSync && courseForSync && studentForSync) {
           // PDF
-          try {
-            const pdfId = await syncSubmission(
-              courseForSync,
-              assessmentForSync,
-              studentForSync,
-              { ...(before || {}), ...answers, driveFileId: updatedDriveFileId },
-              activeSettings,
-              activeSettings.googleAppsScriptUrl,
-              facultyName,
-              questions,
-            );
-            if (pdfId) updatedDriveFileId = pdfId;
-          } catch (err) {
-            captureError(err, {
-              source: 'submission.typedPdfSync',
-              assessmentId: aId,
-              studentId: sId,
-            });
+          if (!updatedDriveFileId) {
+            try {
+              const pdfId = await syncSubmission(
+                courseForSync,
+                assessmentForSync,
+                studentForSync,
+                {
+                  ...(before || {}),
+                  answers,
+                  driveFileId: updatedDriveFileId,
+                } as Submission,
+                activeSettings,
+                activeSettings.googleAppsScriptUrl,
+                facultyName,
+                questions,
+              );
+              if (pdfId) updatedDriveFileId = pdfId;
+            } catch (err) {
+              captureError(err, {
+                source: 'submission.typedPdfSync',
+                assessmentId: aId,
+                studentId: sId,
+              });
+            }
           }
           // JSON
-          try {
-            const fileName =
-              `${studentForSync?.name}_${studentForSync?.prfId}_${assessmentForSync?.type}_${courseForSync?.code}_answers.json`.replace(
-                /[^a-z0-9._-]/gi,
-                '_',
+          if (!updatedAnswersJsonDriveId) {
+            try {
+              const fileName =
+                `${studentForSync.name}_${studentForSync.prfId}_${assessmentForSync.type}_${courseForSync.code}_answers.json`.replace(
+                  /[^a-z0-9._-]/gi,
+                  '_',
+                );
+              const category = 'Submissions';
+              const path = buildCanonicalDrivePath(
+                facultyName,
+                courseForSync,
+                category,
+                assessmentForSync.type,
               );
-            const category = 'Submissions';
-            const path = buildCanonicalDrivePath(
-              facultyName,
-              courseForSync,
-              category,
-              assessmentForSync?.type,
-            );
-            const blob = new Blob([JSON.stringify(answers, null, 2)], { type: 'application/json' });
-            const jsonId = await syncFileWithRetry(
-              blob,
-              fileName,
-              path,
-              activeSettings.googleAppsScriptUrl,
-              updatedAnswersJsonDriveId,
-            );
-            if (jsonId) updatedAnswersJsonDriveId = jsonId;
-          } catch (err) {
-            captureError(err, {
-              source: 'submission.typedJsonSync',
-              assessmentId: aId,
-              studentId: sId,
-            });
+              const jsonId = await syncJsonFileWithVerification(
+                answers,
+                fileName,
+                path,
+                activeSettings.googleAppsScriptUrl,
+                updatedAnswersJsonDriveId,
+              );
+              if (jsonId) updatedAnswersJsonDriveId = jsonId;
+            } catch (err) {
+              captureError(err, {
+                source: 'submission.typedJsonSync',
+                assessmentId: aId,
+                studentId: sId,
+              });
+            }
           }
         }
 
@@ -571,12 +817,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       // Update Firestore with the latest file IDs
+      const shouldStripTypedAnswers =
+        submissionMethod === 'typed' && Boolean(updatedAnswersJsonDriveId);
+      const shouldStripHandwrittenAnswers =
+        submissionMethod === 'handwritten' && Boolean(updatedNotesDriveFileId);
+
       const payload = {
         id: `${aId}_${sId}`,
         assessmentId: aId,
         studentId: sId,
         status: 'submitted' as const,
-        answers: updatedDriveFileId || updatedNotesDriveFileId ? {} : answers,
+        answers: shouldStripTypedAnswers || shouldStripHandwrittenAnswers ? {} : answers,
         driveFileId: updatedDriveFileId,
         answersJsonDriveId: updatedAnswersJsonDriveId,
         notesDriveFileId: updatedNotesDriveFileId,
@@ -689,6 +940,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         questionMarks: {},
         submittedAt: null,
         driveFileId: null,
+        answersJsonDriveId: null,
         notesDriveFileId: null, // Also clear handwritten upload reference
         submissionMethod: null, // Clear method to allow fresh choice
         remainingTime: previousRemainingTime,
@@ -698,8 +950,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (activeSettings?.googleAppsScriptUrl) {
         const ids: string[] = [];
         const dId = extractDriveId(existing.driveFileId);
+        const jId = extractDriveId(existing.answersJsonDriveId);
         const nId = extractDriveId(existing.notesDriveFileId);
         if (dId) ids.push(dId);
+        if (jId) ids.push(jId);
         if (nId) ids.push(nId);
         if (existing.driveLinks) {
           Object.values(existing.driveLinks).forEach((val: any) => {
@@ -834,9 +1088,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const s = sDoc.data() as Submission;
           batch.delete(sDoc.ref);
           const dId = extractDriveId(s.driveFileId);
+          const jId = extractDriveId(s.answersJsonDriveId);
           const nId = extractDriveId(s.notesDriveFileId);
           const fId = extractDriveId(s.driveFolderId);
           if (dId) fileIdsToDelete.push(dId);
+          if (jId) fileIdsToDelete.push(jId);
           if (nId) {
             fileIdsToDelete.push(nId);
           } else if (s.submissionMethod === 'handwritten') {
@@ -903,9 +1159,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const s = sDoc.data() as Submission;
           batch.delete(sDoc.ref);
           const dId = extractDriveId(s.driveFileId);
+          const jId = extractDriveId(s.answersJsonDriveId);
           const nId = extractDriveId(s.notesDriveFileId);
           const fId = extractDriveId(s.driveFolderId);
           if (dId) fileIdsToDelete.push(dId);
+          if (jId) fileIdsToDelete.push(jId);
           if (nId) {
             fileIdsToDelete.push(nId);
           } else if (s.submissionMethod === 'handwritten') {
@@ -968,9 +1226,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const sub = submissions.find((s) => s.id === id);
         if (sub) {
           const dId = extractDriveId(sub.driveFileId);
+          const jId = extractDriveId(sub.answersJsonDriveId);
           const nId = extractDriveId(sub.notesDriveFileId);
           const fId = extractDriveId(sub.driveFolderId);
           if (dId) fileIdsToDelete.push(dId);
+          if (jId) fileIdsToDelete.push(jId);
           if (nId) fileIdsToDelete.push(nId);
           if (fId) fileIdsToDelete.push(fId);
           if (sub.driveLinks) {

@@ -108,6 +108,7 @@ export interface Assessment {
   allowNotesUpload?: boolean; // Faculty can allow students to upload a handwritten PDF
   published?: boolean; // Students can only see components once published by faculty
   session?: string; // Academic session this assessment belongs to (e.g. '2025-26')
+  scheme?: string; // Optional evaluation component name (e.g. 'Class Test 1')
 }
 
 export interface Question {
@@ -149,6 +150,7 @@ export interface ActiveAttempt {
   remainingTime?: number;
   draftAnswers?: Record<string, any>;
   submissionMethod?: 'typed' | 'handwritten';
+  notesDriveFileId?: string;
 }
 
 export interface Mark {

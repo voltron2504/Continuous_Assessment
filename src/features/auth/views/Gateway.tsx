@@ -31,6 +31,7 @@ const Gateway: React.FC<GatewayProps> = ({
   const [showInfoTooltip, setShowInfoTooltip] = useState(false);
   const [showChangelogModal, setShowChangelogModal] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const adminAutoLoginValueRef = React.useRef('');
 
   useEffect(() => {
     if (pendingRoute) {
@@ -47,7 +48,27 @@ const Gateway: React.FC<GatewayProps> = ({
     setInputValue('');
     setPasswordValue('');
     setErrorType(null);
+    adminAutoLoginValueRef.current = '';
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'admin') return;
+    const trimmedValue = inputValue.trim();
+    if (!trimmedValue || isLoading) return;
+    if (adminAutoLoginValueRef.current === trimmedValue) return;
+
+    const timeoutId = window.setTimeout(async () => {
+      if (adminAutoLoginValueRef.current === trimmedValue) return;
+      adminAutoLoginValueRef.current = trimmedValue;
+      setErrorType(null);
+      const res = await onLogin('admin', { password: trimmedValue });
+      if (res && !res.success) {
+        setErrorType(res.errorType || 'unknown');
+      }
+    }, 500);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [activeTab, inputValue, isLoading, onLogin]);
 
   const handleGoogleLogin = async () => {
     setIsLoading(true);
@@ -316,13 +337,15 @@ const Gateway: React.FC<GatewayProps> = ({
                       </p>
                     )}
 
-                    <button
-                      onClick={handleEnter}
-                      className="w-full bg-gradient-to-r from-slate-900 to-slate-800 text-white px-6 py-4 md:py-5 rounded-xl md:rounded-2xl font-black text-[10px] md:text-xs uppercase tracking-[0.2em] transition-all duration-300 shadow-2xl shadow-slate-900/30 hover:shadow-teal-500/20 hover:-translate-y-1 active:scale-[0.98] mt-2 relative overflow-hidden group"
-                    >
-                      <span className="relative z-10">Enter Portal</span>
-                      <div className="absolute inset-0 bg-gradient-to-r from-teal-600 to-cyan-600 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                    </button>
+                    {activeTab !== 'admin' && (
+                      <button
+                        onClick={handleEnter}
+                        className="w-full bg-gradient-to-r from-slate-900 to-slate-800 text-white px-6 py-4 md:py-5 rounded-xl md:rounded-2xl font-black text-[10px] md:text-xs uppercase tracking-[0.2em] transition-all duration-300 shadow-2xl shadow-slate-900/30 hover:shadow-teal-500/20 hover:-translate-y-1 active:scale-[0.98] mt-2 relative overflow-hidden group"
+                      >
+                        <span className="relative z-10">Enter Portal</span>
+                        <div className="absolute inset-0 bg-gradient-to-r from-teal-600 to-cyan-600 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+                      </button>
+                    )}
 
                     <DevGatewayUI settings={settings} onLogin={onLogin} />
                   </div>
