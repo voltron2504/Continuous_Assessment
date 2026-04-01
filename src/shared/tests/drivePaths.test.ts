@@ -14,9 +14,11 @@ describe('buildCanonicalDrivePath', () => {
     );
 
     expect(path).toEqual([
+      'University_Assessment_Data',
       'Dr. John _ Faculty',
       'Advanced Machine Learning_CS301(AI & ML)',
       'Submissions_Quiz',
+      'General',
     ]);
   });
 
@@ -32,9 +34,11 @@ describe('buildCanonicalDrivePath', () => {
     );
 
     expect(path).toEqual([
+      'University_Assessment_Data',
       'Faculty Name',
       'Neural Networks_CS302(General)',
       'QuestionPapers_Class Test',
+      'General',
     ]);
   });
 });
