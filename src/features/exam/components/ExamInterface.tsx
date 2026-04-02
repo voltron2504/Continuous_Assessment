@@ -532,7 +532,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       const pageHeight = doc.internal.pageSize.getHeight();
       const margin = 20;
       const componentTitle = activeAssessment.scheme || activeAssessment.type;
-        await renderPdfDocumentHeader(doc, settings, {
+      await renderPdfDocumentHeader(doc, settings, {
         componentTitle,
         subtitle: pdfDocumentVariants['handwritten-submission'].subtitle,
         metadataRows: [
