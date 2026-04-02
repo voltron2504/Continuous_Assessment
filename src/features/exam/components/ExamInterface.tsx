@@ -15,7 +15,13 @@ import {
   validateManyFiles,
 } from '../../../shared/utils/fileValidator';
 import { buildCanonicalDrivePath } from '../../../shared/utils/drivePaths';
-import { renderPdfHeader } from '../../../shared/utils/pdfExport';
+import {
+  buildPdfDocumentHtml,
+  buildPdfQuestionBlocksHtml,
+  pdfDocumentVariants,
+  renderPdfDocumentHeader,
+  renderPdfHtmlToBlob,
+} from '../../../shared/utils/pdfDocument';
 
 interface ExamInterfaceProps {
   isDarkMode: boolean;
@@ -118,7 +124,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   const [isUploadingNotes, setIsUploadingNotes] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionPhase, setSubmissionPhase] = useState<SubmissionPhase>('preparing');
-  const [lockNotice, setLockNotice] = useState<'typed' | 'handwritten' | null>(null);
+  const [lockNotice, setLockNotice] = useState<'typed' | 'handwritten' | 'objective' | null>(null);
   const [isInfoOpen, setIsInfoOpen] = useState(false);
   const [mobileHeaderOffset, setMobileHeaderOffset] = useState(140);
   const [uploadedNotesDriveId, setUploadedNotesDriveId] = useState<string | null>(
@@ -145,6 +151,14 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
   const activeAssessment = assessments.find((a) => a.id === examState);
   const currentSubmissionPhase = submissionPhaseMeta[submissionPhase];
+  const isObjectiveAssessment = Boolean(
+    activeAssessment &&
+      String(activeAssessment.type || '')
+        .toLowerCase()
+        .match(/quiz|mcq/),
+  );
+  const canUploadHandwrittenNotes = Boolean(activeAssessment?.allowNotesUpload) && !isObjectiveAssessment;
+  const shouldShowUploadSection = canUploadHandwrittenNotes || isObjectiveAssessment;
 
   const getActiveDraftStorageKey = () => {
     if (!activeAssessment?.id || !user?.id) return null;
@@ -194,7 +208,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     }, 400);
   };
 
-  const showAttemptLockNotice = (method: 'typed' | 'handwritten') => {
+  const showAttemptLockNotice = (method: 'typed' | 'handwritten' | 'objective') => {
     if (lockNoticeTimeoutRef.current) {
       window.clearTimeout(lockNoticeTimeoutRef.current);
     }
@@ -322,157 +336,35 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
           });
         }
 
-        const doc = new jsPDF();
-        const pageWidth = doc.internal.pageSize.getWidth();
-        const pageHeight = doc.internal.pageSize.getHeight();
-        const margin = 20;
-        // Use centralized header
-        let y = renderPdfHeader(doc, activeAssessment.type, settings, {
-          extraLines: ['STUDENT TYPED SUBMISSION'],
-        });
-        doc.setLineWidth(0.5);
-        doc.line(margin, y, pageWidth - margin, y);
-        y += 8;
-
-        const detailsX = 30;
-        const valueX = 75;
-        doc.setFontSize(11);
-        const detailRows: [string, string][] = [
-          ['Student Name:', user.name],
-          ['PRF No:', user.prfId],
-          ['Subject:', course?.title || ''],
-          ['Course Code:', course?.code || ''],
-          ['Semester:', course?.semester || ''],
-          ['Submitted At:', new Date().toLocaleString()],
-        ];
-        for (const [label, value] of detailRows) {
-          doc.setFont('times', 'bold');
-          doc.text(label, detailsX, y);
-          doc.setFont('times', 'normal');
-          doc.text(value, valueX, y);
-          y += 8;
-        }
-        doc.setDrawColor(0, 0, 0);
-        doc.line(margin, y + 2, pageWidth - margin, y + 2);
-        y += 10;
-
-        let autoGradedTotal = 0;
-        let autoGradedMax = 0;
-        const hasCorrectAnswers = currentActiveQuestions.some(
-          (q) => q.correctAnswer != null && q.correctAnswer !== '',
-        );
-
-        for (let i = 0; i < currentActiveQuestions.length; i++) {
-          const q = currentActiveQuestions[i];
-          const studentAnswer = latestAnswers[q.id];
-
-          if (y > pageHeight - 60) {
-            doc.addPage();
-            y = margin;
-          }
-
-          // Question header
-          doc.setFont('times', 'bold');
-          doc.setFontSize(11);
-          doc.text(`Q${i + 1}.  (${q.marks} pts)`, margin, y);
-          y += 7;
-
-          // Question text (word-wrapped)
-          doc.setFont('times', 'normal');
-          doc.setFontSize(11);
-          const qLines = doc.splitTextToSize(q.text, pageWidth - 2 * margin - 6);
-          for (const line of qLines) {
-            if (y > doc.internal.pageSize.getHeight() - margin) {
-              doc.addPage();
-              y = margin;
-            }
-            doc.text(line, margin + 4, y);
-            y += 6;
-          }
-          y += 3;
-
-          // Render MCQ/Quiz options
-          if (activeAssessment.type.toLowerCase().includes('quiz') || q.type === 'mcq') {
-            if (q.options && Array.isArray(q.options)) {
-              for (let oi = 0; oi < q.options.length; oi++) {
-                if (y > doc.internal.pageSize.getHeight() - margin) {
-                  doc.addPage();
-                  y = margin;
-                }
-                const optLabel = String.fromCharCode(65 + oi); // A, B, C, D
-                doc.text(`${optLabel}. ${q.options[oi]}`, margin + 10, y);
-                y += 5;
-              }
-              y += 2;
-            }
-            if (hasCorrectAnswers) {
-              const earned = studentAnswer === q.correctAnswer ? (q.marks ?? 0) : 0;
-              autoGradedTotal += earned;
-              autoGradedMax += q.marks ?? 0;
-              doc.setFont('times', 'italic');
-              doc.setFontSize(10);
-              doc.setTextColor(earned > 0 ? 0 : 180, earned > 0 ? 128 : 0, 0);
-              if (y > pageHeight - margin) {
-                doc.addPage();
-                y = margin;
-              }
-              doc.text(`Score: ${earned} / ${q.marks}`, margin + 10, y);
-              doc.setTextColor(0, 0, 0);
-              y += 7;
-            } else {
-              y += 2;
-            }
-          } else {
-            // Essay / short-answer
-            const responseText = studentAnswer ? String(studentAnswer) : '(No response provided)';
-            doc.setFont('times', 'normal');
-            doc.setFontSize(10);
-            doc.setTextColor(40, 40, 40);
-            const ansLines = doc.splitTextToSize(responseText, pageWidth - 2 * margin - 10);
-            for (const line of ansLines) {
-              if (y > pageHeight - margin) {
-                doc.addPage();
-                y = margin;
-              }
-              doc.text(line, margin + 8, y);
-              y += 5.5;
-            }
-            doc.setTextColor(0, 0, 0);
-            y += 4;
-          }
-
-          // Light divider between questions
-          if (y > pageHeight - margin) {
-            doc.addPage();
-            y = margin;
-          }
-          doc.setDrawColor(210, 210, 210);
-          doc.line(margin, y, pageWidth - margin, y);
-          doc.setDrawColor(0, 0, 0);
-          y += 7;
-        }
-
-        // Footer total
-        if (hasCorrectAnswers) {
-          if (y > pageHeight - 20) {
-            doc.addPage();
-            y = margin;
-          }
-          doc.setFont('times', 'bold');
-          doc.setFontSize(13);
-          doc.text(
-            `AUTO-GRADED TOTAL: ${autoGradedTotal} / ${autoGradedMax}`,
-            pageWidth / 2,
-            y + 6,
-            { align: 'center' },
-          );
-        }
-
-        const typedBlob = doc.output('blob');
+        const componentTitle = activeAssessment.scheme || activeAssessment.type;
         const typedFileName =
           `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course?.code || ''}`
             .replace(/[^a-z0-9._-]/gi, '_')
             .concat('.pdf');
+        const typedHtml = buildPdfDocumentHtml(settings, {
+          componentTitle,
+          subtitle: pdfDocumentVariants['typed-submission'].subtitle,
+          metadataRows: [
+            { label: 'Student Name: ', value: user.name },
+            { label: 'PRF No: ', value: user.prfId },
+            { label: 'Subject: ', value: course?.title || '' },
+            { label: 'Course Code: ', value: course?.code || '' },
+            { label: 'Semester: ', value: course?.semester || '' },
+            { label: 'Submitted At: ', value: new Date().toLocaleString() },
+          ],
+          bodyHtml: buildPdfQuestionBlocksHtml({
+            questions: currentActiveQuestions,
+            answers: latestAnswers,
+            assessmentType: activeAssessment.type,
+            showAnswers: true,
+            highlightSelectedChoice: true,
+            showAutoGradedScore: true,
+          }),
+        });
+        const typedBlob = await renderPdfHtmlToBlob(typedHtml, {
+          filename: typedFileName,
+          html2canvasScale: 2,
+        });
         const typedPath = buildCanonicalDrivePath(
           facultyName,
           course || null,
@@ -601,6 +493,10 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   const handleNotesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []) as File[];
     if (files.length === 0 || !settings?.googleAppsScriptUrl || !user || !activeAssessment) return;
+    if (!canUploadHandwrittenNotes) {
+      toastInfo('Handwritten upload is unavailable for objective assessments.');
+      return;
+    }
 
     const fileValidation = validateManyFiles(files, uploadPolicies.notes, 'Notes file');
     if (!fileValidation.ok) {
@@ -634,108 +530,19 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       const pageWidth = doc.internal.pageSize.getWidth();
       const pageHeight = doc.internal.pageSize.getHeight();
       const margin = 20;
-      let y = margin;
-
-      // Header image — constrained to proper width, no pixel-stretching
-      if (settings.headerImageUrl) {
-        try {
-          const imgData = await new Promise<string>((resolve, reject) => {
-            const img = new Image();
-            img.crossOrigin = 'Anonymous';
-            img.onload = () => {
-              const canvas = document.createElement('canvas');
-              canvas.width = img.width;
-              canvas.height = img.height;
-              const ctx = canvas.getContext('2d');
-              ctx?.drawImage(img, 0, 0);
-              resolve(canvas.toDataURL('image/png'));
-            };
-            img.onerror = () => reject();
-            img.src = settings.headerImageUrl!;
-          });
-          // Intrinsic size — scale to max width 80mm, preserve aspect ratio, never stretch
-          const tmpImg = new Image();
-          tmpImg.src = imgData;
-          await new Promise<void>((r) => {
-            tmpImg.onload = () => r();
-            tmpImg.onerror = () => r();
-          });
-          const maxImgWidth = 80; // mm
-          const maxImgHeight = 20; // mm hard cap
-          const naturalW = tmpImg.naturalWidth || 300;
-          const naturalH = tmpImg.naturalHeight || 60;
-          const ratio = Math.min(maxImgWidth / naturalW, maxImgHeight / naturalH);
-          const imgW = naturalW * ratio;
-          const imgH = naturalH * ratio;
-          doc.addImage(imgData, 'PNG', (pageWidth - imgW) / 2, y, imgW, imgH);
-          y += imgH + 6;
-        } catch {
-          // Continue without header image when loading fails.
-        }
-      }
-
-      // University & school header
-      doc.setFont('times', 'bold');
-      doc.setFontSize(16);
-      doc.text(settings.name || 'UNIVERSITY NAME', pageWidth / 2, y, { align: 'center' });
-      y += 8;
-      doc.setFontSize(13);
-      doc.text(settings.school || 'SCHOOL NAME', pageWidth / 2, y, { align: 'center' });
-      y += 8;
-
-      // Assessment type title
-      doc.setFontSize(12);
-      doc.text(activeAssessment.type.toUpperCase(), pageWidth / 2, y, { align: 'center' });
-      y += 7;
-
-      // "STUDENT SUBMISSION REPORT" — bold + underlined
-      doc.setFontSize(11);
-      const subtitle = 'STUDENT SUBMISSION REPORT';
-      doc.text(subtitle, pageWidth / 2, y, { align: 'center' });
-      const subtitleWidth = doc.getTextWidth(subtitle);
-      doc.setDrawColor(0, 0, 0);
-      doc.line(
-        pageWidth / 2 - subtitleWidth / 2,
-        y + 1.5,
-        pageWidth / 2 + subtitleWidth / 2,
-        y + 1.5,
-      );
-      y += 10;
-
-      // Divider line — separates header from details
-      doc.setLineWidth(0.5);
-      doc.line(margin, y, pageWidth - margin, y);
-      y += 8;
-
-      // Details grid — two columns, bold labels, normal values
-      const labelX = margin;
-      const valueX = 72;
-      const col2LabelX = pageWidth / 2 + 5;
-      const col2ValueX = pageWidth / 2 + 37;
-      doc.setFontSize(11);
-
-      const detailPairs: [string, string, string, string][] = [
-        ['Student Name:', user.name, 'PRF No:', user.prfId],
-        ['Subject:', course?.title || '', 'Course Code:', course?.code || ''],
-        ['Semester:', course?.semester || '', 'Upload Date:', new Date().toLocaleString()],
-      ];
-      for (const [l1, v1, l2, v2] of detailPairs) {
-        doc.setFont('times', 'bold');
-        doc.text(l1, labelX, y);
-        doc.setFont('times', 'normal');
-        doc.text(v1, valueX, y);
-        doc.setFont('times', 'bold');
-        doc.text(l2, col2LabelX, y);
-        doc.setFont('times', 'normal');
-        doc.text(v2, col2ValueX, y);
-        y += 8;
-      }
-
-      // Second divider under details
-      y += 2;
-      doc.setLineWidth(0.3);
-      doc.line(margin, y, pageWidth - margin, y);
-      y += 8;
+      const componentTitle = activeAssessment.scheme || activeAssessment.type;
+      let y = await renderPdfDocumentHeader(doc, settings, {
+        componentTitle,
+        subtitle: pdfDocumentVariants['handwritten-submission'].subtitle,
+        metadataRows: [
+          { label: 'Student Name: ', value: user.name },
+          { label: 'PRF No: ', value: user.prfId },
+          { label: 'Subject: ', value: course?.title || '' },
+          { label: 'Course Code: ', value: course?.code || '' },
+          { label: 'Semester: ', value: course?.semester || '' },
+          { label: 'Upload Date: ', value: new Date().toLocaleString() },
+        ],
+      });
 
       // --- Process each uploaded file and add content into doc / collect PDFs ---
       const pdfPageBuffers: ArrayBuffer[] = [];
@@ -894,6 +701,14 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   useEffect(() => {
     if (!activeAssessment || !user?.id) return;
 
+    if (isObjectiveAssessment) {
+      uploadedNotesDriveIdRef.current = null;
+      setUploadedNotesDriveId(null);
+      attemptMethodRef.current = 'typed';
+      setAttemptMethod('typed');
+      showAttemptLockNotice('objective');
+    }
+
     const limit = activeAssessment.timeLimit ? parseInt(activeAssessment.timeLimit.toString()) : 0;
     const defaultSeconds = limit > 0 ? limit * 60 : null;
     const attemptKey = `${activeAssessment.id}_${user.id}`;
@@ -961,7 +776,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     hydratedAttemptKeyRef.current = attemptKey;
     autosaveSignatureRef.current = `${JSON.stringify(savedAnswers)}::${savedTime ?? 'null'}::${savedMethod ?? 'null'}`;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeAssessment?.id, resumeAttempt, user?.id]);
+  }, [activeAssessment?.id, resumeAttempt, user?.id, isObjectiveAssessment]);
 
   useEffect(() => {
     if (!activeAssessment || !user?.id) return;
@@ -1025,25 +840,25 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     if (
       examState &&
       (!questions[examState] || questions[examState].length === 0) &&
-      !localQuestions[examState]
+      !localQuestions[examState] &&
+      activeAssessment?.driveFileId &&
+      settings?.googleAppsScriptUrl
     ) {
-      if (activeAssessment?.driveFileId && settings?.googleAppsScriptUrl) {
-        const fetchQs = async () => {
-          setFetchingExamQuestions(true);
-          try {
-            const fetched = await getFileContent(
-              activeAssessment.driveFileId!,
-              settings.googleAppsScriptUrl!,
-            );
-            if (fetched) setLocalQuestions((prev) => ({ ...prev, [examState]: fetched }));
-          } catch {
-            toastError('Error loading question paper from Drive.');
-          } finally {
-            setFetchingExamQuestions(false);
-          }
-        };
-        fetchQs();
-      }
+      const fetchQs = async () => {
+        setFetchingExamQuestions(true);
+        try {
+          const fetched = await getFileContent(
+            activeAssessment.driveFileId,
+            settings.googleAppsScriptUrl,
+          );
+          if (fetched) setLocalQuestions((prev) => ({ ...prev, [examState]: fetched }));
+        } catch {
+          toastError('Error loading question paper from Drive.');
+        } finally {
+          setFetchingExamQuestions(false);
+        }
+      };
+      fetchQs();
     }
 
     return () => {
@@ -1111,7 +926,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     isUploadingNotes,
     isInfoOpen,
     timeLeft,
-    activeAssessment?.allowNotesUpload,
+    shouldShowUploadSection,
   ]);
 
   if (!activeAssessment) return null;
@@ -1143,11 +958,19 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       {lockNotice && (
         <div className="fixed top-28 left-1/2 z-[998] -translate-x-1/2 animate-in fade-in slide-in-from-top duration-300">
           <div
-            className={`border px-4 py-3 text-xs font-semibold ${lockNotice === 'typed' ? 'border-blue-500/30 bg-blue-500 text-white' : 'border-emerald-500/30 bg-emerald-500 text-white'}`}
+            className={`border px-4 py-3 text-xs font-semibold ${
+              lockNotice === 'typed'
+                ? 'border-blue-500/30 bg-blue-500 text-white'
+                : lockNotice === 'handwritten'
+                  ? 'border-emerald-500/30 bg-emerald-500 text-white'
+                  : 'border-amber-500/30 bg-amber-500 text-slate-950'
+            }`}
           >
             {lockNotice === 'typed'
-              ? 'Manual typing selected. Handwritten notes upload is now locked for this attempt.'
-              : 'Handwritten notes upload selected. Manual typing is now locked for this attempt.'}
+              ? 'Manual typing selected. Upload is now locked.'
+              : lockNotice === 'handwritten'
+                ? 'Handwritten upload selected. Typing is now locked.'
+                : 'Handwritten upload is unavailable for objective assessments.'}
           </div>
         </div>
       )}
@@ -1177,7 +1000,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
             )}
           </div>
 
-          {isMobile && activeAssessment.allowNotesUpload && (
+          {isMobile && shouldShowUploadSection && (
             <div className="mt-3 flex items-center justify-center gap-3">
               <div ref={infoPopoverRef} className="relative flex shrink-0 items-center">
                 <button
@@ -1193,12 +1016,13 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                   <div
                     className={`absolute left-1/2 top-full z-20 mt-2 w-64 -translate-x-1/2 rounded-xl border px-3 py-2 text-[10px] leading-relaxed shadow-lg ${isDarkMode ? 'border-slate-700 bg-slate-900 text-slate-200' : 'border-slate-300 bg-white text-slate-700'}`}
                   >
-                    Upload handwritten answers here before finalizing your submission. Accepted:
-                    PDF, DOC, DOCX, JPG, PNG, WEBP, HEIC, GIF. Max: 30MB per file.
+                    {isObjectiveAssessment
+                      ? 'Objective assessments are typed-only. Handwritten upload remains locked for the full attempt.'
+                      : 'Upload handwritten answers here before finalizing your submission. Accepted: PDF, DOC, DOCX, JPG, PNG, WEBP, HEIC, GIF. Max: 30MB per file.'}
                   </div>
                 )}
               </div>
-              {attemptMethod === 'typed' ? (
+              {attemptMethod === 'typed' || isObjectiveAssessment ? (
                 <div className="flex h-[52px] min-w-[180px] shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-400 bg-amber-500/15 px-4 text-amber-500 select-none">
                   <span className="material-symbols-outlined text-[18px]">lock</span>
                   <span className="text-[11px] font-semibold uppercase tracking-wide">
@@ -1224,7 +1048,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                     multiple
                     accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tiff"
                     className="hidden"
-                    disabled={isUploadingNotes}
+                    disabled={isUploadingNotes || !canUploadHandwrittenNotes}
                     onChange={handleNotesUpload}
                   />
                 </label>
@@ -1242,7 +1066,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
               </p>
             </div>
             <div className="flex min-w-0 flex-wrap items-center justify-center gap-2 md:flex-nowrap md:flex-1 md:justify-center md:gap-2">
-              {activeAssessment.allowNotesUpload && (
+              {shouldShowUploadSection && (
                 <>
                   <div ref={infoPopoverRef} className="relative flex shrink-0 items-center">
                     <button
@@ -1258,12 +1082,13 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                       <div
                         className={`absolute left-1/2 top-full z-20 mt-2 w-64 -translate-x-1/2 rounded-xl border px-3 py-2 text-[10px] leading-relaxed shadow-lg ${isDarkMode ? 'border-slate-700 bg-slate-900 text-slate-200' : 'border-slate-300 bg-white text-slate-700'}`}
                       >
-                        Upload handwritten answers here before finalizing your submission. Accepted:
-                        PDF, DOC, DOCX, JPG, PNG, WEBP, HEIC, GIF. Max: 30MB per file.
+                        {isObjectiveAssessment
+                          ? 'Objective assessments are typed-only. Handwritten upload remains locked for the full attempt.'
+                          : 'Upload handwritten answers here before finalizing your submission. Accepted: PDF, DOC, DOCX, JPG, PNG, WEBP, HEIC, GIF. Max: 30MB per file.'}
                       </div>
                     )}
                   </div>
-                  {attemptMethod === 'typed' ? (
+                  {attemptMethod === 'typed' || isObjectiveAssessment ? (
                     <div className="flex h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-400 bg-amber-500/15 px-3 text-amber-500 select-none">
                       <span className="material-symbols-outlined text-base">lock</span>
                       <span className="text-[10px] font-semibold uppercase tracking-wide">
@@ -1289,7 +1114,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                         multiple
                         accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tiff"
                         className="hidden"
-                        disabled={isUploadingNotes}
+                        disabled={isUploadingNotes || !canUploadHandwrittenNotes}
                         onChange={handleNotesUpload}
                       />
                     </label>

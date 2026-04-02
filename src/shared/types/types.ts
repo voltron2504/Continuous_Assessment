@@ -50,6 +50,7 @@ export interface Faculty {
   name: string;
   email: string;
   dept: string;
+  photoUrl?: string;
 }
 
 export interface EvaluationComponent {
@@ -137,6 +138,7 @@ export interface Submission {
   answersJsonDriveId?: string; // ID of the JSON answers file on Drive (preserves answers after Firestore strip)
   submissionMethod?: 'typed' | 'handwritten';
   remainingTime?: number; // Seconds remaining when the submission was saved
+  submittedAt?: string;
   violations?: { timestamp: number; type: 'blur' | 'paste'; detail?: string }[];
 }
 

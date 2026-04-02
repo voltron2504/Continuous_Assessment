@@ -26,6 +26,12 @@ import {
   validateManyFiles,
 } from '../../../shared/utils/fileValidator';
 import { buildCanonicalDrivePath } from '../../../shared/utils/drivePaths';
+import {
+  generateAcademicSessionRange,
+  getAcademicSessionStartYear,
+  getConfiguredAcademicSession,
+  normalizeAcademicSession,
+} from '../../../shared/utils/academicSession';
 
 interface StudentPortalProps {
   user: Student;
@@ -88,7 +94,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
       | 'All'
       | 'Odd'
       | 'Even',
-    session: settings?.academicSession || '2025-26',
+    session: getConfiguredAcademicSession(settings?.academicSession),
   });
 
   const [showInstructions, setShowInstructions] = useState<string | null>(null);
@@ -698,8 +704,8 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   const targetSemester = (() => {
     if (viewFilter.session === 'All') return user.semester;
     const currentSem = parseInt(user.semester);
-    const currentSessionYear = parseInt((settings?.academicSession || '2025-26').split('-')[0]);
-    const selectedSessionYear = parseInt(viewFilter.session.split('-')[0]);
+    const currentSessionYear = getAcademicSessionStartYear(settings?.academicSession);
+    const selectedSessionYear = getAcademicSessionStartYear(viewFilter.session);
     if (isNaN(currentSem) || isNaN(currentSessionYear) || isNaN(selectedSessionYear))
       return user.semester;
     const yearDiff = selectedSessionYear - currentSessionYear;
@@ -725,7 +731,13 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
       return false;
     // Session filter: only exclude when the course HAS a year that doesn't match the
     // selected global session. Courses without a year are visible in all sessions.
-    if (viewFilter.session !== 'All' && c.year && c.year !== viewFilter.session) return false;
+    if (
+      viewFilter.session !== 'All' &&
+      normalizeAcademicSession(c.year) &&
+      normalizeAcademicSession(c.year) !== viewFilter.session
+    ) {
+      return false;
+    }
     return true;
   });
   const assignedCourseIds = new Set(studentCoursesBase.map((c) => c.id));
@@ -1527,35 +1539,12 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                 setViewFilter({ type, session });
               }}
             >
-              {(() => {
-                const currentYear = new Date().getFullYear();
-                const currentMonth = new Date().getMonth();
-                const startYear = 2025;
-                const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
-                const sessions: string[] = [];
-                for (let y = startYear; y <= endYear; y++) {
-                  sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
-                }
-                const allSessions = [
-                  ...new Set([
-                    ...sessions,
-                    ...(user.year
-                      ? [
-                          /^\d{4}$/.test(user.year)
-                            ? `${user.year}-${(parseInt(user.year) + 1).toString().slice(-2)}`
-                            : user.year,
-                        ]
-                      : []),
-                  ]),
-                ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
-                allSessions.sort();
-                return allSessions.map((sess) => (
-                  <React.Fragment key={sess}>
-                    <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
-                    <option value={`Even|${sess}`}>Even Sem ({sess})</option>
-                  </React.Fragment>
-                ));
-              })()}
+              {generateAcademicSessionRange(settings?.academicSession).map((sess) => (
+                <React.Fragment key={sess}>
+                  <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
+                  <option value={`Even|${sess}`}>Even Sem ({sess})</option>
+                </React.Fragment>
+              ))}
               <option value="All|All">Full History</option>
             </select>
           </div>
@@ -1632,35 +1621,12 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
             setViewFilter({ type, session });
           }}
         >
-          {(() => {
-            const currentYear = new Date().getFullYear();
-            const currentMonth = new Date().getMonth();
-            const startYear = 2025;
-            const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
-            const sessions: string[] = [];
-            for (let y = startYear; y <= endYear; y++) {
-              sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
-            }
-            const allSessions = [
-              ...new Set([
-                ...sessions,
-                ...(user.year
-                  ? [
-                      /^\d{4}$/.test(user.year)
-                        ? `${user.year}-${(parseInt(user.year) + 1).toString().slice(-2)}`
-                        : user.year,
-                    ]
-                  : []),
-              ]),
-            ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
-            allSessions.sort();
-            return allSessions.map((sess) => (
-              <React.Fragment key={sess}>
-                <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
-                <option value={`Even|${sess}`}>Even Sem ({sess})</option>
-              </React.Fragment>
-            ));
-          })()}
+          {generateAcademicSessionRange(settings?.academicSession).map((sess) => (
+            <React.Fragment key={sess}>
+              <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
+              <option value={`Even|${sess}`}>Even Sem ({sess})</option>
+            </React.Fragment>
+          ))}
           <option value="All|All">Full History</option>
         </select>
       </div>

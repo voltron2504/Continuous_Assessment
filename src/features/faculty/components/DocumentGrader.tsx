@@ -1,7 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { jsPDF } from 'jspdf';
-import { renderPdfHeader } from '../../../shared/utils/pdfExport';
 import {
   Assessment,
   Student,
@@ -17,6 +15,12 @@ import { toastError, toastSuccess, toastInfo } from '../../../shared/utils/toast
 import { uploadPolicies, validateSingleFile } from '../../../shared/utils/fileValidator';
 import { useAppContext } from '../../../shared/context/AppContext';
 import { buildCanonicalDrivePath } from '../../../shared/utils/drivePaths';
+import {
+  buildPdfDocumentHtml,
+  buildPdfQuestionBlocksHtml,
+  pdfDocumentVariants,
+  renderPdfHtmlToBlob,
+} from '../../../shared/utils/pdfDocument';
 
 interface DocumentGraderProps {
   assessment: Assessment;
@@ -330,104 +334,42 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
 
     setIsGeneratingTypedPdf(true);
     try {
-      const doc = new jsPDF();
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const pageHeight = doc.internal.pageSize.getHeight();
-      const margin = 20;
-      let y = margin;
-
-      // Centralized header rendering
-      y = renderPdfHeader(doc, assessment.type, settings, {
-        extraLines: ['STUDENT TYPED SUBMISSION'],
-      });
-      doc.line(pageWidth / 2 - 45, y + 2, pageWidth / 2 + 45, y + 2);
-      y += 14;
-
-      const detailsX = 30;
-      const valueX = 75;
-      doc.setFontSize(11);
-      const detailRows: [string, string][] = [
-        ['Student Name:', student.name],
-        ['PRF No:', student.prfId],
-        ['Subject:', course.title || ''],
-        ['Course Code:', course.code || ''],
-        ['Semester:', course.semester || ''],
-        ['Generated At:', new Date().toLocaleString()],
-      ];
-      for (const [label, value] of detailRows) {
-        doc.setFont('times', 'bold');
-        doc.text(label, detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(value, valueX, y);
-        y += 8;
-      }
-      doc.line(margin, y + 2, pageWidth - margin, y + 2);
-      y += 10;
-
       const sourceQuestions: Question[] = localQuestions.length > 0 ? localQuestions : questions;
-      const questionMap = new Map<string, Question>(sourceQuestions.map((q) => [String(q.id), q]));
-
-      for (let i = 0; i < answerEntries.length; i++) {
-        const [qid, ans] = answerEntries[i];
-        const q = questionMap.get(qid);
-        const qTitle = q?.text || `Question ${i + 1}`;
-
-        if (y > pageHeight - 35) {
-          doc.addPage();
-          y = margin;
-        }
-
-        doc.setFont('times', 'bold');
-        doc.setFontSize(11);
-        const qLines = doc.splitTextToSize(`Q${i + 1}: ${qTitle}`, pageWidth - 2 * margin);
-        qLines.forEach((line: string) => {
-          if (y > pageHeight - margin) {
-            doc.addPage();
-            y = margin;
-          }
-          doc.text(line, margin, y);
-          y += 6;
-        });
-
-        // Render MCQ options if Quiz/MCQ
-        if (assessment.type.toLowerCase().includes('quiz') || q?.type === 'mcq') {
-          if (q?.options && Array.isArray(q.options)) {
-            doc.setFont('times', 'normal');
-            doc.setFontSize(10);
-            q.options.forEach((opt, idx) => {
-              if (y > pageHeight - margin) {
-                doc.addPage();
-                y = margin;
-              }
-              const optLabel = String.fromCharCode(65 + idx); // A, B, C, D
-              doc.text(`${optLabel}. ${opt}`, margin + 8, y);
-              y += 5;
-            });
-            y += 2;
-          }
-        }
-
-        doc.setFont('times', 'normal');
-        doc.setFontSize(10);
-        const answerText = ans == null || ans === '' ? '(No response provided)' : String(ans);
-        const aLines = doc.splitTextToSize(answerText, pageWidth - 2 * margin - 6);
-        aLines.forEach((line: string) => {
-          if (y > pageHeight - margin) {
-            doc.addPage();
-            y = margin;
-          }
-          doc.text(line, margin + 4, y);
-          y += 5.5;
-        });
-        y += 4;
-      }
-
-      const blob = doc.output('blob');
+      const componentTitle = assessment.scheme || assessment.type;
       const fileName =
         `${student.name}_${student.prfId}_${assessment.type}_${course.code}_TypedAnswers.pdf`.replace(
           /[^a-z0-9._-]/gi,
           '_',
         );
+      const html = buildPdfDocumentHtml(settings, {
+        componentTitle,
+        subtitle: pdfDocumentVariants['typed-submission'].subtitle,
+        metadataRows: [
+          { label: 'Student Name: ', value: student.name },
+          { label: 'PRF No: ', value: student.prfId },
+          { label: 'Subject: ', value: course.title || '' },
+          { label: 'Course Code: ', value: course.code || '' },
+          { label: 'Semester: ', value: course.semester || '' },
+          {
+            label: 'Submitted At: ',
+            value: submission.submittedAt
+              ? new Date(submission.submittedAt).toLocaleString()
+              : new Date().toLocaleString(),
+          },
+        ],
+        bodyHtml: buildPdfQuestionBlocksHtml({
+          questions: sourceQuestions,
+          answers,
+          assessmentType: assessment.type,
+          showAnswers: true,
+          highlightSelectedChoice: true,
+          showAutoGradedScore: true,
+        }),
+      });
+      const blob = await renderPdfHtmlToBlob(html, {
+        filename: fileName,
+        html2canvasScale: 2,
+      });
       const category = 'Submissions';
       const path = buildCanonicalDrivePath(
         user?.name || 'Unknown Faculty',

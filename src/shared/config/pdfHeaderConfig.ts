@@ -18,7 +18,7 @@ export const defaultPdfHeaderConfig: PdfHeaderConfig = {
   schoolName: 'SCHOOL NAME',
   showSchoolName: true,
   showLogo: true,
-  showGeneratedAt: true,
+  showGeneratedAt: false,
   extraLines: [],
 };
 

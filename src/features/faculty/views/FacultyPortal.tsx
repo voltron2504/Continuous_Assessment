@@ -11,6 +11,11 @@ import { useAppContext } from '../../../shared/context/AppContext';
 import { useDeviceType } from '../../../shared/hooks/useDeviceType';
 import { toastError, toastSuccess, toastInfo } from '../../../shared/utils/toast';
 import { syncQuestionPaper, syncMarksheet } from '../../../shared/utils/syncUtils';
+import {
+  generateAcademicSessionRange,
+  getConfiguredAcademicSession,
+  normalizeAcademicSession,
+} from '../../../shared/utils/academicSession';
 
 interface FacultyPortalProps {
   isDarkMode: boolean;
@@ -56,7 +61,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
   // Session & Semester Switch (mirrors Admin portal logic)
   const [viewFilter, setViewFilter] = useState({
     type: 'Even' as 'All' | 'Odd' | 'Even',
-    session: settings?.academicSession || '2025-26',
+    session: getConfiguredAcademicSession(settings?.academicSession),
   });
 
   useEffect(() => {
@@ -95,7 +100,13 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
   // Only show courses assigned to this faculty member, filtered by session & semester
   const myCourses = courses.filter((c) => {
     if (c.facultyId !== user.id) return false;
-    if (viewFilter.session !== 'All' && c.year && c.year !== viewFilter.session) return false;
+    if (
+      viewFilter.session !== 'All' &&
+      normalizeAcademicSession(c.year) &&
+      normalizeAcademicSession(c.year) !== viewFilter.session
+    ) {
+      return false;
+    }
     if (viewFilter.type === 'All') return true;
     const sem = parseInt(c.semester);
     if (isNaN(sem)) return true;
@@ -309,28 +320,9 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
   // PDF export removed as per user request
 
   const sessionDropdownOptions = (() => {
-    const currentYear = new Date().getFullYear();
-    const currentMonth = new Date().getMonth();
-    const startYear = 2025;
-    const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
-    const sessions: string[] = [];
-    for (let y = startYear; y <= endYear; y++) {
-      sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
-    }
-    const allSessions = [
-      ...new Set([
-        ...sessions,
-        ...students.map((s) => {
-          if (s.year && /^\d{4}$/.test(s.year))
-            return `${s.year}-${(parseInt(s.year) + 1).toString().slice(-2)}`;
-          return s.year;
-        }),
-      ]),
-    ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
-    allSessions.sort();
     return (
       <React.Fragment>
-        {allSessions.map((sess) => (
+        {generateAcademicSessionRange(settings?.academicSession).map((sess) => (
           <React.Fragment key={sess}>
             <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
             <option value={`Even|${sess}`}>Even Sem ({sess})</option>
@@ -347,7 +339,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
       value={`${viewFilter.type}|${viewFilter.session}`}
       onChange={(e) => {
         const [type, session] = e.target.value.split('|');
-        setViewFilter({ type, session });
+        setViewFilter({ type: type as 'All' | 'Odd' | 'Even', session });
       }}
     >
       {sessionDropdownOptions}

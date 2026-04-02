@@ -2,6 +2,11 @@ import React, { useState, useRef } from 'react';
 import { Course, Faculty, Program, Student } from '../../../shared/types/types';
 import { useAppContext } from '../../../shared/context/AppContext';
 import { toastError, toastInfo, toastSuccess } from '../../../shared/utils/toast';
+import { prepareFacultyPhotoDataUrl } from '../../../shared/utils/facultyPhoto';
+import {
+  generateAcademicSessionRange,
+  getConfiguredAcademicSession,
+} from '../../../shared/utils/academicSession';
 
 interface EntityManagementTabProps {
   isDarkMode: boolean;
@@ -30,6 +35,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
     courses,
     students,
     assessmentTemplates,
+    settings,
     addProgram: onAddProgram,
     updateProgram: onUpdateProgram,
     deleteProgram: onDeleteProgram,
@@ -65,9 +71,10 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
 
   const studentFileRef = useRef<HTMLInputElement>(null);
   const courseFileRef = useRef<HTMLInputElement>(null);
+  const facultyPhotoInputRef = useRef<HTMLInputElement>(null);
 
   const [progForm, setProgForm] = useState({ name: '', semesters: '8', specs: '' });
-  const [facForm, setFacForm] = useState({ name: '', email: '', dept: '' });
+  const [facForm, setFacForm] = useState({ name: '', email: '', dept: '', photoUrl: '' });
   const [courseForm, setCourseForm] = useState({
     title: '',
     code: '',
@@ -83,8 +90,50 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
     programId: '',
     spec: '',
     sem: '1',
-    year: new Date().getFullYear().toString(),
+    year: getConfiguredAcademicSession(settings?.academicSession),
   });
+  const [facultyPhotoError, setFacultyPhotoError] = useState('');
+  const [isProcessingFacultyPhoto, setIsProcessingFacultyPhoto] = useState(false);
+
+  const modalFieldClass = `w-full rounded-xl border px-5 py-4 outline-none font-bold transition-colors ${
+    isDarkMode
+      ? 'bg-slate-900 border-white/20 text-white placeholder:text-white/60'
+      : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400'
+  }`;
+  const modalSelectClass = `w-full rounded-xl border px-5 py-4 outline-none font-bold transition-colors ${
+    isDarkMode
+      ? 'bg-slate-900 border-white/20 text-white'
+      : 'bg-slate-50 border-slate-200 text-slate-900'
+  }`;
+  const modalOptionClass = isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900';
+  const facultyDepartmentOptions = Array.from(
+    new Set(programs.map((program) => program.name.trim()).filter(Boolean)),
+  );
+  const selectedCourseProgram = programs.find((program) => program.id === courseForm.programId);
+  const selectedStudentProgram = programs.find((program) => program.id === studentForm.programId);
+  const courseSemesterOptions = selectedCourseProgram
+    ? Array.from({ length: selectedCourseProgram.totalSemesters }, (_, index) =>
+        (index + 1).toString(),
+      )
+    : [];
+  const studentSemesterOptions = selectedStudentProgram
+    ? Array.from({ length: selectedStudentProgram.totalSemesters }, (_, index) =>
+        (index + 1).toString(),
+      )
+    : [];
+
+  const renderFacultyAvatar = (member: Faculty, sizeClass: string, textClass: string) =>
+    member.photoUrl ? (
+      <img src={member.photoUrl} alt={member.name} className={`${sizeClass} rounded-xl object-cover`} />
+    ) : (
+      <div
+        className={`${sizeClass} rounded-xl flex items-center justify-center font-black ${textClass} ${
+          isDarkMode ? 'bg-glass-teal/20 text-glass-teal' : 'bg-teal-100 text-teal-700'
+        }`}
+      >
+        {getInitials(member.name)}
+      </div>
+    );
 
   // Filtered Courses for Subject Assignment (uses viewCourses as base)
   const filteredCourses = viewCourses.filter((c) => {
@@ -105,7 +154,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
 
   const resetForms = () => {
     setProgForm({ name: '', semesters: '8', specs: '' });
-    setFacForm({ name: '', email: '', dept: '' });
+    setFacForm({ name: '', email: '', dept: '', photoUrl: '' });
     setCourseForm({
       title: '',
       code: '',
@@ -121,8 +170,10 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       programId: '',
       spec: '',
       sem: '1',
-      year: new Date().getFullYear().toString(),
+      year: getConfiguredAcademicSession(settings?.academicSession),
     });
+    setFacultyPhotoError('');
+    setIsProcessingFacultyPhoto(false);
     setShowModal(null);
     setEditId(null);
     setPromotionSemester('');
@@ -224,7 +275,8 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
   };
 
   const handleEditFaculty = (f: Faculty) => {
-    setFacForm({ name: f.name, email: f.email, dept: f.dept });
+    setFacForm({ name: f.name, email: f.email, dept: f.dept, photoUrl: f.photoUrl || '' });
+    setFacultyPhotoError('');
     setEditId(f.id);
     setShowModal('faculty');
   };
@@ -279,10 +331,30 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       name: facForm.name,
       email: facForm.email.toLowerCase().trim(),
       dept: facForm.dept,
+      photoUrl: facForm.photoUrl || undefined,
     };
     if (editId) onUpdateFaculty(data);
     else onAddFaculty(data);
     resetForms();
+  };
+
+  const handleFacultyPhotoChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setFacultyPhotoError('');
+    setIsProcessingFacultyPhoto(true);
+    try {
+      const photoUrl = await prepareFacultyPhotoDataUrl(file);
+      setFacForm((prev) => ({ ...prev, photoUrl }));
+    } catch (error: any) {
+      const message = error?.message || 'Unable to process faculty photo.';
+      setFacultyPhotoError(message);
+      toastError(message);
+    } finally {
+      setIsProcessingFacultyPhoto(false);
+      if (facultyPhotoInputRef.current) facultyPhotoInputRef.current.value = '';
+    }
   };
 
   const handleSaveCourse = () => {
@@ -734,26 +806,30 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
               </div>
 
               <select
-                className={`w-full md:w-auto min-w-[140px] px-4 py-2.5 rounded-xl text-xs font-bold outline-none border transition-all ${isDarkMode ? 'bg-slate-950/40 border-white/10 text-white focus:border-glass-teal' : 'bg-slate-50 border-slate-200 text-slate-900 focus:border-glass-teal'}`}
+                className={`w-full md:w-auto min-w-[140px] px-4 py-2.5 rounded-xl text-xs font-bold outline-none border transition-all ${isDarkMode ? 'bg-slate-900 border-white/20 text-white focus:border-glass-teal' : 'bg-slate-50 border-slate-200 text-slate-900 focus:border-glass-teal'}`}
                 value={filterSemester}
                 onChange={(e) => setFilterSemester(e.target.value)}
               >
-                <option value="">All Semesters</option>
+                <option value="" className={modalOptionClass}>
+                  All Semesters
+                </option>
                 {[...new Set(courses.map((c) => c.semester))].sort().map((sem) => (
-                  <option key={sem} value={sem}>
+                  <option key={sem} value={sem} className={modalOptionClass}>
                     Semester {sem}
                   </option>
                 ))}
               </select>
 
               <select
-                className={`w-full md:w-auto min-w-[180px] px-4 py-2.5 rounded-xl text-xs font-bold outline-none border transition-all ${isDarkMode ? 'bg-slate-950/40 border-white/10 text-white focus:border-glass-teal' : 'bg-slate-50 border-slate-200 text-slate-900 focus:border-glass-teal'}`}
+                className={`w-full md:w-auto min-w-[180px] px-4 py-2.5 rounded-xl text-xs font-bold outline-none border transition-all ${isDarkMode ? 'bg-slate-900 border-white/20 text-white focus:border-glass-teal' : 'bg-slate-50 border-slate-200 text-slate-900 focus:border-glass-teal'}`}
                 value={filterFaculty}
                 onChange={(e) => setFilterFaculty(e.target.value)}
               >
-                <option value="">All Faculty</option>
+                <option value="" className={modalOptionClass}>
+                  All Faculty
+                </option>
                 {faculty.map((f) => (
-                  <option key={f.id} value={f.id}>
+                  <option key={f.id} value={f.id} className={modalOptionClass}>
                     {f.name}
                   </option>
                 ))}
@@ -829,7 +905,17 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                     className={`${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50/50'}`}
                   >
                     <td className="px-6 py-6 font-bold text-slate-500">{idx + 1}</td>
-                    <td className="px-10 py-6 font-bold">{f.name}</td>
+                    <td className="px-10 py-6">
+                      <div className="flex items-center gap-4">
+                        {renderFacultyAvatar(f, 'size-12', 'text-sm')}
+                        <div>
+                          <div className="font-bold">{f.name}</div>
+                          <div className="text-[10px] opacity-60 uppercase tracking-wide">
+                            {f.dept || 'Faculty'}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
                     <td className="px-10 py-6 opacity-70">{f.email}</td>
                     <td className="px-10 py-6 text-right">
                       <div className="flex items-center justify-end gap-2">
@@ -1167,9 +1253,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                   className={`p-5 rounded-[2rem] border ${isDarkMode ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'}`}
                 >
                   <div className="flex gap-4 items-center mb-4">
-                    <div className="size-10 rounded-xl bg-glass-teal/20 flex items-center justify-center text-glass-teal font-black text-lg">
-                      {f.name.charAt(0)}
-                    </div>
+                    {renderFacultyAvatar(f, 'size-10', 'text-lg')}
                     <div className="flex-1 min-w-0">
                       <h4
                         className={`font-black text-sm truncate ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
@@ -1177,6 +1261,9 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                         {f.name}
                       </h4>
                       <p className="text-[10px] opacity-60 truncate">{f.email}</p>
+                      <p className="text-[9px] font-semibold uppercase tracking-wide text-glass-teal mt-1 truncate">
+                        {f.dept || 'Faculty'}
+                      </p>
                     </div>
                   </div>
                   <div className="flex justify-end gap-2 pt-4 border-t border-slate-500/10">
@@ -1466,14 +1553,14 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
             {showModal === 'program' && (
               <div className="space-y-6">
                 <input
-                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  className={modalFieldClass}
                   placeholder="Program Name"
                   value={progForm.name}
                   onChange={(e) => setProgForm({ ...progForm, name: e.target.value })}
                   autoComplete="organization"
                 />
                 <input
-                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  className={modalFieldClass}
                   placeholder="Semesters (e.g. 8)"
                   type="number"
                   value={progForm.semesters}
@@ -1481,7 +1568,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                   autoComplete="off"
                 />
                 <textarea
-                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  className={modalFieldClass}
                   placeholder="Specializations (Comma separated)"
                   value={progForm.specs}
                   onChange={(e) => setProgForm({ ...progForm, specs: e.target.value })}
@@ -1499,27 +1586,98 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
             {showModal === 'faculty' && (
               <div className="space-y-6">
                 <input
-                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  ref={facultyPhotoInputRef}
+                  type="file"
+                  accept=".png,.jpg,.jpeg,.webp"
+                  className="hidden"
+                  onChange={handleFacultyPhotoChange}
+                />
+                <div className="flex items-center gap-4 rounded-2xl border border-white/10 p-4">
+                  {facForm.photoUrl ? (
+                    <img
+                      src={facForm.photoUrl}
+                      alt="Faculty preview"
+                      className="size-20 rounded-2xl object-cover"
+                    />
+                  ) : (
+                    <div
+                      className={`size-20 rounded-2xl flex items-center justify-center font-black text-xl ${
+                        isDarkMode ? 'bg-glass-teal/20 text-glass-teal' : 'bg-teal-100 text-teal-700'
+                      }`}
+                    >
+                      {getInitials(facForm.name || 'Faculty')}
+                    </div>
+                  )}
+                  <div className="flex-1 space-y-3">
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                        Display Picture
+                      </p>
+                      <p className={`text-xs ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}>
+                        Admin-managed only. Accepted: PNG, JPG, JPEG, WEBP. Stored as a compressed image.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => facultyPhotoInputRef.current?.click()}
+                        disabled={isProcessingFacultyPhoto}
+                        className="rounded-xl border border-glass-teal/30 bg-glass-teal/10 px-4 py-2 text-[10px] font-bold uppercase tracking-wide text-glass-teal disabled:opacity-50"
+                      >
+                        {facForm.photoUrl ? 'Replace Photo' : 'Upload Photo'}
+                      </button>
+                      {facForm.photoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFacForm((prev) => ({ ...prev, photoUrl: '' }));
+                            setFacultyPhotoError('');
+                          }}
+                          className="rounded-xl border border-glass-rose/30 bg-glass-rose/10 px-4 py-2 text-[10px] font-bold uppercase tracking-wide text-glass-rose"
+                        >
+                          Remove Photo
+                        </button>
+                      )}
+                    </div>
+                    {facultyPhotoError && (
+                      <p className="text-[10px] font-semibold text-glass-rose">{facultyPhotoError}</p>
+                    )}
+                  </div>
+                </div>
+                <input
+                  className={modalFieldClass}
                   placeholder="Full Name"
                   value={facForm.name}
                   onChange={(e) => setFacForm({ ...facForm, name: e.target.value })}
                   autoComplete="name"
                 />
                 <input
-                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  className={modalFieldClass}
                   placeholder="Email Address"
                   type="email"
                   value={facForm.email}
                   onChange={(e) => setFacForm({ ...facForm, email: e.target.value })}
                   autoComplete="email"
                 />
-                <input
-                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
-                  placeholder="Department"
+                <select
+                  className={modalSelectClass}
                   value={facForm.dept}
                   onChange={(e) => setFacForm({ ...facForm, dept: e.target.value })}
-                  autoComplete="organization"
-                />
+                >
+                  <option value="" className={modalOptionClass}>
+                    Select Department
+                  </option>
+                  {facForm.dept && !facultyDepartmentOptions.includes(facForm.dept) && (
+                    <option value={facForm.dept} className={modalOptionClass}>
+                      {facForm.dept}
+                    </option>
+                  )}
+                  {facultyDepartmentOptions.map((department) => (
+                    <option key={department} value={department} className={modalOptionClass}>
+                      {department}
+                    </option>
+                  ))}
+                </select>
                 <button
                   onClick={handleSaveFaculty}
                   className="w-full bg-glass-teal text-slate-900 py-5 rounded-2xl font-semibold text-xs uppercase tracking-wide shadow-xl shadow-glass-teal/20 hover:scale-[1.02] hover:shadow-2xl transition-all"
@@ -1537,7 +1695,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                       Select Course from Mapping
                     </label>
                     <select
-                      className="w-full bg-slate-900 border border-white/20 rounded-xl px-5 py-4 outline-none font-bold text-white placeholder-white/70 dark:bg-slate-900 dark:text-white focus:ring-2 focus:ring-glass-teal/60"
+                      className={modalSelectClass}
                       value={editId || ''}
                       onChange={(e) => {
                         const c = courses.find((item) => item.id === e.target.value);
@@ -1555,9 +1713,11 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                         }
                       }}
                     >
-                      <option value="">Choose Course</option>
+                      <option value="" className={modalOptionClass}>
+                        Choose Course
+                      </option>
                       {courses.map((c) => (
-                        <option key={c.id} value={c.id} className="text-slate-900">
+                        <option key={c.id} value={c.id} className={modalOptionClass}>
                           {c.code} - {c.title}
                         </option>
                       ))}
@@ -1575,13 +1735,15 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                     )}
 
                     <select
-                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      className={modalSelectClass}
                       value={courseForm.facId}
                       onChange={(e) => setCourseForm({ ...courseForm, facId: e.target.value })}
                     >
-                      <option value="">Assign Faculty</option>
+                      <option value="" className={modalOptionClass}>
+                        Assign Faculty
+                      </option>
                       {faculty.map((f) => (
-                        <option key={f.id} value={f.id} className="text-slate-900">
+                        <option key={f.id} value={f.id} className={modalOptionClass}>
                           {f.name}
                         </option>
                       ))}
@@ -1590,25 +1752,42 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                 ) : (
                   <>
                     <input
-                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      className={modalFieldClass}
                       placeholder="Course Title"
                       value={courseForm.title}
                       onChange={(e) => setCourseForm({ ...courseForm, title: e.target.value })}
                     />
                     <input
-                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      className={modalFieldClass}
                       placeholder="Course Code"
                       value={courseForm.code}
                       onChange={(e) => setCourseForm({ ...courseForm, code: e.target.value })}
                     />
                     <select
-                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      className={modalSelectClass}
                       value={courseForm.programId}
-                      onChange={(e) => setCourseForm({ ...courseForm, programId: e.target.value })}
+                      onChange={(e) => {
+                        const programId = e.target.value;
+                        const program = programs.find((item) => item.id === programId);
+                        const nextSemesterOptions = program
+                          ? Array.from({ length: program.totalSemesters }, (_, index) =>
+                              (index + 1).toString(),
+                            )
+                          : [];
+                        setCourseForm((prev) => ({
+                          ...prev,
+                          programId,
+                          spec:
+                            prev.spec && program?.specializations.includes(prev.spec) ? prev.spec : '',
+                          sem: nextSemesterOptions.includes(prev.sem) ? prev.sem : '1',
+                        }));
+                      }}
                     >
-                      <option value="">Select Program</option>
+                      <option value="" className={modalOptionClass}>
+                        Select Program
+                      </option>
                       {programs.map((p) => (
-                        <option key={p.id} value={p.id} className="text-slate-900">
+                        <option key={p.id} value={p.id} className={modalOptionClass}>
                           {p.name}
                         </option>
                       ))}
@@ -1616,34 +1795,44 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
 
                     {courseForm.programId && (
                       <select
-                        className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                        className={modalSelectClass}
                         value={courseForm.spec}
                         onChange={(e) => setCourseForm({ ...courseForm, spec: e.target.value })}
                       >
-                        <option value="">Select Specialization</option>
+                        <option value="" className={modalOptionClass}>
+                          Select Specialization
+                        </option>
                         {programs
                           .find((p) => p.id === courseForm.programId)
                           ?.specializations.map((s) => (
-                            <option key={s} value={s} className="text-slate-900">
+                            <option key={s} value={s} className={modalOptionClass}>
                               {s}
                             </option>
                           ))}
                       </select>
                     )}
 
-                    <input
-                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
-                      placeholder="Semester (1, 2, 3...)"
-                      type="number"
+                    <select
+                      className={modalSelectClass}
                       value={courseForm.sem}
                       onChange={(e) => setCourseForm({ ...courseForm, sem: e.target.value })}
-                    />
+                      disabled={!selectedCourseProgram}
+                    >
+                      <option value="" className={modalOptionClass}>
+                        {selectedCourseProgram ? 'Select Semester' : 'Select Program First'}
+                      </option>
+                      {courseSemesterOptions.map((semester) => (
+                        <option key={semester} value={semester} className={modalOptionClass}>
+                          Semester {semester}
+                        </option>
+                      ))}
+                    </select>
                     <div className="space-y-2">
                       <label className="text-[10px] font-semibold uppercase text-slate-500 tracking-wide">
                         Subject CIA Max Marks
                       </label>
                       <input
-                        className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                        className={modalFieldClass}
                         type="number"
                         value={courseForm.ciaMaxMarks}
                         onChange={(e) =>
@@ -1666,14 +1855,14 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
             {showModal === 'student' && (
               <div className="space-y-6">
                 <input
-                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  className={modalFieldClass}
                   placeholder="Student Full Name"
                   value={studentForm.name}
                   onChange={(e) => setStudentForm({ ...studentForm, name: e.target.value })}
                   autoComplete="name"
                 />
                 <input
-                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  className={modalFieldClass}
                   placeholder="PRF ID (Enrollment No.)"
                   value={studentForm.prf}
                   onChange={(e) => setStudentForm({ ...studentForm, prf: e.target.value })}
@@ -1686,49 +1875,67 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                       Year / Session
                     </label>
                     <select
-                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                      className={modalSelectClass}
                       value={studentForm.year}
                       onChange={(e) => setStudentForm({ ...studentForm, year: e.target.value })}
                     >
-                      <option value="">Select Session</option>
-                      {Array.from({ length: 6 }).map((_, i) => {
-                        const startYear = 2024 + i;
-                        const endYear = (startYear + 1).toString().slice(-2);
-                        const label = `${startYear}-${endYear}`;
-                        return (
-                          <option
-                            key={label}
-                            value={label}
-                            className="bg-slate-900 text-white dark:bg-slate-900 dark:text-white"
-                          >
-                            {label}
-                          </option>
-                        );
-                      })}
+                      <option value="" className={modalOptionClass}>
+                        Select Session
+                      </option>
+                      {generateAcademicSessionRange(settings?.academicSession).map((label) => (
+                        <option key={label} value={label} className={modalOptionClass}>
+                          {label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="space-y-2">
                     <label className="text-[10px] font-semibold uppercase text-slate-500 tracking-wide">
                       Semester
                     </label>
-                    <input
-                      className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
-                      placeholder="1, 2..."
-                      type="number"
+                    <select
+                      className={modalSelectClass}
                       value={studentForm.sem}
                       onChange={(e) => setStudentForm({ ...studentForm, sem: e.target.value })}
-                    />
+                      disabled={!selectedStudentProgram}
+                    >
+                      <option value="" className={modalOptionClass}>
+                        {selectedStudentProgram ? 'Select Semester' : 'Select Program First'}
+                      </option>
+                      {studentSemesterOptions.map((semester) => (
+                        <option key={semester} value={semester} className={modalOptionClass}>
+                          Semester {semester}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
                 <select
-                  className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                  className={modalSelectClass}
                   value={studentForm.programId}
-                  onChange={(e) => setStudentForm({ ...studentForm, programId: e.target.value })}
+                  onChange={(e) => {
+                    const programId = e.target.value;
+                    const program = programs.find((item) => item.id === programId);
+                    const nextSemesterOptions = program
+                      ? Array.from({ length: program.totalSemesters }, (_, index) =>
+                          (index + 1).toString(),
+                        )
+                      : [];
+                    setStudentForm((prev) => ({
+                      ...prev,
+                      programId,
+                      spec:
+                        prev.spec && program?.specializations.includes(prev.spec) ? prev.spec : '',
+                      sem: nextSemesterOptions.includes(prev.sem) ? prev.sem : '1',
+                    }));
+                  }}
                 >
-                  <option value="">Select Program</option>
+                  <option value="" className={modalOptionClass}>
+                    Select Program
+                  </option>
                   {programs.map((p) => (
-                    <option key={p.id} value={p.id} className="text-slate-900">
+                    <option key={p.id} value={p.id} className={modalOptionClass}>
                       {p.name}
                     </option>
                   ))}
@@ -1736,15 +1943,17 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
 
                 {studentForm.programId && (
                   <select
-                    className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                    className={modalSelectClass}
                     value={studentForm.spec}
                     onChange={(e) => setStudentForm({ ...studentForm, spec: e.target.value })}
                   >
-                    <option value="">Select Specialization</option>
+                    <option value="" className={modalOptionClass}>
+                      Select Specialization
+                    </option>
                     {programs
                       .find((p) => p.id === studentForm.programId)
                       ?.specializations.map((s) => (
-                        <option key={s} value={s} className="text-slate-900">
+                        <option key={s} value={s} className={modalOptionClass}>
                           {s}
                         </option>
                       ))}
@@ -1777,18 +1986,20 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                     Select Current Semester
                   </label>
                   <select
-                    className="w-full bg-slate-500/5 border border-white/10 rounded-xl px-5 py-4 outline-none font-bold text-slate-700 dark:text-white"
+                    className={modalSelectClass}
                     value={promotionSemester}
                     onChange={(e) => {
                       setPromotionSemester(e.target.value);
                       setPromotionExceptions([]);
                     }}
                   >
-                    <option value="">Choose Semester</option>
+                    <option value="" className={modalOptionClass}>
+                      Choose Semester
+                    </option>
                     {[...new Set(students.map((s) => s.semester))]
                       .sort((a: string, b: string) => parseInt(a) - parseInt(b))
                       .map((sem: string) => (
-                        <option key={sem} value={sem} className="text-slate-900">
+                        <option key={sem} value={sem} className={modalOptionClass}>
                           Semester {sem} ({getStudentsInSemester(sem).length} students)
                         </option>
                       ))}

@@ -7,6 +7,11 @@ import DataDownloadsTab from '../components/DataDownloadsTab';
 import EntityManagementTab from '../components/EntityManagementTab';
 import FacultyProgressTab from '../components/FacultyProgressTab';
 import MaintenanceTab from '../components/MaintenanceTab';
+import {
+  generateAcademicSessionRange,
+  getConfiguredAcademicSession,
+  normalizeAcademicSession,
+} from '../../../shared/utils/academicSession';
 
 interface AdminPortalProps {
   isDarkMode: boolean;
@@ -54,11 +59,17 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
   // Oversight Semester & Session Switch
   const [viewFilter, setViewFilter] = useState({
     type: 'Even' as 'All' | 'Odd' | 'Even',
-    session: settings?.academicSession || '2025-26',
+    session: getConfiguredAcademicSession(settings?.academicSession),
   });
 
   const viewCourses = courses.filter((c) => {
-    if (viewFilter.session !== 'All' && c.year && c.year !== viewFilter.session) return false;
+    if (
+      viewFilter.session !== 'All' &&
+      normalizeAcademicSession(c.year) &&
+      normalizeAcademicSession(c.year) !== viewFilter.session
+    ) {
+      return false;
+    }
     if (viewFilter.type === 'All') return true;
     const sem = parseInt(c.semester);
     if (isNaN(sem)) return true;
@@ -66,7 +77,13 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
   });
 
   const filteredStudents = students.filter((s) => {
-    if (viewFilter.session !== 'All' && s.year !== viewFilter.session) return false;
+    if (
+      viewFilter.session !== 'All' &&
+      normalizeAcademicSession(s.year) &&
+      normalizeAcademicSession(s.year) !== viewFilter.session
+    ) {
+      return false;
+    }
     if (viewFilter.type === 'All') return true;
     const sem = parseInt(s.semester);
     if (isNaN(sem)) return true;
@@ -181,34 +198,12 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
                 setViewFilter({ type: type as 'All' | 'Odd' | 'Even', session });
               }}
             >
-              {(() => {
-                const currentYear = new Date().getFullYear();
-                const currentMonth = new Date().getMonth();
-                const startYear = 2025;
-                const endYear = currentMonth >= 6 ? currentYear + 1 : currentYear;
-                const sessions = [];
-                for (let y = startYear; y <= endYear; y++) {
-                  sessions.push(`${y}-${(y + 1).toString().slice(-2)}`);
-                }
-                const allSessions = [
-                  ...new Set([
-                    ...sessions,
-                    ...students.map((s) => {
-                      if (s.year && /^\d{4}$/.test(s.year))
-                        return `${s.year}-${(parseInt(s.year) + 1).toString().slice(-2)}`;
-                      return s.year;
-                    }),
-                  ]),
-                ].filter((s) => s && /^\d{4}-\d{2}$/.test(s) && s >= '2025-26');
-                allSessions.sort();
-
-                return allSessions.map((sess) => (
-                  <React.Fragment key={sess}>
-                    <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
-                    <option value={`Even|${sess}`}>Even Sem ({sess})</option>
-                  </React.Fragment>
-                ));
-              })()}
+              {generateAcademicSessionRange(settings?.academicSession).map((sess) => (
+                <React.Fragment key={sess}>
+                  <option value={`Odd|${sess}`}>Odd Sem ({sess})</option>
+                  <option value={`Even|${sess}`}>Even Sem ({sess})</option>
+                </React.Fragment>
+              ))}
               <option value="All|All">Full History</option>
             </select>
             <img

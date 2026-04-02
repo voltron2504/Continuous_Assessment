@@ -36,8 +36,18 @@ export const INITIAL_PROGRAMS: Program[] = [
 ];
 
 export const INITIAL_FACULTY: Faculty[] = [
-  { id: 'f1', name: 'Dr. Robert Chen', email: 'robert@niu.edu.in', dept: 'Computer Science' },
-  { id: 'f2', name: 'Dr. Elena Rodriguez', email: 'elena@niu.edu.in', dept: 'Physics' },
+  {
+    id: 'f1',
+    name: 'Dr. Robert Chen',
+    email: 'robert@niu.edu.in',
+    dept: 'Computer Science',
+  },
+  {
+    id: 'f2',
+    name: 'Dr. Elena Rodriguez',
+    email: 'elena@niu.edu.in',
+    dept: 'Physics',
+  },
   { id: 'f3', name: 'Naman Soni', email: 'naman.soni@niu.edu.in', dept: 'Design' },
 ];
 

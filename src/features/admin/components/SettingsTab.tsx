@@ -6,6 +6,7 @@ import { INITIAL_SETTINGS } from '../../../shared/constants/constants';
 import { toastError, toastInfo, toastSuccess } from '../../../shared/utils/toast';
 import { uploadPolicies, validateSingleFile } from '../../../shared/utils/fileValidator';
 import { usesDefaultPlaceholderSettings } from '../../../shared/utils/settingsGuards';
+import { generateAcademicSessionRange } from '../../../shared/utils/academicSession';
 
 interface SettingsTabProps {
   isDarkMode: boolean;
@@ -313,22 +314,17 @@ const SettingsTab: React.FC<SettingsTabProps> = ({ isDarkMode }) => {
             onChange={(e) => setLocalSettings((s) => ({ ...s, academicSession: e.target.value }))}
           >
             <option value="">Select Session</option>
-            {Array.from({ length: 6 }).map((_, i) => {
-              const startYear = 2024 + i;
-              const endYear = (startYear + 1).toString().slice(-2);
-              const label = `${startYear}-${endYear}`;
-              return (
+            {generateAcademicSessionRange(localSettings.academicSession || settings.academicSession).map(
+              (label) => (
                 <option
                   key={label}
                   value={label}
-                  className={
-                    isDarkMode ? 'bg-slate-900 text-white' : 'text-slate-50 text-slate-900'
-                  }
+                  className={isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}
                 >
                   {label}
                 </option>
-              );
-            })}
+              ),
+            )}
           </select>
         </div>
 

@@ -47,11 +47,6 @@ export function renderPdfHeader(
       y += 7;
     });
   }
-  if (config.showGeneratedAt) {
-    doc.setFontSize(10);
-    doc.text(`Generated At: ${new Date().toLocaleString()}`, pageWidth / 2, y, { align: 'center' });
-    y += 7;
-  }
   return y;
 }
 

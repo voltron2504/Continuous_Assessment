@@ -5,9 +5,13 @@ import { Course, Submission } from '../../../shared/types/types';
 import { useAppContext } from '../../../shared/context/AppContext';
 import { generateStudentEvaluationReport } from '../../../shared/utils/excelGenerator';
 import { syncMarksheet } from '../../../shared/utils/syncUtils';
-import { escapeHtml, sanitizeUrl } from '../../../shared/utils/sanitize';
 import { toastError, toastInfo, toastSuccess } from '../../../shared/utils/toast';
 import { downloadFileAsBlob } from '../../../shared/services/googleDriveService';
+import {
+  buildPdfDocumentHtml,
+  buildPdfQuestionBlocksHtml,
+  pdfDocumentVariants,
+} from '../../../shared/utils/pdfDocument';
 
 interface DataDownloadsTabProps {
   isDarkMode: boolean;
@@ -245,37 +249,23 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                                         if (!ass) return;
                                         const qList = questions[ass.id] || [];
                                         const element = document.createElement('div');
-                                        element.innerHTML = `
-                                        <div style="font-family: 'Times New Roman', serif; padding: 40px; color: black; background: white;">
-                                          <div style="text-align: center; border-bottom: 2px solid black; padding-bottom: 20px; margin-bottom: 30px;">
-                                            ${settings.headerImageUrl ? `<img src="${sanitizeUrl(settings.headerImageUrl)}" style="max-height: 80px; margin-bottom: 10px;" />` : ''}
-                                            <h1 style="font-size: 24pt; margin: 0;">${escapeHtml(settings.name)}</h1>
-                                            <h2 style="font-size: 16pt; margin: 5px 0;">${escapeHtml(settings.school)}</h2>
-                                            <h3 style="font-size: 14pt; margin: 10px 0; display: inline-block; padding: 5px 20px;">${escapeHtml(comp.name.toUpperCase())}</h3>
-                                            <div style="font-size: 12pt; font-weight: bold;">QUESTION PAPER</div>
-                                          </div>
-                                          <div style="margin-bottom: 30px; display: grid; grid-template-cols: 1fr 1fr; gap: 10px;">
-                                            <div><strong>Course:</strong> ${escapeHtml(course.title)} (${escapeHtml(course.code)})</div>
-                                            <div><strong>Semester:</strong> ${escapeHtml(course.semester)}</div>
-                                            <div><strong>Scheme:</strong> ${escapeHtml(comp.name)}</div>
-                                            <div><strong>Time:</strong> 2 Hours</div>
-                                          </div>
-                                          <div style="border-top: 1px solid black; padding-top: 20px;">
-                                            ${qList
-                                              .map(
-                                                (q: any, i: number) => `
-                                              <div style="margin-bottom: 25px; page-break-inside: avoid;">
-                                                <div style="display: flex; justify-content: space-between;">
-                                                  <div style="flex: 1;"><strong>Q${i + 1}.</strong> ${escapeHtml(q.text)}</div>
-                                                  <div style="margin-left: 20px;"><strong>[${escapeHtml(q.marks)}]</strong></div>
-                                                </div>
-                                              </div>
-                                            `,
-                                              )
-                                              .join('')}
-                                          </div>
-                                        </div>
-                                      `;
+                                        element.innerHTML = buildPdfDocumentHtml(settings, {
+                                          componentTitle: comp.name,
+                                          subtitle: pdfDocumentVariants['question-paper'].subtitle,
+                                          metadataRows: [
+                                            {
+                                              label: 'Course: ',
+                                              value: `${course.title} (${course.code})`,
+                                            },
+                                            { label: 'Semester: ', value: course.semester },
+                                            { label: 'Scheme: ', value: comp.name },
+                                            { label: 'Time: ', value: '2 Hours' },
+                                          ],
+                                          bodyHtml: buildPdfQuestionBlocksHtml({
+                                            questions: qList,
+                                            assessmentType: comp.name,
+                                          }),
+                                        });
                                         html2pdf()
                                           .from(element)
                                           .set({
@@ -404,42 +394,35 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                                                 (s) => s.id === sub.studentId,
                                               );
                                               if (!student) continue;
+                                              const qList = questions[a.id] || [];
                                               const element = document.createElement('div');
-                                              element.innerHTML = `
-                                            <div style="font-family: 'Times New Roman', serif; padding: 40px; color: black; background: white;">
-                                              <div style="text-align: center; border-bottom: 2px solid black; padding-bottom: 20px; margin-bottom: 30px;">
-                                                ${settings.headerImageUrl ? `<img src="${sanitizeUrl(settings.headerImageUrl)}" style="max-height: 80px; margin-bottom: 10px;" />` : ''}
-                                                <h1 style="font-size: 20pt; margin: 0;">${escapeHtml(settings.name)}</h1>
-                                                <h2 style="font-size: 14pt; margin: 5px 0;">${escapeHtml(settings.school)}</h2>
-                                                <h3 style="font-size: 14pt; margin: 10px 0; display: inline-block; padding: 5px 20px;">${escapeHtml(a.type.toUpperCase())}</h3>
-                                                <div style="font-size: 12pt; text-transform: uppercase; font-weight: bold;">Student Submission Report</div>
-                                              </div>
-                                              <div style="margin-bottom: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 15px; font-size: 10pt; line-height: 1.6;">
-                                                <div><strong>Student Name:</strong> ${escapeHtml(student.name)}</div>
-                                                <div><strong>PRF/Roll No:</strong> ${escapeHtml(student.prfId)}</div>
-                                                <div><strong>Subject:</strong> ${escapeHtml(course.title)}</div>
-                                                <div><strong>Code:</strong> ${escapeHtml(course.code)}</div>
-                                                <div><strong>Semester:</strong> ${escapeHtml(course.semester)}</div>
-                                                <div><strong>Submission Date:</strong> ${new Date().toLocaleDateString()}</div>
-                                              </div>
-                                              <div style="border-top: 1px solid #ccc; padding-top: 20px;">
-                                                <h4 style="font-size: 11pt; border-bottom: 1px solid #eee; padding-bottom: 10px; margin-bottom: 20px;">RESPONSE DATA</h4>
-                                                ${Object.entries(sub.answers || {})
-                                                  .map(
-                                                    ([qId, ans]) => `
-                                                  <div style="margin-bottom: 25px; page-break-inside: avoid;">
-                                                    <div style="font-weight: bold; margin-bottom: 8px; color: #333;">Question ID: ${escapeHtml(qId)}</div>
-                                                    <div style="padding: 15px; background: #f9f9f9; border-left: 3px solid #666; font-style: italic; white-space: pre-wrap;">${escapeHtml(ans as string)}</div>
-                                                  </div>
-                                                `,
-                                                  )
-                                                  .join('')}
-                                              </div>
-                                              <div style="margin-top: 50px; border-top: 1px solid #eee; font-size: 8pt; color: #999; text-align: center;">
-                                                Digitally generated via ${escapeHtml(settings.name)} Assessment Portal
-                                              </div>
-                                            </div>
-                                          `;
+                                              element.innerHTML = buildPdfDocumentHtml(settings, {
+                                                componentTitle: a.scheme || a.type,
+                                                subtitle: sub.notesDriveFileId
+                                                  ? pdfDocumentVariants['handwritten-submission'].subtitle
+                                                  : pdfDocumentVariants['typed-submission'].subtitle,
+                                                metadataRows: [
+                                                  { label: 'Student Name: ', value: student.name },
+                                                  { label: 'PRF/Roll No: ', value: student.prfId },
+                                                  { label: 'Subject: ', value: course.title },
+                                                  { label: 'Code: ', value: course.code },
+                                                  { label: 'Semester: ', value: course.semester },
+                                                  {
+                                                    label: 'Submitted At: ',
+                                                    value: sub.submittedAt
+                                                      ? new Date(sub.submittedAt).toLocaleString()
+                                                      : new Date().toLocaleString(),
+                                                  },
+                                                ],
+                                                bodyHtml: buildPdfQuestionBlocksHtml({
+                                                  questions: qList,
+                                                  answers: sub.answers || {},
+                                                  assessmentType: a.type,
+                                                  showAnswers: true,
+                                                  highlightSelectedChoice: true,
+                                                  showAutoGradedScore: true,
+                                                }),
+                                              });
                                               let pdfBlob: Blob | null = null;
                                               const driveId =
                                                 sub.driveFileId || sub.notesDriveFileId;
