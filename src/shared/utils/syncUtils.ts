@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import html2pdf from 'html2pdf.js';
+import { renderPdfDocumentHeader } from './pdfDocument';
 import { syncFileWithRetry } from '../services/googleDriveService';
 import {
   Course,
