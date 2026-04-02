@@ -153,11 +153,12 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   const currentSubmissionPhase = submissionPhaseMeta[submissionPhase];
   const isObjectiveAssessment = Boolean(
     activeAssessment &&
-      String(activeAssessment.type || '')
-        .toLowerCase()
-        .match(/quiz|mcq/),
+    String(activeAssessment.type || '')
+      .toLowerCase()
+      .match(/quiz|mcq/),
   );
-  const canUploadHandwrittenNotes = Boolean(activeAssessment?.allowNotesUpload) && !isObjectiveAssessment;
+  const canUploadHandwrittenNotes =
+    Boolean(activeAssessment?.allowNotesUpload) && !isObjectiveAssessment;
   const shouldShowUploadSection = canUploadHandwrittenNotes || isObjectiveAssessment;
 
   const getActiveDraftStorageKey = () => {
@@ -920,14 +921,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     return () => {
       window.removeEventListener('resize', updateHeaderOffset);
     };
-  }, [
-    isMobile,
-    attemptMethod,
-    isUploadingNotes,
-    isInfoOpen,
-    timeLeft,
-    shouldShowUploadSection,
-  ]);
+  }, [isMobile, attemptMethod, isUploadingNotes, isInfoOpen, timeLeft, shouldShowUploadSection]);
 
   if (!activeAssessment) return null;
 

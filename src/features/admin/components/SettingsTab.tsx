@@ -314,17 +314,17 @@ const SettingsTab: React.FC<SettingsTabProps> = ({ isDarkMode }) => {
             onChange={(e) => setLocalSettings((s) => ({ ...s, academicSession: e.target.value }))}
           >
             <option value="">Select Session</option>
-            {generateAcademicSessionRange(localSettings.academicSession || settings.academicSession).map(
-              (label) => (
-                <option
-                  key={label}
-                  value={label}
-                  className={isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}
-                >
-                  {label}
-                </option>
-              ),
-            )}
+            {generateAcademicSessionRange(
+              localSettings.academicSession || settings.academicSession,
+            ).map((label) => (
+              <option
+                key={label}
+                value={label}
+                className={isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}
+              >
+                {label}
+              </option>
+            ))}
           </select>
         </div>
 

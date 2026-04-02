@@ -124,7 +124,11 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
 
   const renderFacultyAvatar = (member: Faculty, sizeClass: string, textClass: string) =>
     member.photoUrl ? (
-      <img src={member.photoUrl} alt={member.name} className={`${sizeClass} rounded-xl object-cover`} />
+      <img
+        src={member.photoUrl}
+        alt={member.name}
+        className={`${sizeClass} rounded-xl object-cover`}
+      />
     ) : (
       <div
         className={`${sizeClass} rounded-xl flex items-center justify-center font-black ${textClass} ${
@@ -1602,7 +1606,9 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                   ) : (
                     <div
                       className={`size-20 rounded-2xl flex items-center justify-center font-black text-xl ${
-                        isDarkMode ? 'bg-glass-teal/20 text-glass-teal' : 'bg-teal-100 text-teal-700'
+                        isDarkMode
+                          ? 'bg-glass-teal/20 text-glass-teal'
+                          : 'bg-teal-100 text-teal-700'
                       }`}
                     >
                       {getInitials(facForm.name || 'Faculty')}
@@ -1614,7 +1620,8 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                         Display Picture
                       </p>
                       <p className={`text-xs ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}>
-                        Admin-managed only. Accepted: PNG, JPG, JPEG, WEBP. Stored as a compressed image.
+                        Admin-managed only. Accepted: PNG, JPG, JPEG, WEBP. Stored as a compressed
+                        image.
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -1640,7 +1647,9 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                       )}
                     </div>
                     {facultyPhotoError && (
-                      <p className="text-[10px] font-semibold text-glass-rose">{facultyPhotoError}</p>
+                      <p className="text-[10px] font-semibold text-glass-rose">
+                        {facultyPhotoError}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -1778,7 +1787,9 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                           ...prev,
                           programId,
                           spec:
-                            prev.spec && program?.specializations.includes(prev.spec) ? prev.spec : '',
+                            prev.spec && program?.specializations.includes(prev.spec)
+                              ? prev.spec
+                              : '',
                           sem: nextSemesterOptions.includes(prev.sem) ? prev.sem : '1',
                         }));
                       }}

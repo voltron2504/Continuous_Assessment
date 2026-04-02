@@ -399,8 +399,10 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                                               element.innerHTML = buildPdfDocumentHtml(settings, {
                                                 componentTitle: a.scheme || a.type,
                                                 subtitle: sub.notesDriveFileId
-                                                  ? pdfDocumentVariants['handwritten-submission'].subtitle
-                                                  : pdfDocumentVariants['typed-submission'].subtitle,
+                                                  ? pdfDocumentVariants['handwritten-submission']
+                                                      .subtitle
+                                                  : pdfDocumentVariants['typed-submission']
+                                                      .subtitle,
                                                 metadataRows: [
                                                   { label: 'Student Name: ', value: student.name },
                                                   { label: 'PRF/Roll No: ', value: student.prfId },

@@ -38,10 +38,7 @@ export const prepareFacultyPhotoDataUrl = async (file: File): Promise<string> =>
 
   const sourceDataUrl = await readFileAsDataUrl(file);
   const image = await loadImage(sourceDataUrl);
-  const scale = Math.min(
-    1,
-    FACULTY_PHOTO_MAX_DIMENSION / Math.max(image.width, image.height),
-  );
+  const scale = Math.min(1, FACULTY_PHOTO_MAX_DIMENSION / Math.max(image.width, image.height));
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(image.width * scale));

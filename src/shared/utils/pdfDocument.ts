@@ -3,10 +3,7 @@ import html2pdf from 'html2pdf.js';
 import { Question, UniversitySettings } from '../types/types';
 import { escapeHtml, sanitizeHtml, sanitizeUrl } from './sanitize';
 
-export type PdfDocumentVariant =
-  | 'question-paper'
-  | 'typed-submission'
-  | 'handwritten-submission';
+export type PdfDocumentVariant = 'question-paper' | 'typed-submission' | 'handwritten-submission';
 
 export interface PdfVariantMetadata {
   subtitle: string;
@@ -82,7 +79,11 @@ const normalizeText = (value?: string | number | null): string => {
 
 const isObjectiveQuestionSet = (questions: Question[], assessmentType?: string): boolean => {
   const normalizedType = String(assessmentType || '').toLowerCase();
-  return normalizedType.includes('quiz') || normalizedType.includes('mcq') || questions.some((q) => q.type === 'mcq');
+  return (
+    normalizedType.includes('quiz') ||
+    normalizedType.includes('mcq') ||
+    questions.some((q) => q.type === 'mcq')
+  );
 };
 
 export const buildPdfMetadataGridHtml = (metadataRows: PdfMetadataRow[]): string => {
@@ -130,7 +131,10 @@ export const buildPdfQuestionBlocksHtml = ({
                   const isSelected = selectedAnswer === String(option);
                   const background = isSelected && highlightSelectedChoice ? '#dcfce7' : '#ffffff';
                   const border = isSelected && highlightSelectedChoice ? '#16a34a' : '#d1d5db';
-                  const badge = isSelected && highlightSelectedChoice ? '<span style="font-size:9pt; font-weight:700; color:#166534;">Selected</span>' : '';
+                  const badge =
+                    isSelected && highlightSelectedChoice
+                      ? '<span style="font-size:9pt; font-weight:700; color:#166534;">Selected</span>'
+                      : '';
                   return `
                     <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:16px; border:1px solid ${border}; background:${background}; padding:9px 12px; border-radius:10px;">
                       <div><strong>${optionLabel}.</strong> ${sanitizeHtml(option)}</div>
@@ -336,7 +340,10 @@ export const renderPdfQuestionBlocks = (
       question.options.forEach((option, optionIndex) => {
         ensureSpace(10);
         const optionLabel = String.fromCharCode(65 + optionIndex);
-        const optionLines = doc.splitTextToSize(`${optionLabel}. ${option}`, questionTextWidth - 10);
+        const optionLines = doc.splitTextToSize(
+          `${optionLabel}. ${option}`,
+          questionTextWidth - 10,
+        );
         const isSelected = highlightSelectedChoice && selectedAnswer === String(option);
         if (isSelected) {
           doc.setFillColor(220, 252, 231);
@@ -367,7 +374,8 @@ export const renderPdfQuestionBlocks = (
     }
 
     if (showAutoGradedScore && question.type === 'mcq' && normalizeText(question.correctAnswer)) {
-      const awarded = selectedAnswer === normalizeText(question.correctAnswer) ? Number(question.marks || 0) : 0;
+      const awarded =
+        selectedAnswer === normalizeText(question.correctAnswer) ? Number(question.marks || 0) : 0;
       autoGradedTotal += awarded;
       autoGradedMax += Number(question.marks || 0);
       ensureSpace(9);
