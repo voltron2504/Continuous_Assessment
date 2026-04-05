@@ -1,13 +1,24 @@
 import React, { useMemo, useState } from 'react';
 import { useAppContext } from '../../../shared/context/AppContext';
+import { getConfiguredAcademicSession } from '../../../shared/utils/academicSession';
 
 interface FacultyProgressTabProps {
   isDarkMode: boolean;
   viewCourses: any[];
+  viewSession?: string;
 }
 
-const FacultyProgressTab: React.FC<FacultyProgressTabProps> = ({ isDarkMode, viewCourses }) => {
-  const { faculty, assessments, marksMap, students, programs } = useAppContext();
+const FacultyProgressTab: React.FC<FacultyProgressTabProps> = ({
+  isDarkMode,
+  viewCourses,
+  viewSession,
+}) => {
+  const { faculty, assessments, marksMap, students, programs, settings } = useAppContext();
+
+  const isCurrentSession =
+    !viewSession ||
+    viewSession === 'All' ||
+    viewSession === getConfiguredAcademicSession(settings?.academicSession);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedFaculty, setExpandedFaculty] = useState<Set<string>>(new Set());
@@ -34,10 +45,18 @@ const FacultyProgressTab: React.FC<FacultyProgressTabProps> = ({ isDarkMode, vie
    */
   const courseProgressData = useMemo(() => {
     return viewCourses.map((course) => {
-      const enrolledStudents = students.filter(
-        (s) => s.programId === course.programId && s.semester === course.semester,
-      );
-      const courseAssessments = assessments.filter((a) => a.courseId === course.id);
+      const enrolledStudents = isCurrentSession
+        ? students.filter((s) => s.programId === course.programId && s.semester === course.semester)
+        : [];
+      const courseAssessments = assessments.filter((a) => {
+        if (a.courseId !== course.id) return false;
+        if (viewSession && viewSession !== 'All') {
+          const effectiveSession =
+            a.session || getConfiguredAcademicSession(settings?.academicSession);
+          if (effectiveSession !== viewSession) return false;
+        }
+        return true;
+      });
 
       const componentStatuses = courseAssessments.map((a) => {
         const isPublished = !!a.published;
@@ -62,7 +81,16 @@ const FacultyProgressTab: React.FC<FacultyProgressTabProps> = ({ isDarkMode, vie
         componentStatuses,
       };
     });
-  }, [viewCourses, assessments, marksMap, students, programs]);
+  }, [
+    viewCourses,
+    assessments,
+    marksMap,
+    students,
+    programs,
+    viewSession,
+    isCurrentSession,
+    settings,
+  ]);
 
   /**
    * Group course progress data by faculty

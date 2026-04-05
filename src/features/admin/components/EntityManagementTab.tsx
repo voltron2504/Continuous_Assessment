@@ -13,6 +13,7 @@ interface EntityManagementTabProps {
   activeTab: string;
   viewCourses: Course[];
   filteredStudents: Student[];
+  viewSession?: string;
 }
 
 const ENTITY_TABS = [
@@ -27,7 +28,8 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
   isDarkMode,
   activeTab,
   viewCourses,
-  filteredStudents: _filteredStudents,
+  filteredStudents,
+  viewSession,
 }) => {
   const {
     programs,
@@ -224,7 +226,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
     }
   };
 
-  const getStudentsInSemester = (sem: string) => students.filter((s) => s.semester === sem);
+  const getStudentsInSemester = (sem: string) => filteredStudents.filter((s) => s.semester === sem);
 
   const handlePromoteStudents = async () => {
     if (!promotionSemester) return;
@@ -414,6 +416,29 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       }
     }
 
+    const currentSession = getConfiguredAcademicSession(settings?.academicSession);
+
+    // Build sessionFaculty map and facultyHistory for session-based tracking
+    let sessionFacultyMap = existing?.sessionFaculty || {};
+    let historyArr = existing?.facultyHistory || [];
+    if (activeTab === 'Subject Assignment' && finalFacId) {
+      // Backfill previous faculty for current session if not already recorded
+      if (existing?.facultyId && !sessionFacultyMap[currentSession]) {
+        sessionFacultyMap = { ...sessionFacultyMap, [currentSession]: existing.facultyId };
+      }
+      // Stamp the selected session with the new faculty
+      const assignSession = viewSession && viewSession !== 'All' ? viewSession : currentSession;
+      sessionFacultyMap = { ...sessionFacultyMap, [assignSession]: finalFacId };
+      // Append to history if not already present
+      if (!historyArr.includes(finalFacId)) {
+        historyArr = [...historyArr, finalFacId];
+      }
+      // Ensure existing faculty is also in history
+      if (existing?.facultyId && !historyArr.includes(existing.facultyId)) {
+        historyArr = [...historyArr, existing.facultyId];
+      }
+    }
+
     const data: Course = {
       id: editId || `c_${Date.now()}`,
       code: courseForm.code,
@@ -426,6 +451,9 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
       progress: existing ? existing.progress : 0,
       evaluationScheme: finalScheme,
       ciaMaxMarks: ciaTotal,
+      year: existing?.year || currentSession,
+      sessionFaculty: sessionFacultyMap,
+      facultyHistory: historyArr.length > 0 ? historyArr : undefined,
     };
 
     if (editId) onUpdateCourse(data);
@@ -1054,7 +1082,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
               {activeTab === 'Students' &&
                 (() => {
                   const grouped: Record<string, Record<string, Record<string, Student[]>>> = {};
-                  students.forEach((s) => {
+                  filteredStudents.forEach((s) => {
                     const pName =
                       programs.find((p) => p.id === s.programId)?.name || 'Unassigned Program';
                     const spec = s.specialization || 'General';
@@ -1388,7 +1416,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
             {activeTab === 'Students' &&
               (() => {
                 const grouped: Record<string, Record<string, Record<string, Student[]>>> = {};
-                students.forEach((s) => {
+                filteredStudents.forEach((s) => {
                   const pName =
                     programs.find((p) => p.id === s.programId)?.name || 'Unassigned Program';
                   const spec = s.specialization || 'General';
@@ -2007,7 +2035,7 @@ const EntityManagementTab: React.FC<EntityManagementTabProps> = ({
                     <option value="" className={modalOptionClass}>
                       Choose Semester
                     </option>
-                    {[...new Set(students.map((s) => s.semester))]
+                    {[...new Set(filteredStudents.map((s) => s.semester))]
                       .sort((a: string, b: string) => parseInt(a) - parseInt(b))
                       .map((sem: string) => (
                         <option key={sem} value={sem} className={modalOptionClass}>

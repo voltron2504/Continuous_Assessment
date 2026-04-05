@@ -48,21 +48,42 @@ const loadImageDataUrl = async (source?: string): Promise<string | null> => {
 
   if (safeSource.startsWith('data:image/')) return safeSource;
 
+  // Strategy 1: fetch as blob → FileReader (bypasses canvas CORS/taint issues)
+  try {
+    const response = await fetch(safeSource, { mode: 'cors' });
+    if (response.ok) {
+      const blob = await response.blob();
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+  } catch {
+    // fetch failed (CORS or network), fall through to canvas approach
+  }
+
+  // Strategy 2: Image element + canvas (works for same-origin or CORS-enabled URLs)
   try {
     return await new Promise<string>((resolve, reject) => {
       const image = new Image();
       image.crossOrigin = 'anonymous';
       image.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = image.naturalWidth || image.width;
-        canvas.height = image.naturalHeight || image.height;
-        const context = canvas.getContext('2d');
-        if (!context) {
-          reject(new Error('Canvas not available'));
-          return;
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = image.naturalWidth || image.width;
+          canvas.height = image.naturalHeight || image.height;
+          const context = canvas.getContext('2d');
+          if (!context) {
+            reject(new Error('Canvas not available'));
+            return;
+          }
+          context.drawImage(image, 0, 0);
+          resolve(canvas.toDataURL('image/png'));
+        } catch {
+          reject(new Error('Canvas tainted'));
         }
-        context.drawImage(image, 0, 0);
-        resolve(canvas.toDataURL('image/png'));
       };
       image.onerror = () => reject(new Error('Image load failed'));
       image.src = safeSource;
@@ -228,38 +249,39 @@ export const renderPdfDocumentHeader = async (
   const pageWidth = doc.internal.pageSize.getWidth();
   let y = margin;
 
+  // Header image — matches the HTML header: max-height:90px, margin-bottom:12px
   const headerImage = await loadImageDataUrl(settings.headerImageUrl);
   if (headerImage) {
     try {
       const imageProps = doc.getImageProperties(headerImage);
       const maxWidth = pageWidth - margin * 2;
-      const maxHeight = 26;
+      const maxHeight = 32; // ~90px at 72 dpi
       const ratio = Math.min(maxWidth / imageProps.width, maxHeight / imageProps.height);
       const width = imageProps.width * ratio;
       const height = imageProps.height * ratio;
       doc.addImage(headerImage, 'PNG', (pageWidth - width) / 2, y, width, height);
-      y += height + 8;
+      y += height + 4; // ~12px margin-bottom
     } catch {
       // Continue with text-only header if image rendering fails.
     }
   }
 
   doc.setFont('times', 'bold');
-  doc.setFontSize(18);
+  doc.setFontSize(20);
   doc.text((settings.name || 'UNIVERSITY NAME').toUpperCase(), pageWidth / 2, y, {
     align: 'center',
   });
-  y += 9;
-
-  doc.setFontSize(13);
-  doc.text(settings.school || 'SCHOOL NAME', pageWidth / 2, y, { align: 'center' });
   y += 10;
 
   doc.setFontSize(14);
-  doc.text(componentTitle.toUpperCase(), pageWidth / 2, y, { align: 'center' });
-  y += 7;
+  doc.text(settings.school || 'SCHOOL NAME', pageWidth / 2, y, { align: 'center' });
+  y += 12;
 
-  doc.setFontSize(11);
+  doc.setFontSize(15);
+  doc.text(componentTitle.toUpperCase(), pageWidth / 2, y, { align: 'center' });
+  y += 8;
+
+  doc.setFontSize(12);
   doc.text(subtitle.toUpperCase(), pageWidth / 2, y, { align: 'center' });
   y += 10;
 
@@ -267,7 +289,7 @@ export const renderPdfDocumentHeader = async (
   doc.line(margin, y, pageWidth - margin, y);
   y += 8;
 
-  doc.setFontSize(10.5);
+  doc.setFontSize(11);
   let column = 0;
   const labelWidth = 30;
   const columnWidth = (pageWidth - margin * 2 - 12) / 2;

@@ -58,6 +58,18 @@ export const generateAcademicSessionRange = (
   return sessions;
 };
 
+export const buildSemesterSessionLabel = (
+  semesterNumber: string | null | undefined,
+  academicSession: string | null | undefined,
+): string | undefined => {
+  const num = parseInt(String(semesterNumber || ''), 10);
+  if (!Number.isFinite(num) || num <= 0) return undefined;
+  const session = normalizeAcademicSession(academicSession);
+  if (!session) return undefined;
+  const parity = num % 2 === 0 ? 'Even' : 'Odd';
+  return `${parity} Sem ${session}`;
+};
+
 export const isSameAcademicSession = (left?: string | null, right?: string | null): boolean => {
   const normalizedLeft = normalizeAcademicSession(left);
   const normalizedRight = normalizeAcademicSession(right);

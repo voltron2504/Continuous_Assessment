@@ -1,5 +1,19 @@
 # Changelog
 
+## [app-v2] - 2026-04-05
+
+### Fixed
+
+- Handwritten submission PDFs now render university header image consistently with question papers and typed submissions
+- All PDF document types (question papers, typed submissions, handwritten submissions) now use unified HTML rendering for headers, ensuring identical appearance across all document types
+
+### Changed
+
+- Handwritten submission covers now use the same HTML path (`buildPdfDocumentHtml` + `renderPdfHtmlToBlob`) as question papers and typed submissions for guaranteed header consistency
+- Removed "Upload Date" from handwritten submission metadata rows for cleaner cover pages
+
+---
+
 ## [app-v2] - 2026-04-01
 
 ### Fixed

@@ -12,6 +12,7 @@ import {
   buildPdfQuestionBlocksHtml,
   pdfDocumentVariants,
 } from '../../../shared/utils/pdfDocument';
+import { getConfiguredAcademicSession } from '../../../shared/utils/academicSession';
 
 interface DataDownloadsTabProps {
   isDarkMode: boolean;
@@ -39,11 +40,18 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
     updateCourse: onUpdateCourse,
   } = useAppContext();
 
-  // Filter assessments by session (legacy assessments without session pass through)
+  // Filter assessments by session (legacy assessments without session belong to current session)
+  const configuredSession = getConfiguredAcademicSession(settings?.academicSession);
   const viewAssessments =
     viewSession && viewSession !== 'All'
-      ? assessments.filter((a) => !a.session || a.session === viewSession)
+      ? assessments.filter((a) => {
+          const effectiveSession = a.session || configuredSession;
+          return effectiveSession === viewSession;
+        })
       : assessments;
+
+  const isCurrentSession =
+    !viewSession || viewSession === 'All' || viewSession === configuredSession;
 
   const [dataCenterTab, setDataCenterTab] = useState<'QP' | 'SUB' | 'MARKS'>('QP');
   const [showBulkModal, setShowBulkModal] = useState(false);
@@ -344,9 +352,12 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                   >
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 max-h-[500px] overflow-y-auto custom-scrollbar">
                       {facCourses.map((course) => {
-                        const stCount = students.filter(
-                          (s) => s.programId === course.programId && s.semester === course.semester,
-                        ).length;
+                        const stCount = isCurrentSession
+                          ? students.filter(
+                              (s) =>
+                                s.programId === course.programId && s.semester === course.semester,
+                            ).length
+                          : 0;
                         return (
                           <div
                             key={course.id}
@@ -361,7 +372,7 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                               </span>
                             </div>
                             <div className="grid grid-cols-2 gap-3">
-                              {assessments
+                              {viewAssessments
                                 .filter((a) => a.courseId === course.id)
                                 .map((a) => {
                                   const subsCount = Object.values(submissions).filter(
@@ -571,11 +582,13 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                             <button
                               disabled={!hasM}
                               onClick={async () => {
-                                const courseStudents = students.filter(
-                                  (s) =>
-                                    s.programId === course.programId &&
-                                    s.semester === course.semester,
-                                );
+                                const courseStudents = isCurrentSession
+                                  ? students.filter(
+                                      (s) =>
+                                        s.programId === course.programId &&
+                                        s.semester === course.semester,
+                                    )
+                                  : [];
                                 const courseFacultyName =
                                   faculty.find((f) => f.id === course.facultyId)?.name ||
                                   'Unassigned';
@@ -628,11 +641,13 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                               const courseAss2 = viewAssessments.filter(
                                 (a) => a.courseId === course.id,
                               );
-                              const courseStudents = students.filter(
-                                (s) =>
-                                  s.programId === course.programId &&
-                                  s.semester === course.semester,
-                              );
+                              const courseStudents = isCurrentSession
+                                ? students.filter(
+                                    (s) =>
+                                      s.programId === course.programId &&
+                                      s.semester === course.semester,
+                                  )
+                                : [];
                               const lockedAttempts = courseStudents.flatMap((student) =>
                                 courseAss2
                                   .map((ass) => {

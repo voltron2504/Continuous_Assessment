@@ -10,6 +10,7 @@ import {
   writeBatch,
   query,
   where,
+  or,
   getDocs,
 } from 'firebase/firestore';
 import { db } from '../services/firebase';
@@ -25,7 +26,7 @@ import { captureError } from '../utils/errorLogger';
 import { cleanUndefined } from '../utils/cleanUndefined';
 import { syncSubmission } from '../utils/syncUtils';
 import { deleteFile, syncJsonFileWithVerification } from '../services/googleDriveService';
-import { buildCanonicalDrivePath } from '../utils/drivePaths';
+import { buildCanonicalDrivePath, resolveSemesterSession } from '../utils/drivePaths';
 import {
   UniversitySettings,
   Faculty,
@@ -442,7 +443,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ),
       setupScopedCollection(
         'courses',
-        query(collection(db, 'courses'), where('facultyId', '==', user.id)),
+        query(
+          collection(db, 'courses'),
+          or(where('facultyId', '==', user.id), where('facultyHistory', 'array-contains', user.id)),
+        ),
         setCourses,
       ),
     ];
@@ -663,7 +667,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     editAssessment: async (a: Assessment, qs: Question[]) => {
       await assessmentActions.update(a);
-      await questionActions.update({ id: a.id, questions: qs });
+      // Only write questions doc when questions are provided; prevents
+      // accidental overwrite with [] (e.g. publish-toggle before state loads).
+      if (qs.length > 0) {
+        await questionActions.update({ id: a.id, questions: qs });
+      }
     },
     saveMarks: async (
       aId: string,
@@ -694,7 +702,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         (sum, value) => sum + (Number(value) || 0),
         0,
       );
-      const rawScore = assessmentQuestions.length > 0 ? computedQuestionTotal : Number(total || 0);
+      // When Notes scoring mode is active, use the notesScore as the effective score
+      const rawScore =
+        gradingMeta?.useNotesScore && gradingMeta.notesScore != null
+          ? Number(gradingMeta.notesScore)
+          : assessmentQuestions.length > 0
+            ? computedQuestionTotal
+            : Number(total || 0);
       const safeScore = Math.max(0, Math.min(maxScore, rawScore));
 
       const payload = normalizeMarkPayload(
@@ -790,6 +804,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 courseForSync,
                 category,
                 assessmentForSync.type,
+                resolveSemesterSession(courseForSync, activeSettings),
               );
               const jsonId = await syncJsonFileWithVerification(
                 answers,

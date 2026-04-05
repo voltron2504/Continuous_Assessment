@@ -202,71 +202,121 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
     // Try pattern matching first
     const lines = text.split('\n');
     let currentQuestion = '';
+    let currentOptions: string[] = [];
+    let currentAnswer = '';
     let questionNumber = 0;
+    let inQuestionBlock = false;
 
-    for (const line of lines) {
-      const trimmed = line.trim();
+    const saveCurrentQuestion = () => {
+      if (currentQuestion) {
+        const marksMatch = currentQuestion.match(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/i);
+        const marks = marksMatch ? parseInt(marksMatch[1]) : 5;
+        const cleanText = currentQuestion
+          .replace(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/gi, '')
+          .trim();
+
+        if (cleanText.length > 3) {
+          const questionObj: Question = {
+            id: Date.now() + questionNumber + Math.random(),
+            text: cleanText,
+            type: cleanText.length > 200 ? 'long' : 'short',
+            marks: marks,
+          };
+
+          // If we have options, it's an MCQ
+          if (currentOptions.length > 0) {
+            questionObj.type = 'mcq';
+            questionObj.options = [...currentOptions];
+            questionObj.correctAnswer = currentAnswer;
+          }
+
+          extractedQuestions.push(questionObj);
+        }
+      }
+      // Reset for next question
+      currentQuestion = '';
+      currentOptions = [];
+      currentAnswer = '';
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
       if (!trimmed) continue;
 
-      // Check if line starts a new question
-      const questionMatch =
+      // Check if line starts a new numbered question (1., Q1., Question 1:)
+      const numberedQuestionMatch =
         trimmed.match(/^(?:Q\.?\s*)?(\d+)[.)]\s*(.+)/i) ||
         trimmed.match(/^Question\s*(\d+)[:.)]\s*(.+)/i);
 
-      if (questionMatch) {
-        // Save previous question if exists
-        if (currentQuestion) {
-          const marksMatch = currentQuestion.match(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/i);
-          const marks = marksMatch ? parseInt(marksMatch[1]) : 5;
-          const cleanText = currentQuestion
-            .replace(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/gi, '')
-            .trim();
+      // Check if line is an MCQ option (A), B), C), D) etc.)
+      const optionMatch = trimmed.match(/^([A-Z])\)\s*(.+)/i);
 
-          if (cleanText.length > 3) {
-            extractedQuestions.push({
-              id: Date.now() + questionNumber,
-              text: cleanText,
-              type: cleanText.length > 200 ? 'long' : 'short', // Will be overridden by group logic later
-              marks: marks,
-            });
+      // Check if line is an answer (ANSWER: A or ANSWER: D) etc.)
+      const answerMatch = trimmed.match(/^ANSWER:\s*([A-Z])\)?/i);
+
+      // Check if line looks like a standalone question (ends with ? or starts with question words)
+      const isStandaloneQuestion =
+        (trimmed.length > 10 && trimmed.endsWith('?')) ||
+        /^(what|why|how|which|when|where|who|explain|describe|define|discuss|compare|list|state|write|identify|name)/i.test(
+          trimmed,
+        );
+
+      if (numberedQuestionMatch) {
+        // Save previous question if exists
+        saveCurrentQuestion();
+
+        // Start new question
+        questionNumber++;
+        currentQuestion = numberedQuestionMatch[2];
+        inQuestionBlock = true;
+      } else if (optionMatch) {
+        // If we see an option but no question yet, try to find question from previous non-option line
+        if (!inQuestionBlock && !currentQuestion) {
+          // Look back for the question text
+          for (let j = i - 1; j >= 0; j--) {
+            const prevLine = lines[j].trim();
+            if (prevLine && !prevLine.match(/^([A-Z])\)\s*/i) && !prevLine.match(/^ANSWER:/i)) {
+              currentQuestion = prevLine;
+              inQuestionBlock = true;
+              questionNumber++;
+              break;
+            }
           }
         }
 
-        questionNumber++;
-        currentQuestion = questionMatch[2];
-      } else if (currentQuestion) {
-        // Continuation of previous question
-        currentQuestion += ' ' + trimmed;
-      } else {
-        // Lines before any question pattern - might be standalone questions
-        if (trimmed.length > 10 && trimmed.endsWith('?')) {
-          extractedQuestions.push({
-            id: Date.now() + extractedQuestions.length,
-            text: trimmed,
-            type: 'short', // Will be overridden by group logic later
-            marks: 5,
-          });
+        // Add option to current question
+        if (inQuestionBlock || currentQuestion) {
+          inQuestionBlock = true;
+          const optionText = optionMatch[2].trim();
+          currentOptions.push(optionText);
         }
+      } else if (answerMatch) {
+        // Set correct answer
+        const answerLetter = answerMatch[1].toUpperCase();
+        const answerIndex = answerLetter.charCodeAt(0) - 'A'.charCodeAt(0);
+        if (answerIndex >= 0 && answerIndex < currentOptions.length) {
+          currentAnswer = currentOptions[answerIndex];
+        }
+        // After ANSWER line, save the question and reset
+        saveCurrentQuestion();
+        inQuestionBlock = false;
+      } else if (isStandaloneQuestion && !inQuestionBlock) {
+        // Save any previous question first
+        if (currentQuestion) {
+          saveCurrentQuestion();
+        }
+        // This could be a new standalone question - wait to see if options follow
+        currentQuestion = trimmed;
+        inQuestionBlock = true;
+        questionNumber++;
+      } else if (currentQuestion && inQuestionBlock && currentOptions.length === 0) {
+        // Continuation of question text (only if we haven't started collecting options)
+        currentQuestion += ' ' + trimmed;
       }
     }
 
     // Don't forget the last question
-    if (currentQuestion) {
-      const marksMatch = currentQuestion.match(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/i);
-      const marks = marksMatch ? parseInt(marksMatch[1]) : 5;
-      const cleanText = currentQuestion
-        .replace(/\[(\d+)\s*(?:marks?|pts?|points?)?\]/gi, '')
-        .trim();
-
-      if (cleanText.length > 3) {
-        extractedQuestions.push({
-          id: Date.now() + questionNumber,
-          text: cleanText,
-          type: cleanText.length > 200 ? 'long' : 'short', // Will be overridden by group logic later
-          marks: marks,
-        });
-      }
-    }
+    saveCurrentQuestion();
 
     // If no patterns matched, try splitting by line and filtering valid questions
     if (extractedQuestions.length === 0) {
@@ -278,9 +328,9 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
           /^(what|why|how|explain|describe|define|discuss|compare|list|state|write)/i.test(trimmed)
         ) {
           extractedQuestions.push({
-            id: Date.now() + idx,
+            id: Date.now() + idx + Math.random(),
             text: trimmed,
-            type: 'short', // Will be overridden by group logic later
+            type: 'short',
             marks: 5,
           });
         }
@@ -308,8 +358,17 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
           const baseQ = { ...q };
           if (g === 'C') {
             baseQ.type = 'mcq';
-            baseQ.options = ['', '', '', ''];
-            baseQ.correctAnswer = '';
+            // Only set defaults if options weren't parsed from the text
+            if (!baseQ.options || baseQ.options.length === 0) {
+              baseQ.options = ['', '', '', ''];
+              baseQ.correctAnswer = '';
+            }
+            // Ensure we have at least 4 options for MCQ
+            if (baseQ.options && baseQ.options.length < 4) {
+              while (baseQ.options.length < 4) {
+                baseQ.options.push('');
+              }
+            }
           } else {
             // Group A or D
             baseQ.type = 'long';
@@ -700,7 +759,8 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
                     documents.
                     <br />
                     <span className="text-violet-400 opacity-60">
-                      Ideal for: Word, Text, Markdown and Aiken formats.
+                      Ideal for: Word, Text, Markdown and Aiken formats. Supports MCQ options (A, B,
+                      C, D) and ANSWER: auto-selection.
                     </span>
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -710,20 +770,39 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
                       </p>
                       <textarea
                         className="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-xl p-3 text-xs font-bold text-slate-700 dark:text-slate-300 h-24 outline-none focus:ring-1 ring-violet-400"
-                        placeholder="Paste Q1. Question... here"
+                        placeholder="Paste questions with options:&#10;1. Your question?&#10;A) Option A&#10;B) Option B&#10;ANSWER: B"
                         onBlur={(e) => {
                           if (e.target.value.trim()) {
                             const qs = parseQuestionsFromText(e.target.value);
                             if (qs.length > 0) {
                               const g = getGroup(meta.type);
-                              const typed = qs.map((q) => ({
-                                ...q,
-                                type: g === 'C' ? 'mcq' : 'long',
-                                options: g === 'C' ? ['', '', '', ''] : undefined,
-                                correctAnswer: g === 'C' ? '' : undefined,
-                              }));
+                              const typed = qs.map((q) => {
+                                const baseQ = { ...q };
+                                if (g === 'C') {
+                                  baseQ.type = 'mcq';
+                                  // Only set defaults if options weren't parsed
+                                  if (!baseQ.options || baseQ.options.length === 0) {
+                                    baseQ.options = ['', '', '', ''];
+                                    baseQ.correctAnswer = '';
+                                  }
+                                  // Ensure we have at least 4 options
+                                  if (baseQ.options && baseQ.options.length < 4) {
+                                    while (baseQ.options.length < 4) {
+                                      baseQ.options.push('');
+                                    }
+                                  }
+                                } else {
+                                  baseQ.type = 'long';
+                                }
+                                return baseQ;
+                              });
                               setQuestions([...questions, ...typed]);
                               e.target.value = '';
+                              toastSuccess(
+                                `Added ${typed.length} question${typed.length > 1 ? 's' : ''} with ${
+                                  typed.filter((q) => q.options && q.options.length > 0).length
+                                } MCQ options auto-filled.`,
+                              );
                             }
                           }
                         }}
@@ -756,7 +835,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
                       <button
                         onClick={() =>
                           navigator.clipboard.writeText(
-                            `Act as an expert academic examiner. Based on the provided content, generate a structured assessment unit with clear questions. Each question must include mark weightage in brackets, e.g., [5]. Total marks must equal ${meta.maxScore}. ${group === 'C' ? 'Use Aiken format for MCQs.' : ''}`,
+                            `Act as an expert academic examiner. Based on the provided content, generate a structured assessment unit with clear questions. Each question must include mark weightage in brackets, e.g., [5]. Total marks must equal ${meta.maxScore}. Use Aiken format for MCQs.\n\nGenerate the questions in this format:\n5. Question:\nA) Option A\nB) Option B\nC) Option C\nD) Option D\nANSWER: C`,
                           )
                         }
                         className="w-full py-3 bg-violet-600/5 hover:bg-violet-600/10 text-violet-600 font-black text-[9px] uppercase tracking-[0.2em] rounded-xl flex items-center justify-center gap-2 border border-violet-200"

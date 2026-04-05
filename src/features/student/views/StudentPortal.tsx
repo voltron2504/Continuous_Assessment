@@ -1,6 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
-import { renderPdfHeader } from '../../../shared/utils/pdfExport';
+import {
+  buildPdfDocumentHtml,
+  renderPdfHtmlToBlob,
+  pdfDocumentVariants,
+} from '../../../shared/utils/pdfDocument';
 import {
   Course,
   Student,
@@ -25,7 +29,7 @@ import {
   validateAppsScriptPayloadSize,
   validateManyFiles,
 } from '../../../shared/utils/fileValidator';
-import { buildCanonicalDrivePath } from '../../../shared/utils/drivePaths';
+import { buildCanonicalDrivePath, resolveSemesterSession } from '../../../shared/utils/drivePaths';
 import {
   generateAcademicSessionRange,
   getAcademicSessionStartYear,
@@ -251,52 +255,28 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
         const fileExt = (files[0].name.split('.').pop() || 'pdf').toLowerCase();
         finalFileName = `${user.name}_${user.prfId}_${assessment?.type || 'Assessment'}_${course?.code || ''}_Notes.${fileExt}`;
       } else if (imageFiles.length > 0) {
-        // Convert images to PDF with Cover Page
-        const doc = new jsPDF();
-        const pageWidth = doc.internal.pageSize.getWidth();
-        const pageHeight = doc.internal.pageSize.getHeight();
-
-        // Unified Header: {Component Type} - Student Submission
+        // Convert images to PDF with Cover Page (HTML path — identical to question papers)
         const componentType = assessment?.scheme || assessment?.type || 'Assessment';
-        let y = renderPdfHeader(doc, componentType, settings, {
-          extraLines: [`${componentType} - Student Submission`],
+        const coverHtml = buildPdfDocumentHtml(settings, {
+          componentTitle: componentType,
+          subtitle: pdfDocumentVariants['handwritten-submission'].subtitle,
+          metadataRows: [
+            { label: 'Student Name: ', value: user.name },
+            { label: 'PRF No: ', value: user.prfId },
+            { label: 'Subject: ', value: course?.title || '' },
+            { label: 'Course Code: ', value: course?.code || '' },
+            { label: 'Semester: ', value: course?.semester || '' },
+          ],
+          bodyHtml: '',
         });
+        const coverBlob = await renderPdfHtmlToBlob(coverHtml);
+        const coverBuffer = await coverBlob.arrayBuffer();
 
-        // Student Details Grid
-        const detailsX = 30;
-        const valueX = 70;
-        doc.setFontSize(11);
+        // Add images as subsequent pages via jsPDF
+        const contentDoc = new jsPDF();
+        const pageWidth = contentDoc.internal.pageSize.getWidth();
+        const pageHeight = contentDoc.internal.pageSize.getHeight();
 
-        doc.text('Student Name:', detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(user.name, valueX, y);
-        y += 10;
-        doc.setFont('times', 'bold');
-        doc.text('PRF No:', detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(user.prfId, valueX, y);
-        y += 10;
-        doc.setFont('times', 'bold');
-        doc.text('Subject:', detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(course?.title || '', valueX, y);
-        y += 10;
-        doc.setFont('times', 'bold');
-        doc.text('Course Code:', detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(course?.code || '', valueX, y);
-        y += 10;
-        doc.setFont('times', 'bold');
-        doc.text('Semester:', detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(course?.semester || '', valueX, y);
-        y += 10;
-        doc.setFont('times', 'bold');
-        doc.text('Upload Date:', detailsX, y);
-        doc.setFont('times', 'normal');
-        doc.text(new Date().toLocaleDateString(), valueX, y);
-
-        // 3. Add Images as subsequent pages
         for (let i = 0; i < imageFiles.length; i++) {
           const imgFile = imageFiles[i];
 
@@ -306,13 +286,13 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
             reader.readAsDataURL(imgFile);
           });
 
-          doc.addPage();
-          const imgProps = doc.getImageProperties(imageData);
+          if (i > 0) contentDoc.addPage();
+          const imgProps = contentDoc.getImageProperties(imageData);
           const ratio = Math.min(pageWidth / imgProps.width, pageHeight / imgProps.height);
           const width = imgProps.width * ratio;
           const height = imgProps.height * ratio;
 
-          doc.addImage(
+          contentDoc.addImage(
             imageData,
             'JPEG',
             (pageWidth - width) / 2,
@@ -322,7 +302,20 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
           );
         }
 
-        finalFile = doc.output('blob');
+        // Merge cover + image pages via pdf-lib
+        const { PDFDocument } = await import('pdf-lib');
+        const mergedDoc = await PDFDocument.create();
+
+        const coverPdf = await PDFDocument.load(coverBuffer);
+        const coverPages = await mergedDoc.copyPages(coverPdf, coverPdf.getPageIndices());
+        coverPages.forEach((p) => mergedDoc.addPage(p));
+
+        const contentPdf = await PDFDocument.load(contentDoc.output('arraybuffer'));
+        const contentPages = await mergedDoc.copyPages(contentPdf, contentPdf.getPageIndices());
+        contentPages.forEach((p) => mergedDoc.addPage(p));
+
+        const mergedBytes = await mergedDoc.save();
+        finalFile = new Blob([mergedBytes as any], { type: 'application/pdf' });
         finalFileName = `${user.name}_${user.prfId}_${assessment?.type || 'Assessment'}_${course?.code || ''}_Notes.pdf`;
       } else {
         throw new Error('Please upload a single PDF/doc file, or one or more image files.');
@@ -342,6 +335,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
         course || null,
         category,
         assessment?.type || 'Handwritten',
+        resolveSemesterSession(course, settings),
       );
 
       if (import.meta.env.DEV) {
@@ -519,6 +513,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
               course,
               'Submissions',
               assessment.type,
+              resolveSemesterSession(course, settings),
             );
 
             answersJsonDriveId = await syncJsonFileWithVerification(

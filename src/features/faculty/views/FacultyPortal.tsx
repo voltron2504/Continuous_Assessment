@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../../../shared/services/firebase';
 import { Assessment, Question, AssessmentTemplate } from '../../../shared/types/types';
 import AssessmentWizard from '../components/AssessmentWizard';
 import DocumentGrader from '../components/DocumentGrader';
@@ -99,13 +101,27 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
 
   // Only show courses assigned to this faculty member, filtered by session & semester
   const myCourses = courses.filter((c) => {
-    if (c.facultyId !== user.id) return false;
-    if (
-      viewFilter.session !== 'All' &&
-      normalizeAcademicSession(c.year) &&
-      normalizeAcademicSession(c.year) !== viewFilter.session
-    ) {
-      return false;
+    // Session-aware faculty ownership check
+    if (viewFilter.session !== 'All') {
+      const sessionOwner = c.sessionFaculty?.[viewFilter.session];
+      if (sessionOwner) {
+        // Explicit session mapping exists — use it
+        if (sessionOwner !== user.id) return false;
+      } else {
+        // No session mapping — fall back to current facultyId (legacy behavior)
+        if (c.facultyId !== user.id) return false;
+        // For legacy courses with a year set, filter by session
+        if (
+          normalizeAcademicSession(c.year) &&
+          normalizeAcademicSession(c.year) !== viewFilter.session
+        ) {
+          return false;
+        }
+      }
+    } else {
+      // "All" filter — show if faculty appears anywhere in history or is current owner
+      const inHistory = c.facultyHistory?.includes(user.id);
+      if (c.facultyId !== user.id && !inHistory) return false;
     }
     if (viewFilter.type === 'All') return true;
     const sem = parseInt(c.semester);
@@ -113,20 +129,30 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
     return viewFilter.type === 'Odd' ? sem % 2 !== 0 : sem % 2 === 0;
   });
 
+  // Student roster is only valid for the current running session.
+  // Future/past sessions have no reliable student data until promotions occur.
+  const isCurrentSession =
+    viewFilter.session === 'All' ||
+    viewFilter.session === getConfiguredAcademicSession(settings?.academicSession);
+
   // Use full courses list to resolve the active course � prevents losing the course view
   // if there's any facultyId data inconsistency after the user has already navigated in
   const activeCourse = courses.find((c) => c.id === activeCourseId);
   const courseAssessments = assessments.filter((a) => {
     if (a.courseId !== activeCourseId) return false;
-    // Session filter: legacy assessments without session pass through
-    if (viewFilter.session !== 'All' && a.session && a.session !== viewFilter.session) return false;
+    if (viewFilter.session !== 'All') {
+      const effectiveSession = a.session || getConfiguredAcademicSession(settings?.academicSession);
+      if (effectiveSession !== viewFilter.session) return false;
+    }
     return true;
   });
   // Students belong to a course by program + semester only.
   // Their user.year is their enrollment batch, not the running global session.
-  const enrolledStudents = students.filter(
-    (s) => s.programId === activeCourse?.programId && s.semester === activeCourse?.semester,
-  );
+  const enrolledStudents = isCurrentSession
+    ? students.filter(
+        (s) => s.programId === activeCourse?.programId && s.semester === activeCourse?.semester,
+      )
+    : [];
 
   // Find Program Name
   // Sort students for the report
@@ -170,7 +196,20 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
       // When publishing, auto-sync the question paper PDF to Drive in background
       if (nextPublished && settings?.googleAppsScriptUrl) {
         const course = courses.find((c) => c.id === assessment.courseId);
-        const qs = questions[assessment.id] || [];
+        let qs = questions[assessment.id] || [];
+
+        // Fallback: if questions haven't loaded into React state yet, fetch from Firestore
+        if (qs.length === 0) {
+          try {
+            const qDoc = await getDoc(doc(db, 'questions', assessment.id));
+            if (qDoc.exists()) {
+              qs = (qDoc.data().questions as Question[]) || [];
+            }
+          } catch (e) {
+            console.warn('[QP SYNC] Firestore fallback failed:', e);
+          }
+        }
+
         if (course && qs.length > 0) {
           void syncQuestionPaper(
             course,
@@ -185,7 +224,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
               // Persist the Drive file ID back so future publishes overwrite correctly
               void onUpdateAssessment({ ...assessment, published: true, pdfFileId: fileId }, qs);
             })
-            .catch((err) => console.error('[QP SYNC DEBUG] FAILED:', err));
+            .catch((err) => console.error('[QP SYNC] FAILED:', err));
         }
       }
     } catch {
@@ -507,12 +546,21 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                     </div>
                   ) : (
                     myCourses.map((course) => {
-                      const courseEnrolledStudents = students.filter(
-                        (s) => s.programId === course.programId && s.semester === course.semester,
-                      );
-                      const course_assessments = assessments.filter(
-                        (a) => a.courseId === course.id,
-                      );
+                      const courseEnrolledStudents = isCurrentSession
+                        ? students.filter(
+                            (s) =>
+                              s.programId === course.programId && s.semester === course.semester,
+                          )
+                        : [];
+                      const course_assessments = assessments.filter((a) => {
+                        if (a.courseId !== course.id) return false;
+                        if (viewFilter.session !== 'All') {
+                          const effectiveSession =
+                            a.session || getConfiguredAcademicSession(settings?.academicSession);
+                          if (effectiveSession !== viewFilter.session) return false;
+                        }
+                        return true;
+                      });
                       const totalExpectedMarks =
                         course_assessments.length * courseEnrolledStudents.length;
                       let gradedCount = 0;

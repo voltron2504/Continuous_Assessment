@@ -5,6 +5,7 @@ import {
   CanonicalMigrationSummary,
   MigrationRegistry,
 } from '../../../shared/services/googleDriveService';
+import { buildSemesterSessionLabel } from '../../../shared/utils/academicSession';
 
 interface MaintenanceTabProps {
   isDarkMode: boolean;
@@ -44,7 +45,15 @@ const MaintenanceTab: React.FC<MaintenanceTabProps> = ({ isDarkMode }) => {
         if (f) facultyName = f.name;
 
         const courseFolder = `${course.title}_${course.code}(${course.specialization || 'General'})`;
-        registry.courseMap[course.code] = { faculty: facultyName, folderName: courseFolder };
+        const semesterSession = buildSemesterSessionLabel(
+          course.semester,
+          settings.academicSession,
+        );
+        registry.courseMap[course.code] = {
+          faculty: facultyName,
+          folderName: courseFolder,
+          semesterSession,
+        };
       });
 
       // 2. Map Submissions (Typed PDF, JSON backups, Handwritten Notes)
@@ -61,6 +70,7 @@ const MaintenanceTab: React.FC<MaintenanceTabProps> = ({ isDarkMode }) => {
           courseFolder: courseInfo.folderName,
           category: 'Submissions',
           component: assessment.type || 'General',
+          semesterSession: courseInfo.semesterSession,
         };
 
         if (sub.driveFileId) registry.fileMap[sub.driveFileId] = folderInfo;
@@ -81,6 +91,7 @@ const MaintenanceTab: React.FC<MaintenanceTabProps> = ({ isDarkMode }) => {
           courseFolder: courseInfo.folderName,
           category: 'QuestionPapers',
           component: a.type || 'General',
+          semesterSession: courseInfo.semesterSession,
         };
 
         if (a.driveFileId) registry.fileMap[a.driveFileId] = folderInfo;
@@ -166,6 +177,12 @@ const MaintenanceTab: React.FC<MaintenanceTabProps> = ({ isDarkMode }) => {
               <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
                 <span className="px-2 py-1 rounded bg-slate-500/10 text-slate-500">
                   Root (University_Assessment_Data)
+                </span>
+                <span className="material-symbols-outlined text-[10px] opacity-30">
+                  chevron_right
+                </span>
+                <span className="px-2 py-1 rounded bg-cyan-500/10 text-cyan-500">
+                  Semester-Session
                 </span>
                 <span className="material-symbols-outlined text-[10px] opacity-30">
                   chevron_right

@@ -76,19 +76,18 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
     return viewFilter.type === 'Odd' ? sem % 2 !== 0 : sem % 2 === 0;
   });
 
-  const filteredStudents = students.filter((s) => {
-    if (
-      viewFilter.session !== 'All' &&
-      normalizeAcademicSession(s.year) &&
-      normalizeAcademicSession(s.year) !== viewFilter.session
-    ) {
-      return false;
-    }
-    if (viewFilter.type === 'All') return true;
-    const sem = parseInt(s.semester);
-    if (isNaN(sem)) return true;
-    return viewFilter.type === 'Odd' ? sem % 2 !== 0 : sem % 2 === 0;
-  });
+  const isCurrentSession =
+    viewFilter.session === 'All' ||
+    viewFilter.session === getConfiguredAcademicSession(settings?.academicSession);
+
+  const filteredStudents = isCurrentSession
+    ? students.filter((s) => {
+        if (viewFilter.type === 'All') return true;
+        const sem = parseInt(s.semester);
+        if (isNaN(sem)) return true;
+        return viewFilter.type === 'Odd' ? sem % 2 !== 0 : sem % 2 === 0;
+      })
+    : [];
 
   const sidebarItems = [
     { id: 'Oversight', label: 'Oversight', icon: 'grid_view' },
@@ -261,7 +260,11 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
           )}
 
           {activeTab === 'Faculty Progress' && (
-            <FacultyProgressTab isDarkMode={isDarkMode} viewCourses={viewCourses} />
+            <FacultyProgressTab
+              isDarkMode={isDarkMode}
+              viewCourses={viewCourses}
+              viewSession={viewFilter.session}
+            />
           )}
 
           {activeTab === 'Maintenance' && <MaintenanceTab isDarkMode={isDarkMode} />}
@@ -278,6 +281,7 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ isDarkMode, onToggleTheme }) 
               isDarkMode={isDarkMode}
               viewCourses={viewCourses}
               filteredStudents={filteredStudents}
+              viewSession={viewFilter.session}
             />
           )}
         </div>

@@ -14,7 +14,7 @@ import { useDeviceType } from '../../../shared/hooks/useDeviceType';
 import { toastError, toastSuccess, toastInfo } from '../../../shared/utils/toast';
 import { uploadPolicies, validateSingleFile } from '../../../shared/utils/fileValidator';
 import { useAppContext } from '../../../shared/context/AppContext';
-import { buildCanonicalDrivePath } from '../../../shared/utils/drivePaths';
+import { buildCanonicalDrivePath, resolveSemesterSession } from '../../../shared/utils/drivePaths';
 import {
   buildPdfDocumentHtml,
   buildPdfQuestionBlocksHtml,
@@ -283,7 +283,13 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
     const fileName = `${student.name.replace(/\s+/g, '_')}_${assessment.type.replace(/\s+/g, '_')}_${course.code}.${ext}`;
     const facultyName = user?.name || 'Unknown Faculty';
     const category = 'Report';
-    const path = buildCanonicalDrivePath(facultyName, course, category, assessment.type);
+    const path = buildCanonicalDrivePath(
+      facultyName,
+      course,
+      category,
+      assessment.type,
+      resolveSemesterSession(course, settings),
+    );
 
     setLoadingContent(true);
     try {
@@ -376,6 +382,7 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
         course,
         category,
         assessment.type,
+        resolveSemesterSession(course, settings),
       );
 
       const driveId = await syncFileWithRetry(
@@ -699,9 +706,9 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
           <div className="flex gap-2 shrink-0">
             <button
               onClick={() => handleSave(true)}
-              disabled={isSaving}
+              disabled={isSaving || (!!fetchError && !useNotesScore)}
               className={`px-4 md:px-6 py-2 rounded-xl font-semibold text-[10px] md:text-xs uppercase tracking-wide shadow-lg transition-all ${
-                isSaving
+                isSaving || (!!fetchError && !useNotesScore)
                   ? 'bg-slate-400 text-white cursor-not-allowed'
                   : 'bg-slate-900 text-white hover:scale-105'
               }`}
@@ -879,14 +886,22 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                 <button
                   type="button"
                   onClick={handleTypedPdfAction}
-                  disabled={isGeneratingTypedPdf || !submission}
+                  disabled={
+                    isGeneratingTypedPdf ||
+                    !submission ||
+                    submission?.submissionMethod === 'handwritten'
+                  }
                   title={
-                    typedPdfDriveId || submission?.driveFileId
-                      ? "Download student's typed answers PDF"
-                      : 'Generate and download typed answers PDF from saved responses'
+                    submission?.submissionMethod === 'handwritten'
+                      ? 'Not available for handwritten submissions'
+                      : typedPdfDriveId || submission?.driveFileId
+                        ? "Download student's typed answers PDF"
+                        : 'Generate and download typed answers PDF from saved responses'
                   }
                   className={`flex items-center gap-2 px-5 py-2.5 border-2 rounded-2xl text-[10px] font-semibold uppercase tracking-wide transition-all shadow-sm ${
-                    isGeneratingTypedPdf || !submission
+                    isGeneratingTypedPdf ||
+                    !submission ||
+                    submission?.submissionMethod === 'handwritten'
                       ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
                       : typedPdfDriveId || submission?.driveFileId
                         ? 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
@@ -975,9 +990,24 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                   </p>
                 </div>
               ) : fetchError ? (
-                <div className="py-20 flex flex-col items-center gap-4 text-red-400">
-                  <span className="material-symbols-outlined text-4xl">error</span>
-                  <p className="font-bold text-xs uppercase tracking-wide">{fetchError}</p>
+                <div className="py-10 flex flex-col items-center gap-4">
+                  <div className="flex flex-col items-center gap-2 text-red-400">
+                    <span className="material-symbols-outlined text-4xl">error</span>
+                    <p className="font-bold text-xs uppercase tracking-wide">{fetchError}</p>
+                  </div>
+                  {useNotesScore && submission?.notesDriveFileId && (
+                    <p className="text-xs font-semibold text-amber-600 text-center mt-2 max-w-md">
+                      You can still evaluate this handwritten submission using Notes scoring mode.
+                      Use the &ldquo;View Handwritten Notes&rdquo; button above to review the
+                      document, then enter the score in the Notes score field.
+                    </p>
+                  )}
+                  {!useNotesScore && (
+                    <p className="text-xs font-semibold text-red-500 text-center mt-2 max-w-md">
+                      Cannot grade in Q&amp;A mode without fetched answers. If this is a handwritten
+                      submission, switch to Notes scoring mode.
+                    </p>
+                  )}
                 </div>
               ) : localQuestions.length === 0 ? (
                 <div className="text-center py-10 italic border rounded-xl bg-slate-50">

@@ -73,6 +73,8 @@ export interface Course {
   evaluationScheme?: EvaluationComponent[];
   ciaMaxMarks?: number; // Subject-level Max Marks (default 40)
   marksheetDriveId?: string; // ID of the Excel marksheet on Google Drive
+  sessionFaculty?: Record<string, string>; // session → facultyId map for historical tracking
+  facultyHistory?: string[]; // all faculty IDs ever assigned (for querying)
 }
 
 export interface Student {

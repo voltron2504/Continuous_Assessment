@@ -14,12 +14,11 @@ import {
   validateAppsScriptPayloadSize,
   validateManyFiles,
 } from '../../../shared/utils/fileValidator';
-import { buildCanonicalDrivePath } from '../../../shared/utils/drivePaths';
+import { buildCanonicalDrivePath, resolveSemesterSession } from '../../../shared/utils/drivePaths';
 import {
   buildPdfDocumentHtml,
   buildPdfQuestionBlocksHtml,
   pdfDocumentVariants,
-  renderPdfDocumentHeader,
   renderPdfHtmlToBlob,
 } from '../../../shared/utils/pdfDocument';
 
@@ -371,6 +370,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
           course || null,
           typedCategory,
           activeAssessment.type || 'Assessment',
+          resolveSemesterSession(course, settings),
         );
 
         if (import.meta.env.DEV) {
@@ -408,6 +408,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
               course || null,
               'Submissions',
               activeAssessment.type || 'Assessment',
+              resolveSemesterSession(course, settings),
             );
             if (import.meta.env.DEV) {
               console.log('[DriveSync] JSON Backup Path:', jsonPath);
@@ -526,13 +527,9 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
         });
       }
 
-      // --- Build cover page in jsPDF ---
-      const doc = new jsPDF();
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const pageHeight = doc.internal.pageSize.getHeight();
-      const margin = 20;
+      // --- Build cover page using HTML path (identical to question papers & typed submissions) ---
       const componentTitle = activeAssessment.scheme || activeAssessment.type;
-      await renderPdfDocumentHeader(doc, settings, {
+      const coverHtml = buildPdfDocumentHtml(settings, {
         componentTitle,
         subtitle: pdfDocumentVariants['handwritten-submission'].subtitle,
         metadataRows: [
@@ -541,11 +538,18 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
           { label: 'Subject: ', value: course?.title || '' },
           { label: 'Course Code: ', value: course?.code || '' },
           { label: 'Semester: ', value: course?.semester || '' },
-          { label: 'Upload Date: ', value: new Date().toLocaleString() },
         ],
+        bodyHtml: '',
       });
+      const coverBlob = await renderPdfHtmlToBlob(coverHtml);
+      const coverBuffer = await coverBlob.arrayBuffer();
 
-      // --- Process each uploaded file and add content into doc / collect PDFs ---
+      // --- Process each uploaded file: images/DOCX into jsPDF, collect PDF buffers ---
+      const contentDoc = new jsPDF();
+      const pageWidth = contentDoc.internal.pageSize.getWidth();
+      const pageHeight = contentDoc.internal.pageSize.getHeight();
+      const margin = 20;
+      let hasContentPages = false;
       const pdfPageBuffers: ArrayBuffer[] = [];
 
       for (const file of files) {
@@ -562,20 +566,21 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
             reader.onload = (ev) => resolve(ev.target?.result as string);
             reader.readAsDataURL(file);
           });
-          doc.addPage();
+          if (hasContentPages) contentDoc.addPage();
+          hasContentPages = true;
           try {
-            const imgProps = doc.getImageProperties(imageData);
+            const imgProps = contentDoc.getImageProperties(imageData);
             const ratio = Math.min(
               (pageWidth - 2 * margin) / imgProps.width,
               (pageHeight - 2 * margin) / imgProps.height,
             );
             const w = imgProps.width * ratio;
             const h = imgProps.height * ratio;
-            doc.addImage(imageData, 'JPEG', (pageWidth - w) / 2, (pageHeight - h) / 2, w, h);
+            contentDoc.addImage(imageData, 'JPEG', (pageWidth - w) / 2, (pageHeight - h) / 2, w, h);
           } catch {
-            doc.setFont('times', 'normal');
-            doc.setFontSize(11);
-            doc.text(
+            contentDoc.setFont('times', 'normal');
+            contentDoc.setFontSize(11);
+            contentDoc.text(
               `[Image: ${file.name} — format not supported on this device]`,
               margin,
               margin + 12,
@@ -592,64 +597,66 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
             const mammothModule = await import('mammoth');
             const mammoth = mammothModule.default ?? (mammothModule as any);
             const { value: rawText } = await mammoth.extractRawText({ arrayBuffer: buf });
-            doc.addPage();
+            if (hasContentPages) contentDoc.addPage();
+            hasContentPages = true;
             let ty = margin;
-            doc.setFont('times', 'bold');
-            doc.setFontSize(11);
-            doc.text(`Document: ${file.name}`, margin, ty);
+            contentDoc.setFont('times', 'bold');
+            contentDoc.setFontSize(11);
+            contentDoc.text(`Document: ${file.name}`, margin, ty);
             ty += 10;
-            doc.setFont('times', 'normal');
-            doc.setFontSize(10);
-            const textLines = doc.splitTextToSize(
+            contentDoc.setFont('times', 'normal');
+            contentDoc.setFontSize(10);
+            const textLines = contentDoc.splitTextToSize(
               rawText || '(No text content extracted)',
               pageWidth - 2 * margin,
             );
             for (const line of textLines) {
               if (ty > pageHeight - margin) {
-                doc.addPage();
+                contentDoc.addPage();
                 ty = margin;
               }
-              doc.text(line, margin, ty);
+              contentDoc.text(line, margin, ty);
               ty += 5.5;
             }
           } catch {
-            doc.addPage();
-            doc.setFont('times', 'normal');
-            doc.setFontSize(11);
-            doc.text(`[${file.name}: could not extract text content]`, margin, margin + 12);
+            if (hasContentPages) contentDoc.addPage();
+            hasContentPages = true;
+            contentDoc.setFont('times', 'normal');
+            contentDoc.setFontSize(11);
+            contentDoc.text(`[${file.name}: could not extract text content]`, margin, margin + 12);
           }
         }
       }
 
-      // --- Merge jsPDF cover+content with any uploaded PDFs via pdf-lib ---
-      let finalBlob: Blob;
+      // --- Merge cover + content pages via pdf-lib ---
+      const { PDFDocument } = await import('pdf-lib');
+      const mergedDoc = await PDFDocument.create();
 
-      if (pdfPageBuffers.length > 0) {
-        const { PDFDocument } = await import('pdf-lib');
-        const mergedDoc = await PDFDocument.create();
+      // 1. Cover page (HTML-rendered, identical to question paper headers)
+      const coverPdf = await PDFDocument.load(coverBuffer);
+      const coverPages = await mergedDoc.copyPages(coverPdf, coverPdf.getPageIndices());
+      coverPages.forEach((p) => mergedDoc.addPage(p));
 
-        // Copy pages from jsPDF master (cover + images + DOCX text)
-        const masterPdf = await PDFDocument.load(doc.output('arraybuffer'));
-        const masterPages = await mergedDoc.copyPages(masterPdf, masterPdf.getPageIndices());
-        masterPages.forEach((p) => mergedDoc.addPage(p));
-
-        // Append each uploaded PDF's pages
-        for (const pdfBuf of pdfPageBuffers) {
-          try {
-            const srcPdf = await PDFDocument.load(pdfBuf);
-            const srcPages = await mergedDoc.copyPages(srcPdf, srcPdf.getPageIndices());
-            srcPages.forEach((p) => mergedDoc.addPage(p));
-          } catch {
-            // Skip malformed or password-protected PDFs
-          }
-        }
-
-        const mergedBytes = await mergedDoc.save();
-        // Use Uint8Array directly, but cast to any to avoid strict BlobPart type mismatch in some environments
-        finalBlob = new Blob([mergedBytes as any], { type: 'application/pdf' });
-      } else {
-        finalBlob = doc.output('blob');
+      // 2. Image / DOCX content pages from jsPDF
+      if (hasContentPages) {
+        const contentPdf = await PDFDocument.load(contentDoc.output('arraybuffer'));
+        const contentPages = await mergedDoc.copyPages(contentPdf, contentPdf.getPageIndices());
+        contentPages.forEach((p) => mergedDoc.addPage(p));
       }
+
+      // 3. Uploaded PDF pages
+      for (const pdfBuf of pdfPageBuffers) {
+        try {
+          const srcPdf = await PDFDocument.load(pdfBuf);
+          const srcPages = await mergedDoc.copyPages(srcPdf, srcPdf.getPageIndices());
+          srcPages.forEach((p) => mergedDoc.addPage(p));
+        } catch {
+          // Skip malformed or password-protected PDFs
+        }
+      }
+
+      const mergedBytes = await mergedDoc.save();
+      const finalBlob = new Blob([mergedBytes as any], { type: 'application/pdf' });
 
       const payloadSizeValidation = validateAppsScriptPayloadSize(finalBlob.size);
       if (!payloadSizeValidation.ok) {
@@ -666,6 +673,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
         course || null,
         category,
         activeAssessment.type || 'Notes',
+        resolveSemesterSession(course, settings),
       );
 
       if (import.meta.env.DEV) {

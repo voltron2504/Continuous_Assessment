@@ -10,7 +10,7 @@ import {
   Mark,
   Program,
 } from '../types/types';
-import { buildCanonicalDrivePath } from './drivePaths';
+import { buildCanonicalDrivePath, resolveSemesterSession } from './drivePaths';
 import { buildStudentEvaluationWorkbook } from './excelGenerator';
 import {
   buildPdfDocumentHtml,
@@ -60,7 +60,13 @@ export const syncQuestionPaper = async (
     html2canvasScale: 2,
   });
   const category = 'QuestionPapers';
-  const path = buildCanonicalDrivePath(facultyName, course, category, assessment.type);
+  const path = buildCanonicalDrivePath(
+    facultyName,
+    course,
+    category,
+    assessment.type,
+    resolveSemesterSession(course, settings),
+  );
 
   // Pass existingFileId to ensure update instead of duplicate
   return await syncFileWithRetry(blob, fileName, path, scriptUrl, existingFileId);
@@ -76,10 +82,17 @@ export const syncQuestionPaperData = async (
   scriptUrl: string,
   facultyName: string,
   existingFileId?: string, // Optional ID to update existing file
+  settings?: UniversitySettings,
 ): Promise<string> => {
   const fileName = `${course.code}_${assessment.type}_Questions.json`.replace(/[^a-z0-9.]/gi, '_');
   const category = 'QuestionPapers';
-  const path = buildCanonicalDrivePath(facultyName, course, category, assessment.type);
+  const path = buildCanonicalDrivePath(
+    facultyName,
+    course,
+    category,
+    assessment.type,
+    resolveSemesterSession(course, settings),
+  );
   const blob = new Blob([JSON.stringify(questions, null, 2)], { type: 'application/json' });
   // Pass existingFileId
   return await syncFileWithRetry(blob, fileName, path, scriptUrl, existingFileId);
@@ -136,7 +149,13 @@ export const syncSubmission = async (
     html2canvasScale: 1.5,
   });
   const category = 'Submissions';
-  const path = buildCanonicalDrivePath(facultyName, course, category, assessment.type);
+  const path = buildCanonicalDrivePath(
+    facultyName,
+    course,
+    category,
+    assessment.type,
+    resolveSemesterSession(course, settings),
+  );
 
   return await syncFileWithRetry(blob, fileName, path, scriptUrl, submission.driveFileId);
 };
@@ -168,7 +187,13 @@ export const syncMarksheet = async (
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
 
-  const path = buildCanonicalDrivePath(facultyName, course, 'ScoreReports', 'Excel');
+  const path = buildCanonicalDrivePath(
+    facultyName,
+    course,
+    'ScoreReports',
+    'Excel',
+    resolveSemesterSession(course, settings),
+  );
 
   return await syncFileWithRetry(blob, fileName, path, scriptUrl, course.marksheetDriveId);
 };
@@ -182,13 +207,20 @@ export const syncEvaluationReport = async (
   course: Course,
   scriptUrl: string,
   facultyName: string,
+  settings?: UniversitySettings,
 ): Promise<string> => {
   const excelBuffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
   const blob = new Blob([excelBuffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
 
-  const path = buildCanonicalDrivePath(facultyName, course, 'ScoreReports', 'Excel');
+  const path = buildCanonicalDrivePath(
+    facultyName,
+    course,
+    'ScoreReports',
+    'Excel',
+    resolveSemesterSession(course, settings),
+  );
 
   return await syncFileWithRetry(blob, fileName, path, scriptUrl, course.marksheetDriveId);
 };

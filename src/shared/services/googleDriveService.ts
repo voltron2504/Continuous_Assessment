@@ -458,10 +458,16 @@ export interface CanonicalMigrationSummary {
 }
 
 export interface MigrationRegistry {
-  courseMap: Record<string, { faculty: string; folderName: string }>;
+  courseMap: Record<string, { faculty: string; folderName: string; semesterSession?: string }>;
   fileMap: Record<
     string,
-    { faculty: string; courseFolder: string; category: string; component: string }
+    {
+      faculty: string;
+      courseFolder: string;
+      category: string;
+      component: string;
+      semesterSession?: string;
+    }
   >;
 }
 
