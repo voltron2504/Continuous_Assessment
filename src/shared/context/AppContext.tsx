@@ -652,6 +652,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setView('gateway');
       setUser(null);
       sessionStorage.removeItem('session');
+      Object.keys(sessionStorage).forEach((key) => {
+        if (
+          key.startsWith('student-guidelines-') ||
+          key.startsWith('student-visible-assessments-')
+        ) {
+          sessionStorage.removeItem(key);
+        }
+      });
     },
     updateAdminPassword: async (p: string) => {
       const normalizedSettings = {

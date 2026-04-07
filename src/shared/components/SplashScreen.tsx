@@ -18,19 +18,24 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
   const [isExiting, setIsExiting] = useState(false);
   // If logo is pre-loaded or no logo URL, consider it ready immediately
   const [logoLoaded, setLogoLoaded] = useState(logoPreloaded || !logoUrl);
+  const [logoFailed, setLogoFailed] = useState(false);
 
   useEffect(() => {
     // Only need to load logo if it wasn't pre-loaded by index.html
     if (logoUrl && !logoPreloaded) {
       const img = new Image();
+      img.decoding = 'async';
       img.onload = () => setLogoLoaded(true);
-      img.onerror = () => setLogoLoaded(true); // Continue even if logo fails to load
+      img.onerror = () => {
+        setLogoFailed(true);
+        setLogoLoaded(true);
+      }; // Continue even if logo fails to load
       img.src = logoUrl;
 
       // Fail-safe: if the request hangs, continue to the app anyway.
       const logoLoadTimeout = setTimeout(() => {
         setLogoLoaded(true);
-      }, 1200);
+      }, 1800);
 
       return () => {
         clearTimeout(logoLoadTimeout);
@@ -42,13 +47,15 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
     // Only start timer after logo is loaded
     if (!logoLoaded) return;
 
+    const effectiveDuration = Math.max(duration, 2300);
+
     const exitTimer = setTimeout(() => {
       setIsExiting(true);
-    }, duration - 500);
+    }, effectiveDuration - 500);
 
     const completeTimer = setTimeout(() => {
       onComplete();
-    }, duration);
+    }, effectiveDuration);
 
     return () => {
       clearTimeout(exitTimer);
@@ -96,7 +103,7 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
 
           {/* Logo container */}
           <div className="relative w-40 h-40 md:w-48 md:h-48 rounded-3xl bg-gradient-to-br from-slate-800/90 to-slate-900/90 backdrop-blur-xl border border-white/10 shadow-2xl flex items-center justify-center overflow-hidden animate-logo-entrance">
-            {logoUrl ? (
+            {logoUrl && !logoFailed ? (
               <img src={logoUrl} alt="Logo" className="w-28 h-28 md:w-36 md:h-36 object-contain" />
             ) : (
               <span className="material-symbols-outlined text-7xl md:text-8xl text-teal-400 animate-icon-float">

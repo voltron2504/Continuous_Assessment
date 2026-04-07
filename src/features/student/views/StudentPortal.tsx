@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { jsPDF } from 'jspdf';
 import {
   buildPdfDocumentHtml,
@@ -63,6 +63,15 @@ interface StudentPortalProps {
   settings: UniversitySettings;
 }
 
+const GUIDELINE_ITEMS = [
+  { icon: 'priority_high', text: 'All questions are mandatory' },
+  { icon: 'schedule', text: 'Timer starts on first keystroke' },
+  { icon: 'content_paste_off', text: 'Clipboard pasting is disabled' },
+  { icon: 'upload_file', text: 'Handwritten notes can be uploaded before submission' },
+  { icon: 'lock', text: 'Typing and handwritten modes lock each other' },
+  { icon: 'menu_book', text: 'Read the full question paper before writing' },
+];
+
 const StudentPortal: React.FC<StudentPortalProps> = ({
   user,
   courses,
@@ -119,12 +128,17 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   const [attemptMethod, setAttemptMethod] = useState<'typed' | 'handwritten' | null>(null);
   const [viewingResultId, setViewingResultId] = useState<string | null>(null);
   const [instructionCountdown, setInstructionCountdown] = useState<number>(0);
+  const [guidelinesPopupOpen, setGuidelinesPopupOpen] = useState(false);
   const examStateRef = useRef<string | null>(null);
   const answersRef = useRef<Record<string, any>>({});
   const timeLeftRef = useRef<number | null>(null);
   const uploadedNotesDriveIdRef = useRef<string | null>(null);
   const attemptMethodRef = useRef<'typed' | 'handwritten' | null>(null);
   const hasLocalStateChangesRef = useRef(false);
+  const guidelinesShownSessionKey = `student-guidelines-shown-${user.id}`;
+  const guidelinesDismissedSessionKey = `student-guidelines-dismissed-${user.id}`;
+  const visibleAssessmentSnapshotKey = `student-visible-assessments-${user.id}`;
+  const previousVisibleAssessmentsKey = `student-previous-visible-assessments-${user.id}`;
 
   useEffect(() => {
     attemptMethodRef.current = attemptMethod;
@@ -792,6 +806,108 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
     return !!mark || !!(sub && isAttemptLocked);
   });
 
+  const visiblePublishedAssessments = useMemo(
+    () =>
+      safeAssessments.filter((assessment) => {
+        if (!assignedCourseIds.has(assessment.courseId)) return false;
+        if (!assessment.published) return false;
+        if (
+          viewFilter.session !== 'All' &&
+          assessment.session &&
+          assessment.session !== viewFilter.session
+        )
+          return false;
+        const course = safeCourses.find((item) => item.id === assessment.courseId);
+        if (!course || isDirectMarkingComponent(assessment.type)) return false;
+        return true;
+      }),
+    [assignedCourseIds, isDirectMarkingComponent, safeAssessments, safeCourses, viewFilter.session],
+  );
+
+  const newlyAddedComponents = useMemo(() => {
+    const rawSnapshot = sessionStorage.getItem(visibleAssessmentSnapshotKey);
+    if (!rawSnapshot) return [];
+
+    let snapshotIds: string[] = [];
+    try {
+      const parsed = JSON.parse(rawSnapshot);
+      snapshotIds = Array.isArray(parsed)
+        ? parsed.filter((item): item is string => typeof item === 'string')
+        : [];
+    } catch {
+      snapshotIds = [];
+    }
+
+    const groups = new Map<
+      string,
+      {
+        courseId: string;
+        courseTitle: string;
+        items: Array<{ id: string; title: string; type: string }>;
+      }
+    >();
+
+    visiblePublishedAssessments.forEach((assessment) => {
+      if (snapshotIds.includes(assessment.id)) return;
+      const course = safeCourses.find((item) => item.id === assessment.courseId);
+      const courseTitle = course?.title || 'Subject';
+      if (!groups.has(courseTitle)) {
+        groups.set(courseTitle, { courseId: assessment.courseId, courseTitle, items: [] });
+      }
+      groups.get(courseTitle)?.items.push({
+        id: assessment.id,
+        title: assessment.title,
+        type: assessment.scheme || assessment.type,
+      });
+    });
+
+    return Array.from(groups.values()).sort((a, b) => a.courseTitle.localeCompare(b.courseTitle));
+  }, [safeCourses, visibleAssessmentSnapshotKey, visiblePublishedAssessments]);
+
+  useEffect(() => {
+    if (activeTab !== 'tracks' || showInstructions || viewingResultId || examState) return;
+
+    const hasSnapshot = Boolean(sessionStorage.getItem(visibleAssessmentSnapshotKey));
+
+    if (!hasSnapshot) {
+      let previousVisibleIds: string[] = [];
+      try {
+        const parsed = JSON.parse(localStorage.getItem(previousVisibleAssessmentsKey) || '[]');
+        previousVisibleIds = Array.isArray(parsed)
+          ? parsed.filter((item): item is string => typeof item === 'string')
+          : [];
+      } catch {
+        previousVisibleIds = [];
+      }
+      sessionStorage.setItem(visibleAssessmentSnapshotKey, JSON.stringify(previousVisibleIds));
+    }
+
+    const hasShownPopup = sessionStorage.getItem(guidelinesShownSessionKey) === '1';
+    const isDismissed = sessionStorage.getItem(guidelinesDismissedSessionKey) === '1';
+    if (!hasShownPopup && !isDismissed) {
+      sessionStorage.setItem(guidelinesShownSessionKey, '1');
+      setGuidelinesPopupOpen(true);
+    }
+  }, [
+    activeTab,
+    examState,
+    guidelinesDismissedSessionKey,
+    guidelinesShownSessionKey,
+    previousVisibleAssessmentsKey,
+    showInstructions,
+    viewingResultId,
+    visibleAssessmentSnapshotKey,
+    visiblePublishedAssessments,
+  ]);
+
+  const closeGuidelinesPopup = () => {
+    const currentVisibleIds = visiblePublishedAssessments.map((assessment) => assessment.id).sort();
+    localStorage.setItem(previousVisibleAssessmentsKey, JSON.stringify(currentVisibleIds));
+    sessionStorage.setItem(visibleAssessmentSnapshotKey, JSON.stringify(currentVisibleIds));
+    sessionStorage.setItem(guidelinesDismissedSessionKey, '1');
+    setGuidelinesPopupOpen(false);
+  };
+
   if (viewingResultId) {
     const assessment = assessments.find((a) => a.id === viewingResultId);
     if (!assessment) {
@@ -1013,68 +1129,74 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
     }
     return (
       <div
-        className={`fixed inset-0 z-[200] flex items-center justify-center p-4 ${isDarkMode ? 'bg-slate-950/80' : 'bg-slate-900/60'} backdrop-blur-lg`}
+        className={`fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto px-4 py-4 md:p-4 ${isDarkMode ? 'bg-slate-950/80' : 'bg-slate-900/60'} backdrop-blur-lg`}
       >
         <div
-          className={`max-w-2xl w-full p-8 md:p-12 rounded-[2rem] border animate-in zoom-in duration-300 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-300 shadow-2xl'}`}
+          className={`flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-[2rem] border animate-in zoom-in duration-300 md:max-h-[calc(100dvh-3rem)] ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-300 shadow-2xl'}`}
         >
-          <h2
-            className={`text-2xl md:text-3xl font-black tracking-tight text-center ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
-          >
-            Exam Instructions
-          </h2>
-          <div
-            className={`my-8 p-6 rounded-2xl border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-100 border-slate-300'}`}
-          >
-            <h3 className={`font-bold mb-4 ${isDarkMode ? 'text-white' : 'text-slate-800'}`}>
-              Assessment: {assessment.title}
-            </h3>
-            <ul
-              className={`space-y-3 text-sm font-medium list-disc list-inside ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}
+          <div className={`flex-1 overflow-y-auto px-5 pb-5 pt-6 md:px-8 md:pb-8 md:pt-8`}>
+            <h2
+              className={`text-center text-xl font-black tracking-tight md:text-3xl ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
             >
-              <li>
-                You have{' '}
-                <span className="font-bold">{assessment.timeLimit || 'unlimited'} minutes</span> to
-                complete this assessment.
-              </li>
-              <li>
-                <span className="font-bold text-primary">All questions are mandatory.</span>
-              </li>
-              <li className="text-red-600 dark:text-red-400 font-bold uppercase tracking-wider">
-                No Exit Policy: Once you start, you cannot go back. You must Finalize & Submit to
-                leave the exam.
-              </li>
-              <li>Please read the question paper carefully before starting.</li>
-              <li>
-                <span className="font-bold">
-                  Timer will start depleting ONLY once you start typing your answers.
-                </span>
-              </li>
-              <li>
-                <span className="font-bold text-amber-500">
-                  Submission methods (Manual Typing vs Handwritten Notes) are mutually exclusive.
-                </span>
-                <span className="ml-1 opacity-80">
-                  Choosing one (by typing or uploading) will lock the other method.
-                </span>
-              </li>
-              <li>
-                Pasting content from your clipboard is <span className="font-bold">blocked</span>{' '}
-                during the exam.
-              </li>
-            </ul>
+              Exam Instructions
+            </h2>
+            <div
+              className={`mt-5 rounded-2xl border p-4 md:mt-8 md:p-6 ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-100 border-slate-300'}`}
+            >
+              <h3
+                className={`mb-4 text-sm font-bold md:text-base ${isDarkMode ? 'text-white' : 'text-slate-800'}`}
+              >
+                Assessment: {assessment.title}
+              </h3>
+              <ul
+                className={`space-y-3 text-[13px] font-medium list-disc list-inside md:text-sm ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}
+              >
+                <li>
+                  You have{' '}
+                  <span className="font-bold">{assessment.timeLimit || 'unlimited'} minutes</span>{' '}
+                  to complete this assessment.
+                </li>
+                <li>
+                  <span className="font-bold text-primary">All questions are mandatory.</span>
+                </li>
+                <li className="text-red-600 dark:text-red-400 font-bold uppercase tracking-wider">
+                  No Exit Policy: Once you start, you cannot go back. You must Finalize & Submit to
+                  leave the exam.
+                </li>
+                <li>Please read the question paper carefully before starting.</li>
+                <li>
+                  <span className="font-bold">
+                    Timer will start depleting ONLY once you start typing your answers.
+                  </span>
+                </li>
+                <li>
+                  <span className="font-bold text-amber-500">
+                    Submission methods (Manual Typing vs Handwritten Notes) are mutually exclusive.
+                  </span>
+                  <span className="ml-1 opacity-80">
+                    Choosing one (by typing or uploading) will lock the other method.
+                  </span>
+                </li>
+                <li>
+                  Pasting content from your clipboard is <span className="font-bold">blocked</span>{' '}
+                  during the exam.
+                </li>
+              </ul>
+            </div>
           </div>
-          <div className="flex flex-col md:flex-row gap-4">
+          <div
+            className={`sticky bottom-0 flex flex-col gap-3 border-t px-5 py-4 md:flex-row md:gap-4 md:px-8 md:py-6 ${isDarkMode ? 'border-slate-800 bg-slate-900/95' : 'border-slate-200 bg-white/95'} backdrop-blur`}
+          >
             <button
               onClick={() => navigate('/student')}
-              className={`flex-1 py-4 rounded-xl font-bold transition-all ${isDarkMode ? 'bg-slate-800 hover:bg-slate-700 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-900'}`}
+              className={`flex-1 rounded-xl py-3.5 text-sm font-bold transition-all md:py-4 ${isDarkMode ? 'bg-slate-800 hover:bg-slate-700 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-900'}`}
             >
               Cancel
             </button>
             <button
               disabled={instructionCountdown > 0}
               onClick={() => handleStartExam(assessment.id)}
-              className={`flex-1 py-4 rounded-xl font-bold transition-all ${instructionCountdown > 0 ? 'bg-slate-300 dark:bg-slate-700 cursor-not-allowed text-slate-500' : 'bg-primary text-slate-900 hover:brightness-110'}`}
+              className={`flex-1 rounded-xl py-3.5 text-sm font-bold transition-all md:py-4 ${instructionCountdown > 0 ? 'bg-slate-300 dark:bg-slate-700 cursor-not-allowed text-slate-500' : 'bg-primary text-slate-900 hover:brightness-110'}`}
             >
               Accept & Start {instructionCountdown > 0 ? `(${instructionCountdown}s)` : ''}
             </button>
@@ -1584,6 +1706,17 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
               <span className="material-symbols-outlined text-xl">manage_accounts</span>
             </button>
             <button
+              onClick={onToggleTheme}
+              aria-label={isDarkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+              className={`size-9 rounded-xl flex items-center justify-center transition-all ${
+                isDarkMode ? 'bg-slate-800 text-amber-300' : 'bg-slate-100 text-slate-700'
+              }`}
+            >
+              <span className="material-symbols-outlined text-xl">
+                {isDarkMode ? 'light_mode' : 'dark_mode'}
+              </span>
+            </button>
+            <button
               onClick={onLogout}
               className={`size-9 rounded-xl flex items-center justify-center bg-red-500/10 text-red-500 transition-all border ${isDarkMode ? 'border-red-500/20' : 'border-red-100'}`}
             >
@@ -1662,58 +1795,118 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
         </div>
       )}
 
-      <main className="w-full px-5 md:px-12 py-8 md:py-12 space-y-10 md:space-y-12">
-        <div className="space-y-5">
-          {/* Exam Instructions Panel */}
+      {activeTab === 'tracks' && !showInstructions && !examState && guidelinesPopupOpen && (
+        <div
+          className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-slate-950/50 px-4 py-6 backdrop-blur-sm"
+          style={{ zIndex: 2147483647 }}
+        >
           <div
-            className={`w-full p-4 rounded-[1.5rem] border animate-in slide-in-from-right duration-500 delay-200 ${isDarkMode ? 'bg-red-500/10 border-red-500/20' : 'bg-red-50 border-red-100 shadow-sm'}`}
+            className={`flex flex-col overflow-hidden rounded-[1.4rem] border shadow-2xl ${
+              isMobile || isTablet
+                ? 'h-[60dvh] w-full max-w-[22rem]'
+                : 'h-auto max-h-[72dvh] w-[min(88vw,56rem)]'
+            } rounded-[2.25rem] border text-slate-900`}
+            style={{
+              backgroundColor: 'rgba(250, 241, 239, 1)',
+              opacity: 1,
+              boxShadow: '0 24px 80px rgba(0,0,0,0.55)',
+              borderColor: 'rgba(229, 186, 181, 0.95)',
+            }}
           >
-            <div className="flex items-center gap-2 mb-2">
-              <span
-                className={`material-symbols-outlined text-base ${isDarkMode ? 'text-red-400' : 'text-red-500'}`}
-              >
-                gpp_maybe
-              </span>
-              <h4
-                className={`text-[10px] font-semibold uppercase tracking-wide ${isDarkMode ? 'text-red-400/80' : 'text-red-600/80'}`}
-              >
-                Mandatory Exam Guidelines
-              </h4>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {[
-                { icon: 'priority_high', text: 'All questions are mandatory' },
-                { icon: 'schedule', text: 'Timer starts on first keystroke' },
-                { icon: 'content_paste_off', text: 'Clipboard pasting is disabled' },
-                {
-                  icon: 'upload_file',
-                  text: 'Handwritten notes can be uploaded as .pdf or .png',
-                },
-                {
-                  icon: 'lock',
-                  text: 'Typing and handwritten modes lock each other',
-                },
-                { icon: 'menu_book', text: 'Read question paper carefully before writing' },
-              ].map((item, i) => (
-                <div
-                  key={i}
-                  className={`inline-flex items-center gap-2 px-3 py-2 rounded-full border ${isDarkMode ? 'bg-red-500/5 border-red-500/15' : 'bg-white/80 border-red-100'}`}
-                >
-                  <span
-                    className={`material-symbols-outlined text-[13px] ${isDarkMode ? 'text-red-400/70' : 'text-red-500/70'}`}
-                  >
-                    {item.icon}
+            <div
+              className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b px-4 py-3 md:px-6 md:py-4"
+              style={{
+                backgroundColor: 'rgba(250, 241, 239, 1)',
+                borderColor: 'rgba(229, 186, 181, 0.95)',
+              }}
+            >
+              <div className="min-w-0">
+                <p className="text-[8px] font-black uppercase tracking-[0.28em] text-red-600">
+                  Student Notice
+                </p>
+                <div className="mt-1 flex items-center gap-2">
+                  <span className="material-symbols-outlined shrink-0 text-[15px] text-amber-600 md:text-[18px]">
+                    warning
                   </span>
-                  <span
-                    className={`text-[10px] font-bold leading-tight ${isDarkMode ? 'text-red-300/75' : 'text-red-700/75'}`}
-                  >
-                    {item.text}
-                  </span>
+                  <h3 className="text-sm font-black leading-tight tracking-tight md:text-xl">
+                    Mandatory Exam Guidelines
+                  </h3>
                 </div>
-              ))}
+                <p className="mt-1 text-[10px] leading-relaxed text-slate-500 md:text-xs">
+                  Review this once before starting any component in this login session.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeGuidelinesPopup}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-slate-700 transition-colors hover:bg-white/50"
+                style={{ borderColor: 'rgba(209, 122, 111, 0.55)' }}
+                aria-label="Close guidelines"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
+
+            <div
+              className="flex-1 overflow-y-auto px-4 py-3 md:px-6 md:py-5"
+              style={{ backgroundColor: 'rgba(250, 241, 239, 1)' }}
+            >
+              <ul className="space-y-2 text-[11px] leading-relaxed text-slate-700 md:text-xs">
+                {GUIDELINE_ITEMS.map((item) => (
+                  <li key={item.text} className="flex items-start gap-2">
+                    <span className="material-symbols-outlined mt-0.5 text-[14px] text-red-500">
+                      {item.icon}
+                    </span>
+                    <span className="font-semibold">{item.text}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div
+                className="mt-4 rounded-[1.5rem] border px-3 py-3 md:px-4 md:py-4"
+                style={{
+                  backgroundColor: 'rgba(255, 248, 247, 1)',
+                  borderColor: 'rgba(229, 186, 181, 0.95)',
+                }}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[15px] text-emerald-600">
+                    notifications_active
+                  </span>
+                  <h4 className="text-[10px] font-black uppercase tracking-wide md:text-[11px]">
+                    Components Added Since Login
+                  </h4>
+                </div>
+                {newlyAddedComponents.length === 0 ? (
+                  <p className="mt-2 text-[11px] leading-relaxed text-slate-600 md:text-xs">
+                    No new subject components have been added since this login session started.
+                  </p>
+                ) : (
+                  <div
+                    className={`mt-3 space-y-3 overflow-y-auto pr-1 ${isMobile || isTablet ? 'max-h-[18dvh]' : 'max-h-[24dvh]'}`}
+                  >
+                    {newlyAddedComponents.map((group) => (
+                      <div key={group.courseId}>
+                        <p className="text-[11px] font-black md:text-xs">{group.courseTitle}</p>
+                        <ul className="mt-1 space-y-1 text-[10px] leading-relaxed text-slate-700 md:text-[11px]">
+                          {group.items.map((item) => (
+                            <li key={item.id}>
+                              {item.title} ({item.type})
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
+        </div>
+      )}
 
+      <main className="w-full px-5 md:px-12 py-8 md:py-12 space-y-10 md:space-y-12">
+        <div className="space-y-5">
           <div className="w-full relative">
             <div className="flex gap-3 overflow-x-auto pt-2 pb-4 px-1 custom-scrollbar items-center">
               {allStudentCourses.map((course: any) => {

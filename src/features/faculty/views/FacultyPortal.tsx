@@ -164,7 +164,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
     header: `${a.type} (${a.maxScore})`,
     maxScore: a.maxScore,
   }));
-  const _totalMaxMarks = componentCols.reduce((sum, c) => sum + c.maxScore, 0);
+  const totalSubjectMarks = componentCols.reduce((sum, c) => sum + c.maxScore, 0);
 
   const availableTemplates: AssessmentTemplate[] =
     activeCourse?.evaluationScheme && activeCourse.evaluationScheme.length > 0
@@ -1272,9 +1272,9 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                     className={`rounded-[2.5rem] overflow-hidden border transition-all ${isDarkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-white border-slate-200 shadow-xl'}`}
                   >
                     <div
-                      className={`p-10 border-b flex justify-between items-center ${isDarkMode ? 'border-slate-800' : 'border-slate-100 bg-white/40'}`}
+                      className={`flex flex-col gap-4 border-b p-6 md:flex-row md:items-center md:justify-between md:p-10 ${isDarkMode ? 'border-slate-800' : 'border-slate-100 bg-white/40'}`}
                     >
-                      <div className="flex flex-col">
+                      <div className="flex flex-col min-w-0">
                         <h3
                           className={`font-black text-2xl ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
                         >
@@ -1284,20 +1284,32 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                           Cross-unit CIE Performance Summary
                         </p>
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex items-center gap-2 self-start md:self-auto">
                         <button
                           onClick={handleExportXLSX}
-                          className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors"
+                          className={`flex items-center justify-center gap-2 rounded-xl transition-colors ${
+                            isMobile
+                              ? 'h-11 w-11 bg-blue-50 text-blue-600 hover:bg-blue-100'
+                              : 'px-4 py-2 bg-blue-50 text-blue-600 hover:bg-blue-100'
+                          }`}
+                          title="Export XLSX"
+                          aria-label="Export XLSX"
                         >
                           <span className="material-symbols-outlined text-lg">table_chart</span>
-                          <span className="text-sm font-bold">Export XLSX</span>
+                          {!isMobile && <span className="text-sm font-bold">Export XLSX</span>}
                         </button>
                         <button
                           onClick={handleExportCSV}
-                          className="flex items-center gap-2 px-4 py-2 bg-orange-50 text-orange-600 rounded-lg hover:bg-orange-100 transition-colors"
+                          className={`flex items-center justify-center gap-2 rounded-xl transition-colors ${
+                            isMobile
+                              ? 'h-11 w-11 bg-orange-50 text-orange-600 hover:bg-orange-100'
+                              : 'px-4 py-2 bg-orange-50 text-orange-600 hover:bg-orange-100'
+                          }`}
+                          title="Export CSV"
+                          aria-label="Export CSV"
                         >
                           <span className="material-symbols-outlined text-lg">description</span>
-                          <span className="text-sm font-bold">Export CSV</span>
+                          {!isMobile && <span className="text-sm font-bold">Export CSV</span>}
                         </button>
                       </div>
                     </div>
@@ -1317,6 +1329,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                               marks,
                               false,
                             );
+                            const totalDisplay = `${cieTotal.toFixed(1)}/${totalSubjectMarks.toFixed(1)}`;
                             return (
                               <div
                                 key={s.id}
@@ -1335,10 +1348,10 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                   </div>
                                   <div className="text-right shrink-0 ml-2">
                                     <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">
-                                      Score
+                                      Internal Score
                                     </p>
                                     <p className="text-lg font-black text-primary leading-none mt-1">
-                                      {cieTotal.toFixed(1)}
+                                      {totalDisplay}
                                     </p>
                                   </div>
                                 </div>
@@ -1377,7 +1390,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                                 : 'text-slate-700'
                                           }`}
                                         >
-                                          {mark ? mark.score : '-'}
+                                          {mark ? `${mark.score}/${a.maxScore}` : `-/${a.maxScore}`}
                                           {isOverflow && (
                                             <span className="ml-1 text-red-500 text-[8px]">⚠</span>
                                           )}
@@ -1418,6 +1431,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                 marks,
                                 false,
                               );
+                              const totalDisplay = `${cieTotal.toFixed(1)}/${totalSubjectMarks.toFixed(1)}`;
                               return (
                                 <tr
                                   key={s.id}
@@ -1468,7 +1482,9 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                                   : 'text-slate-700'
                                             }`}
                                           >
-                                            {mark ? mark.score : '-'}
+                                            {mark
+                                              ? `${mark.score}/${a.maxScore}`
+                                              : `-/${a.maxScore}`}
                                             {isOverflow && (
                                               <span
                                                 className="ml-1 text-[10px] text-red-500"
@@ -1487,8 +1503,15 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                       </td>
                                     );
                                   })}
-                                  <td className="px-10 py-8 text-2xl text-right font-black text-primary">
-                                    {cieTotal.toFixed(1)}
+                                  <td className="px-10 py-8 text-right">
+                                    <div className="flex flex-col items-end">
+                                      <span className="text-2xl font-black text-primary">
+                                        {totalDisplay}
+                                      </span>
+                                      <span className="mt-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                        Graded / Subject Total
+                                      </span>
+                                    </div>
                                   </td>
                                 </tr>
                               );

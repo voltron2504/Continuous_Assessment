@@ -126,19 +126,25 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   const [lockNotice, setLockNotice] = useState<'typed' | 'handwritten' | 'objective' | null>(null);
   const [isInfoOpen, setIsInfoOpen] = useState(false);
   const [mobileHeaderOffset, setMobileHeaderOffset] = useState(140);
+  const [notesUploadInputKey, setNotesUploadInputKey] = useState(0);
   const [uploadedNotesDriveId, setUploadedNotesDriveId] = useState<string | null>(
     resumeAttempt?.notesDriveFileId || null,
   );
   const [attemptMethod, setAttemptMethod] = useState<'typed' | 'handwritten' | null>(
     resumeAttempt?.submissionMethod || (resumeAttempt?.notesDriveFileId ? 'handwritten' : null),
   );
-  const [, setUploadedNotesName] = useState<string | null>(null);
-  const [, setNotesUploadError] = useState<string | null>(null);
+  const [uploadedNotesName, setUploadedNotesName] = useState<string | null>(null);
+  const [notesUploadError, setNotesUploadError] = useState<string | null>(null);
+  const [notesUploadStatus, setNotesUploadStatus] = useState<
+    'idle' | 'ready' | 'success' | 'error'
+  >('idle');
   const hasInitializedAttemptRef = useRef(false);
   const autosaveSignatureRef = useRef<string>('');
   const answersRef = useRef<Record<string, any>>({});
   const timeLeftRef = useRef<number | null>(null);
   const uploadedNotesDriveIdRef = useRef<string | null>(null);
+  const pendingNotesBlobRef = useRef<Blob | null>(null);
+  const pendingNotesFileNameRef = useRef<string | null>(null);
   const attemptMethodRef = useRef<'typed' | 'handwritten' | null>(
     resumeAttempt?.submissionMethod || (resumeAttempt?.notesDriveFileId ? 'handwritten' : null),
   );
@@ -159,6 +165,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   const canUploadHandwrittenNotes =
     Boolean(activeAssessment?.allowNotesUpload) && !isObjectiveAssessment;
   const shouldShowUploadSection = canUploadHandwrittenNotes || isObjectiveAssessment;
+  const hasPreparedNotes = notesUploadStatus === 'ready' || notesUploadStatus === 'success';
 
   const getActiveDraftStorageKey = () => {
     if (!activeAssessment?.id || !user?.id) return null;
@@ -284,6 +291,17 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     });
   };
 
+  const clearPreparedNotes = () => {
+    pendingNotesBlobRef.current = null;
+    pendingNotesFileNameRef.current = null;
+    uploadedNotesDriveIdRef.current = null;
+    setUploadedNotesDriveId(null);
+    setUploadedNotesName(null);
+    setNotesUploadError(null);
+    setNotesUploadStatus('idle');
+    setNotesUploadInputKey((prev) => prev + 1);
+  };
+
   const handleFinishExam = async () => {
     if (!activeAssessment || !user) return;
 
@@ -306,7 +324,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     const nextAttempt = currentAttempts + 1;
     const latestAnswers = answersRef.current;
     const latestTimeLeft = timeLeftRef.current;
-    const latestNotesDriveId = uploadedNotesDriveIdRef.current;
+    let latestNotesDriveId = uploadedNotesDriveIdRef.current;
     const latestAttemptMethod = attemptMethodRef.current || attemptMethod;
 
     // --- Generate typed-answers PDF + JSON backup (best-effort: never blocks submission) ---
@@ -432,6 +450,57 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     }
 
     try {
+      if (latestAttemptMethod === 'handwritten') {
+        if (!settings?.googleAppsScriptUrl) {
+          throw new Error('Drive sync is unavailable right now. Please try again in a moment.');
+        }
+
+        if (pendingNotesBlobRef.current) {
+          setSubmissionPhase('syncing_pdf');
+          const course = courses.find((c) => c.id === activeAssessment.courseId);
+          const courseFaculty = faculty.find((f) => f.id === course?.facultyId);
+          const facultyName = courseFaculty?.name || 'Unknown Faculty';
+          const category = 'Submissions';
+          const path = buildCanonicalDrivePath(
+            facultyName,
+            course || null,
+            category,
+            activeAssessment.type || 'Notes',
+            resolveSemesterSession(course, settings),
+          );
+          const uploadFileName =
+            pendingNotesFileNameRef.current ||
+            `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course?.code || ''}_Handwritten`
+              .replace(/[^a-z0-9._-]/gi, '_')
+              .concat('.pdf');
+
+          latestNotesDriveId = await syncFileWithRetry(
+            pendingNotesBlobRef.current,
+            uploadFileName,
+            path,
+            settings.googleAppsScriptUrl,
+            undefined,
+            {
+              maxAttempts: 3,
+              baseDelayMs: 1000,
+              onRetry: (attempt, maxAttempts) => {
+                toastInfo(`Syncing handwritten notes... (${attempt}/${maxAttempts})`);
+              },
+            },
+          );
+
+          if (!latestNotesDriveId) {
+            throw new Error('Unable to sync handwritten notes. Please try again.');
+          }
+
+          uploadedNotesDriveIdRef.current = latestNotesDriveId;
+          setUploadedNotesDriveId(latestNotesDriveId);
+          setNotesUploadStatus('success');
+        } else if (!latestNotesDriveId) {
+          throw new Error('Please upload your handwritten notes before finalizing.');
+        }
+      }
+
       setSubmissionPhase('finalizing');
       await onAttemptExam(
         examState,
@@ -446,13 +515,22 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
       );
       await clearExamAttempt(examState, user.id);
       clearLocalDraftBackupForCurrentExam();
+      clearPreparedNotes();
       setSubmissionPhase('done');
       setExamState(null);
       toastSuccess('Submission recorded successfully.');
-    } catch {
+    } catch (error: any) {
       setIsSubmitting(false);
       setSubmissionPhase('preparing');
-      toastError('Unable to finalize your submission. Please try again.');
+      if (latestAttemptMethod === 'handwritten') {
+        setNotesUploadStatus(
+          pendingNotesBlobRef.current ? 'ready' : latestNotesDriveId ? 'success' : 'error',
+        );
+        setNotesUploadError(
+          error?.message || 'Unable to finalize your submission. Please try again.',
+        );
+      }
+      toastError(error?.message || 'Unable to finalize your submission. Please try again.');
     }
   };
 
@@ -494,7 +572,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
   const handleNotesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []) as File[];
-    if (files.length === 0 || !settings?.googleAppsScriptUrl || !user || !activeAssessment) return;
+    if (files.length === 0 || !user || !activeAssessment) return;
     if (!canUploadHandwrittenNotes) {
       toastInfo('Handwritten upload is unavailable for objective assessments.');
       return;
@@ -502,11 +580,14 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
     const fileValidation = validateManyFiles(files, uploadPolicies.notes, 'Notes file');
     if (!fileValidation.ok) {
+      setNotesUploadStatus('error');
       setNotesUploadError(fileValidation.error || 'Invalid notes file.');
       return;
     }
 
     setNotesUploadError(null);
+    setNotesUploadStatus('idle');
+    setUploadedNotesName(null);
     setIsUploadingNotes(true);
     attemptMethodRef.current = 'handwritten';
     setAttemptMethod('handwritten');
@@ -515,17 +596,6 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
     try {
       const course = courses.find((c) => c.id === activeAssessment.courseId);
-      const courseFaculty = faculty.find((f) => f.id === course?.facultyId);
-      const facultyName = courseFaculty?.name || 'Unknown Faculty';
-
-      if (import.meta.env.DEV) {
-        console.log('[DriveSync] Starting notes upload sync...', {
-          courseId: activeAssessment.courseId,
-          facultyId: course?.facultyId,
-          facultyFound: !!courseFaculty,
-          facultyName,
-        });
-      }
 
       // --- Build cover page using HTML path (identical to question papers & typed submissions) ---
       const componentTitle = activeAssessment.scheme || activeAssessment.type;
@@ -667,40 +737,17 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
       const baseName = `${user.name}_${user.prfId}_${activeAssessment.type || 'Assessment'}_${course?.code || ''}_Handwritten`;
       const fileName = baseName.replace(/[^a-z0-9._-]/gi, '_') + '.pdf';
-      const category = 'Submissions';
-      const path = buildCanonicalDrivePath(
-        facultyName,
-        course || null,
-        category,
-        activeAssessment.type || 'Notes',
-        resolveSemesterSession(course, settings),
-      );
-
-      if (import.meta.env.DEV) {
-        console.log('[DriveSync] Notes Upload Path:', path);
-      }
-
-      const driveId = await syncFileWithRetry(
-        finalBlob,
-        fileName,
-        path,
-        settings.googleAppsScriptUrl,
-        uploadedNotesDriveId || undefined,
-        {
-          maxAttempts: 3,
-          baseDelayMs: 1000,
-          onRetry: (attempt, maxAttempts) => {
-            toastInfo(`Upload interrupted. Retrying (${attempt}/${maxAttempts})...`);
-          },
-        },
-      );
-
-      if (driveId) {
-        uploadedNotesDriveIdRef.current = driveId;
-        setUploadedNotesDriveId(driveId);
-        setUploadedNotesName(files.length > 1 ? `${files.length} Files Merged` : files[0].name);
-      }
+      const preparedFileLabel = files.length > 1 ? `${files.length} Files Merged` : files[0].name;
+      pendingNotesBlobRef.current = finalBlob;
+      pendingNotesFileNameRef.current = fileName;
+      uploadedNotesDriveIdRef.current = null;
+      setUploadedNotesDriveId(null);
+      setUploadedNotesName(preparedFileLabel);
+      setNotesUploadStatus('ready');
+      setNotesUploadError(null);
+      toastSuccess(`Upload complete. ${preparedFileLabel} is ready and will sync on final submit.`);
     } catch (error: any) {
+      setNotesUploadStatus('error');
       setNotesUploadError(error.message || 'Upload failed. Please try again.');
     } finally {
       setIsUploadingNotes(false);
@@ -711,8 +758,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     if (!activeAssessment || !user?.id) return;
 
     if (isObjectiveAssessment) {
-      uploadedNotesDriveIdRef.current = null;
-      setUploadedNotesDriveId(null);
+      clearPreparedNotes();
       attemptMethodRef.current = 'typed';
       setAttemptMethod('typed');
       showAttemptLockNotice('objective');
@@ -786,6 +832,15 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
     autosaveSignatureRef.current = `${JSON.stringify(savedAnswers)}::${savedTime ?? 'null'}::${savedMethod ?? 'null'}`;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeAssessment?.id, resumeAttempt, user?.id, isObjectiveAssessment]);
+
+  useEffect(() => {
+    if (!resumeAttempt?.notesDriveFileId) return;
+    pendingNotesBlobRef.current = null;
+    pendingNotesFileNameRef.current = null;
+    setUploadedNotesName((prev) => prev || 'Handwritten submission synced');
+    setNotesUploadError(null);
+    setNotesUploadStatus('success');
+  }, [resumeAttempt?.notesDriveFileId]);
 
   useEffect(() => {
     if (!activeAssessment || !user?.id) return;
@@ -1016,7 +1071,8 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                 </button>
                 {isInfoOpen && (
                   <div
-                    className={`absolute left-1/2 top-full z-20 mt-2 w-64 -translate-x-1/2 rounded-xl border px-3 py-2 text-[10px] leading-relaxed shadow-lg ${isDarkMode ? 'border-slate-700 bg-slate-900 text-slate-200' : 'border-slate-300 bg-white text-slate-700'}`}
+                    className={`fixed left-1/2 z-20 mt-2 w-[min(16rem,calc(100vw-2rem))] -translate-x-1/2 rounded-xl border px-3 py-2 text-[10px] leading-relaxed shadow-lg ${isDarkMode ? 'border-slate-700 bg-slate-900 text-slate-200' : 'border-slate-300 bg-white text-slate-700'}`}
+                    style={{ top: `${Math.max(mobileHeaderOffset - 6, 84)}px` }}
                   >
                     {isObjectiveAssessment
                       ? 'Objective assessments are typed-only. Handwritten upload remains locked for the full attempt.'
@@ -1036,27 +1092,90 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                   className={`flex h-[52px] min-w-[180px] shrink-0 items-center justify-center gap-2 rounded-xl border px-4 transition-all ${
                     isUploadingNotes
                       ? 'border-amber-300 bg-amber-50 text-amber-700 animate-pulse cursor-wait'
-                      : 'border-emerald-500 bg-emerald-500 text-white cursor-pointer active:scale-95'
+                      : hasPreparedNotes
+                        ? 'cursor-not-allowed border-slate-500 bg-slate-400 text-slate-100'
+                        : 'border-emerald-500 bg-emerald-500 text-white cursor-pointer active:scale-95'
                   }`}
                 >
                   <span className="material-symbols-outlined text-[18px]">
-                    {isUploadingNotes ? 'hourglass_empty' : 'add_photo_alternate'}
+                    {isUploadingNotes
+                      ? 'hourglass_empty'
+                      : hasPreparedNotes
+                        ? 'check_circle'
+                        : 'add_photo_alternate'}
                   </span>
                   <span className="text-[11px] font-semibold uppercase tracking-wide">
-                    {isUploadingNotes ? 'Uploading...' : 'Upload Notes'}
+                    {isUploadingNotes
+                      ? 'Uploading...'
+                      : hasPreparedNotes
+                        ? 'Uploaded'
+                        : 'Upload Notes'}
                   </span>
                   <input
+                    key={`notes-upload-mobile-${notesUploadInputKey}`}
                     type="file"
                     multiple
                     accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tiff"
                     className="hidden"
-                    disabled={isUploadingNotes || !canUploadHandwrittenNotes}
+                    disabled={isUploadingNotes || !canUploadHandwrittenNotes || hasPreparedNotes}
                     onChange={handleNotesUpload}
                   />
                 </label>
               )}
             </div>
           )}
+
+          {shouldShowUploadSection &&
+            (notesUploadStatus === 'ready' ||
+              notesUploadStatus === 'success' ||
+              notesUploadError) && (
+              <div
+                className={`mt-3 rounded-2xl border px-4 py-3 md:mt-4 ${
+                  notesUploadStatus === 'ready' || notesUploadStatus === 'success'
+                    ? isDarkMode
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    : isDarkMode
+                      ? 'border-red-500/30 bg-red-500/10 text-red-200'
+                      : 'border-red-200 bg-red-50 text-red-700'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex min-w-0 flex-1 items-start gap-2 pr-2">
+                    <span className="material-symbols-outlined text-[18px]">
+                      {notesUploadStatus === 'error'
+                        ? 'error'
+                        : notesUploadStatus === 'success'
+                          ? 'cloud_done'
+                          : 'draft'}
+                    </span>
+                    <p className="min-w-0 break-all text-left text-xs font-semibold leading-relaxed">
+                      {notesUploadStatus === 'error'
+                        ? notesUploadError
+                        : uploadedNotesName
+                          ? `${uploadedNotesName} upload success, finalize to submit.`
+                          : 'Upload success, finalize to submit.'}
+                    </p>
+                  </div>
+                  {(notesUploadStatus === 'ready' || notesUploadStatus === 'success') && (
+                    <button
+                      type="button"
+                      onClick={clearPreparedNotes}
+                      disabled={isSubmitting}
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                        isDarkMode
+                          ? 'border-red-500/40 text-red-300 hover:bg-red-500/10'
+                          : 'border-red-200 text-red-600 hover:bg-red-50'
+                      } ${isSubmitting ? 'cursor-not-allowed opacity-60' : ''}`}
+                      aria-label="Delete uploaded notes"
+                      title="Delete and re-upload"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">delete</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
           <div className="hidden md:flex md:items-center md:justify-between md:gap-4">
             <div className="min-w-0 md:max-w-[26%] lg:max-w-[30%]">
@@ -1102,21 +1221,34 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                       className={`flex h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3 transition-all ${
                         isUploadingNotes
                           ? 'border-amber-300 bg-amber-50 text-amber-700 animate-pulse cursor-wait'
-                          : 'border-emerald-500 bg-emerald-500 text-white cursor-pointer active:scale-95'
+                          : hasPreparedNotes
+                            ? 'cursor-not-allowed border-slate-500 bg-slate-400 text-slate-100'
+                            : 'border-emerald-500 bg-emerald-500 text-white cursor-pointer active:scale-95'
                       }`}
                     >
                       <span className="material-symbols-outlined text-base">
-                        {isUploadingNotes ? 'hourglass_empty' : 'add_photo_alternate'}
+                        {isUploadingNotes
+                          ? 'hourglass_empty'
+                          : hasPreparedNotes
+                            ? 'check_circle'
+                            : 'add_photo_alternate'}
                       </span>
                       <span className="text-[10px] font-semibold uppercase tracking-wide">
-                        {isUploadingNotes ? 'Uploading...' : 'Upload Notes'}
+                        {isUploadingNotes
+                          ? 'Uploading...'
+                          : hasPreparedNotes
+                            ? 'Uploaded'
+                            : 'Upload Notes'}
                       </span>
                       <input
+                        key={`notes-upload-desktop-${notesUploadInputKey}`}
                         type="file"
                         multiple
                         accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.gif,.bmp,.tiff"
                         className="hidden"
-                        disabled={isUploadingNotes || !canUploadHandwrittenNotes}
+                        disabled={
+                          isUploadingNotes || !canUploadHandwrittenNotes || hasPreparedNotes
+                        }
                         onChange={handleNotesUpload}
                       />
                     </label>
@@ -1292,9 +1424,9 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
       {showSubmitConfirm && (
         <div className="fixed inset-0 z-[5000] flex items-center justify-center p-4 bg-[#0a0f1c]/80 backdrop-blur-sm">
-          <div className="relative w-full max-w-[32rem] border border-white/5 bg-[#131b2c] p-6 md:p-8">
+          <div className="relative w-[min(92vw,32rem)] rounded-[1.75rem] border border-white/5 bg-[#131b2c] p-6 shadow-2xl md:p-8">
             <div className="flex flex-col items-center text-center gap-4">
-              <div className="mb-1 flex size-14 shrink-0 items-center justify-center border border-white/10 bg-[#1e2332]">
+              <div className="mb-1 flex size-14 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-[#1e2332]">
                 {isSubmitting ? (
                   <div className="size-8 border-4 border-[#34d399] border-t-transparent rounded-full animate-spin"></div>
                 ) : (
@@ -1329,13 +1461,13 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                 </p>
               )}
 
-              <div className="flex gap-4 w-full mt-6 md:mt-8 px-4">
+              <div className="mt-6 flex w-full gap-4 md:mt-8">
                 <button
                   onClick={() => {
                     if (!isSubmitting) setShowSubmitConfirm(false);
                   }}
                   disabled={isSubmitting}
-                  className="flex-1 border border-slate-600 bg-[#232a3b] px-5 py-4 text-[12px] font-bold uppercase tracking-wide text-slate-300 transition-colors hover:bg-[#2d364b] hover:text-white whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="flex-1 rounded-2xl border border-slate-600 bg-[#232a3b] px-5 py-4 text-[12px] font-bold uppercase tracking-wide text-slate-300 transition-colors hover:bg-[#2d364b] hover:text-white whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   Cancel
                 </button>
@@ -1345,7 +1477,7 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
                     handleFinishExam();
                   }}
                   disabled={isUploadingNotes || isSubmitting}
-                  className={`flex-1 flex items-center justify-center gap-2 whitespace-nowrap border px-5 py-4 text-[12px] font-bold uppercase tracking-wide transition-colors ${isUploadingNotes || isSubmitting ? 'cursor-not-allowed border-slate-400 bg-slate-300 text-slate-500' : 'border-[#34d399] bg-[#34d399] text-slate-950 hover:brightness-110'}`}
+                  className={`flex-1 flex items-center justify-center gap-2 whitespace-nowrap rounded-2xl border px-5 py-4 text-[12px] font-bold uppercase tracking-wide transition-colors ${isUploadingNotes || isSubmitting ? 'cursor-not-allowed border-slate-400 bg-slate-300 text-slate-500' : 'border-[#34d399] bg-[#34d399] text-slate-950 hover:brightness-110'}`}
                 >
                   {isSubmitting
                     ? 'Please wait…'

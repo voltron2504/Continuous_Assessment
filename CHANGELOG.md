@@ -1,5 +1,29 @@
 # Changelog
 
+## [app-v2] - 2026-04-07
+
+### Added
+
+- Faculty score consolidation now shows component-wise marks as `graded/total` and subject internal score as `graded/subject total`
+
+### Fixed
+
+- Mobile student portal splash guidelines dialog now opens above the full UI stack, stays centered, and uses a clearer opaque warm off-white surface
+- Mobile exam instruction, upload tooltip, and finalize-submit dialogs were re-centered and constrained to avoid edge clipping and full-width desktop stretch
+- Handwritten upload replacement flow now allows students to delete a selected file and re-upload the same or a corrected document reliably
+- Student logout now clears session-scoped guideline popup state so the splash notice reappears on relogin
+- Faculty report export buttons no longer get hidden behind the score consolidation title on mobile and tablet layouts
+- Splash screen logo and favicon loading were warmed up for better reliability on mobile and tablet browsers
+
+### Changed
+
+- Handwritten notes upload now stays in a prepared local state until `Finalize & Submit`, with clearer success messaging and re-upload controls
+- Student portal mobile header now includes the dark/light theme toggle
+- Splash dialog, confirm dialog, and related action buttons were rounded and restyled to better match the app theme
+- Faculty report export actions now collapse into compact icon buttons on smaller screens
+
+---
+
 ## [app-v2] - 2026-04-05
 
 ### Fixed
