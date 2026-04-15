@@ -3,7 +3,7 @@ import { getPdfHeaderConfig, PdfHeaderConfig } from '../config/pdfHeaderConfig';
 
 /**
  * Returns HTML string for the unified PDF header, matching renderPdfHeader.
- * @param type Assessment type (e.g., 'Quiz', 'Home Written Assignment')
+ * @param type Assessment type (e.g., 'Quiz', 'Written Home Assignment')
  * @param adminSettings UniversitySettings object
  * @param options.extraLines Extra lines to render below school name (e.g., context-specific)
  */

@@ -254,7 +254,7 @@ const Gateway: React.FC<GatewayProps> = ({
                   {getTabLabel()}
                 </h3>
                 <p className="text-slate-400 text-[10px] md:text-sm mt-1 font-medium">
-                  Authorized Institutional Access
+                  Sign in to continue
                 </p>
               </div>
 
@@ -283,11 +283,7 @@ const Gateway: React.FC<GatewayProps> = ({
                             ? 'border-red-500'
                             : 'border-slate-200 focus:border-teal-500'
                         }`}
-                        placeholder={
-                          activeTab === 'student'
-                            ? 'PRF ID (Institutional ID)'
-                            : 'Administrative PIN'
-                        }
+                        placeholder={activeTab === 'student' ? 'PRF ID' : 'Admin PIN'}
                         type={activeTab === 'admin' ? 'password' : 'text'}
                         value={inputValue}
                         onChange={(e) => setInputValue(e.target.value)}
@@ -308,7 +304,7 @@ const Gateway: React.FC<GatewayProps> = ({
                               ? 'border-red-500'
                               : 'border-slate-200 focus:border-teal-500'
                           }`}
-                          placeholder="Security Password"
+                          placeholder="Password"
                           type={showPassword ? 'text' : 'password'}
                           value={passwordValue}
                           onChange={(e) => setPasswordValue(e.target.value)}
@@ -333,7 +329,7 @@ const Gateway: React.FC<GatewayProps> = ({
 
                     {activeTab === 'admin' && errorType === 'admin' && (
                       <p className="text-[9px] text-red-500 font-bold uppercase tracking-wide text-center">
-                        Invalid Administrative Credentials
+                        Invalid admin credentials
                       </p>
                     )}
 

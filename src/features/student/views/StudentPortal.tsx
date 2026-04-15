@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { jsPDF } from 'jspdf';
 import {
   buildPdfDocumentHtml,
@@ -23,6 +23,10 @@ import {
 } from '../../../shared/services/googleDriveService';
 import { syncSubmission } from '../../../shared/utils/syncUtils';
 import { useDeviceType } from '../../../shared/hooks/useDeviceType';
+import {
+  assessmentTypeMatches,
+  getAssessmentTypeDisplayName,
+} from '../../../shared/utils/assessmentType';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   uploadPolicies,
@@ -390,20 +394,20 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
   };
 
   // Helper to check assessment type
-  const isDirectMarkingComponent = (type: string) => {
-    const directTypes = ['viva', 'attendance', 'internal viva-voce'];
-    return directTypes.some((t) => type.toLowerCase().includes(t));
-  };
+  const isDirectMarkingComponent = useCallback((type: string) => {
+    return assessmentTypeMatches(type, ['viva', 'attendance', 'internal viva voce']);
+  }, []);
 
   const isReportComponent = (type: string) => {
-    const reportTypes = [
+    return assessmentTypeMatches(type, [
       'field visit',
+      'study tour',
+      'group activity',
       'student driven',
       'literature review',
       'book review',
       'student activities',
-    ];
-    return reportTypes.some((t) => type.toLowerCase().includes(t));
+    ]);
   };
 
   const renderTextWithLinks = (text: string) => {
@@ -705,8 +709,11 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
     };
   }, [examState, questions, settings, assessments, localQuestions]);
 
-  const safeCourses = Array.isArray(courses) ? courses : [];
-  const safeAssessments = Array.isArray(assessments) ? assessments : [];
+  const safeCourses = useMemo(() => (Array.isArray(courses) ? courses : []), [courses]);
+  const safeAssessments = useMemo(
+    () => (Array.isArray(assessments) ? assessments : []),
+    [assessments],
+  );
 
   // Calculate which semester the student would be in for the selected session.
   // As sessions advance, students get promoted: each year = 2 semesters forward.
@@ -749,7 +756,10 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
     }
     return true;
   });
-  const assignedCourseIds = new Set(studentCoursesBase.map((c) => c.id));
+  const assignedCourseIds = useMemo(
+    () => new Set(studentCoursesBase.map((c) => c.id)),
+    [studentCoursesBase],
+  );
   const courseAssessmentOrder = safeAssessments.reduce<Record<string, number>>(
     (acc, assessment, index) => {
       if (!assignedCourseIds.has(assessment.courseId)) return acc;
@@ -1146,7 +1156,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
               <h3
                 className={`mb-4 text-sm font-bold md:text-base ${isDarkMode ? 'text-white' : 'text-slate-800'}`}
               >
-                Assessment: {assessment.title}
+                Assessment: {getAssessmentTypeDisplayName(assessment.title || assessment.type)}
               </h3>
               <ul
                 className={`space-y-3 text-[13px] font-medium list-disc list-inside md:text-sm ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}
@@ -1293,7 +1303,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
           >
             <div className="w-full md:w-1/4">
               <h1 className="text-2xl md:text-3xl font-black tracking-tight leading-tight">
-                {activeAssessment.title}
+                {getAssessmentTypeDisplayName(activeAssessment.title || activeAssessment.type)}
               </h1>
               <div className="flex items-center gap-3 mt-3">
                 <span
@@ -1891,7 +1901,8 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                         <ul className="mt-1 space-y-1 text-[10px] leading-relaxed text-slate-700 md:text-[11px]">
                           {group.items.map((item) => (
                             <li key={item.id}>
-                              {item.title} ({item.type})
+                              {getAssessmentTypeDisplayName(item.title || item.type)} (
+                              {getAssessmentTypeDisplayName(item.type)})
                             </li>
                           ))}
                         </ul>
@@ -2018,12 +2029,12 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                                     <h4
                                       className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
                                     >
-                                      {ass.title}
+                                      {getAssessmentTypeDisplayName(ass.title || ass.type)}
                                     </h4>
                                     <p
                                       className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
                                     >
-                                      {ass.type} • {course?.code}
+                                      {getAssessmentTypeDisplayName(ass.type)} • {course?.code}
                                     </p>
                                     {isReopened && (
                                       <span
@@ -2232,12 +2243,13 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                                   <h4
                                     className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
                                   >
-                                    {ass.title}
+                                    {getAssessmentTypeDisplayName(ass.title || ass.type)}
                                   </h4>
                                   <p
                                     className={`text-[10px] font-bold uppercase tracking-wide mt-1 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
                                   >
-                                    {ass.type} • {course?.code || 'N/A'}
+                                    {getAssessmentTypeDisplayName(ass.type)} •{' '}
+                                    {course?.code || 'N/A'}
                                   </p>
                                 </div>
                                 <div
@@ -2302,7 +2314,7 @@ const StudentPortal: React.FC<StudentPortalProps> = ({
                                       <p
                                         className={`text-[9px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
                                       >
-                                        {ass.type}
+                                        {getAssessmentTypeDisplayName(ass.type)}
                                       </p>
                                     </td>
                                     <td

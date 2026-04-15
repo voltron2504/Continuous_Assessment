@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useAppContext } from '../../../shared/context/AppContext';
 import { getConfiguredAcademicSession } from '../../../shared/utils/academicSession';
+import { getAssessmentTypeDisplayName } from '../../../shared/utils/assessmentType';
 
 interface FacultyProgressTabProps {
   isDarkMode: boolean;
@@ -500,12 +501,14 @@ const FacultyProgressTab: React.FC<FacultyProgressTabProps> = ({
                                       <div
                                         key={a.id}
                                         className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[9px] font-bold uppercase tracking-wider transition-all ${pillClass(status)}`}
-                                        title={`${a.title} — ${statusLabel(status)}`}
+                                        title={`${getAssessmentTypeDisplayName(a.title || a.type)} — ${statusLabel(status)}`}
                                       >
                                         <span className="material-symbols-outlined text-[11px] leading-none">
                                           {statusIcon(status)}
                                         </span>
-                                        <span>{a.type || a.title}</span>
+                                        <span>
+                                          {getAssessmentTypeDisplayName(a.type || a.title)}
+                                        </span>
                                         {a.maxScore && (
                                           <span className="opacity-70">/ {a.maxScore}</span>
                                         )}

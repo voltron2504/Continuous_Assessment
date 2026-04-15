@@ -1,5 +1,6 @@
 import React from 'react';
 import { Course, Assessment, Mark, Submission } from '../../../shared/types/types';
+import { getAssessmentTypeDisplayName } from '../../../shared/utils/assessmentType';
 
 interface StudentCourseCardProps {
   isDarkMode: boolean;
@@ -20,6 +21,7 @@ const StudentCourseCard: React.FC<StudentCourseCardProps> = ({
   onAttempt,
   onViewResult,
 }) => {
+  const assessmentLabel = getAssessmentTypeDisplayName(assessment.title || assessment.type);
   const isPastDeadline = assessment.deadline ? new Date(assessment.deadline) < new Date() : false;
   const isCompleted = !!(mark || (submission && submission.attempts >= 1));
   const missedDeadline = isPastDeadline && !isCompleted && !submission;
@@ -60,7 +62,7 @@ const StudentCourseCard: React.FC<StudentCourseCardProps> = ({
         <h3
           className={`text-base font-black leading-snug tracking-tight mb-1 ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
         >
-          {assessment.title}
+          {assessmentLabel}
         </h3>
         <p
           className={`text-[10px] font-bold uppercase tracking-wide mb-4 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}
@@ -72,7 +74,7 @@ const StudentCourseCard: React.FC<StudentCourseCardProps> = ({
           <span
             className={`text-[9px] font-semibold uppercase tracking-wide px-2.5 py-1 rounded-full ${isDarkMode ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-primary/10 text-primary border border-primary/10'}`}
           >
-            {assessment.type}
+            {getAssessmentTypeDisplayName(assessment.type)}
           </span>
           {assessment.maxScore && (
             <span

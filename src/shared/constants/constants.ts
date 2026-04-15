@@ -10,13 +10,13 @@ import {
 export const INITIAL_ASSESSMENT_TEMPLATES: AssessmentTemplate[] = [
   { id: 'at1', name: 'Class Test', defaultMaxScore: 4 },
   { id: 'at2', name: 'Open Book Test', defaultMaxScore: 4 },
-  { id: 'at3', name: 'Home Written Assignment', defaultMaxScore: 4 },
-  { id: 'at4', name: 'Viva Voce', defaultMaxScore: 4 },
+  { id: 'at3', name: 'Written Home Assignment', defaultMaxScore: 4 },
+  { id: 'at4', name: 'Internal Viva Voice', defaultMaxScore: 4 },
   { id: 'at5', name: 'Attendance', defaultMaxScore: 4 }, // Group B
   { id: 'at6', name: 'Quiz', defaultMaxScore: 4 }, // Group C
-  { id: 'at7', name: 'Field Visit', defaultMaxScore: 4 }, // Group D
-  { id: 'at8', name: 'Student Driven Activity', defaultMaxScore: 4 }, // Group D
-  { id: 'at9', name: 'Literature Review', defaultMaxScore: 4 }, // Group D
+  { id: 'at7', name: 'Field Visit Study Tour/ Group Activity', defaultMaxScore: 4 }, // Group D
+  { id: 'at8', name: 'Student Driven Activities', defaultMaxScore: 4 }, // Group D
+  { id: 'at9', name: 'Literature/ Book Review', defaultMaxScore: 4 }, // Group D
 ];
 
 export const INITIAL_PROGRAMS: Program[] = [

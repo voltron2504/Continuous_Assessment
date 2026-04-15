@@ -130,6 +130,7 @@ interface AppContextType {
   ) => Promise<void>;
   clearExamAttempt: (aId: string, sId: string) => Promise<void>;
   unlockExamAttempt: (aId: string, sId: string, reason: string) => Promise<void>;
+  unlockMarks: (aId: string, sId: string, reason: string) => Promise<void>;
   changePassword: (newPass: string) => Promise<void>;
 
   updateSettings: (item: any, skip?: boolean) => Promise<void>;
@@ -670,10 +671,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await settingsActions.update(normalizedSettings);
     },
     saveAssessment: async (a: Assessment, qs: Question[]) => {
+      const course = courses.find((item: any) => item.id === a.courseId);
+      const maxAllowed = Number(course?.ciaMaxMarks ?? 40);
+      const siblingTotal = assessments
+        .filter(
+          (item: any) => item.courseId === a.courseId && (item.session || '') === (a.session || ''),
+        )
+        .reduce((sum: number, item: any) => sum + Number(item.maxScore || 0), 0);
+      const nextTotal = siblingTotal + Number(a.maxScore || 0);
+
+      if (nextTotal > maxAllowed) {
+        throw new Error(
+          `Component total would become ${nextTotal}, which exceeds the course limit of ${maxAllowed}.`,
+        );
+      }
+
       await assessmentActions.add(a);
       await questionActions.add({ id: a.id, questions: qs });
     },
     editAssessment: async (a: Assessment, qs: Question[]) => {
+      const existingAssessment = assessments.find((item: any) => item.id === a.id);
+      const course = courses.find((item: any) => item.id === a.courseId);
+      const maxAllowed = Number(course?.ciaMaxMarks ?? 40);
+      const siblingTotal = assessments
+        .filter(
+          (item: any) =>
+            item.courseId === a.courseId &&
+            item.id !== a.id &&
+            (item.session || '') === (a.session || ''),
+        )
+        .reduce((sum: number, item: any) => sum + Number(item.maxScore || 0), 0);
+      const nextTotal = siblingTotal + Number(a.maxScore || 0);
+
+      if (nextTotal > maxAllowed) {
+        throw new Error(
+          `Component total would become ${nextTotal}, which exceeds the course limit of ${maxAllowed}.`,
+        );
+      }
+
+      if (existingAssessment?.published) {
+        const maxScoreChanged =
+          Number(existingAssessment.maxScore || 0) !== Number(a.maxScore || 0);
+
+        if (maxScoreChanged) {
+          throw new Error('Unit Score is locked after publish. Unpublish to change it.');
+        }
+      }
+
       await assessmentActions.update(a);
       // Only write questions doc when questions are provided; prevents
       // accidental overwrite with [] (e.g. publish-toggle before state loads).
@@ -1011,6 +1055,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       batch.delete(markRef);
 
       await batch.commit();
+    },
+    unlockMarks: async (aId: string, sId: string, _reason: string) => {
+      const markId = `${aId}_${sId}`;
+      const existing = marks.find((item: any) => item.id === markId);
+      if (!existing) throw new Error('No saved grading record found for this student.');
+      await markActions.remove(markId);
     },
     changePassword: async (newPass: string) => {
       await studentActions.update({ ...user, password: newPass });

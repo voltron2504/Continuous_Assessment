@@ -15,6 +15,7 @@ import { toastError, toastSuccess, toastInfo } from '../../../shared/utils/toast
 import { uploadPolicies, validateSingleFile } from '../../../shared/utils/fileValidator';
 import { useAppContext } from '../../../shared/context/AppContext';
 import { buildCanonicalDrivePath, resolveSemesterSession } from '../../../shared/utils/drivePaths';
+import { getAssessmentTypeDisplayName } from '../../../shared/utils/assessmentType';
 import {
   buildPdfDocumentHtml,
   buildPdfQuestionBlocksHtml,
@@ -41,6 +42,7 @@ interface DocumentGraderProps {
   ) => void;
   onDeleteSubmission: (sId: string) => void;
   onReopenAttempt: (aId: string, sId: string, reason: string) => Promise<void>;
+  onReopenMarks: (aId: string, sId: string, reason: string) => Promise<void>;
   onExit: () => void;
 }
 
@@ -56,30 +58,15 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
   onSaveMarks,
   onDeleteSubmission: _onDeleteSubmission,
   onReopenAttempt,
+  onReopenMarks,
   onExit,
 }) => {
-  // Defensive checks for required props/state
-  const [currentIndex, setCurrentIndex] = useState(initialStudentIndex);
-  const student = students?.[currentIndex];
-  const hasRequiredData = !!assessment && !!student && !!course && submissions && marks;
-  // Only attempt to access keys if all required data is present
-  const submissionKey = hasRequiredData ? `${assessment.id}_${student.id}` : '';
-  const submission = hasRequiredData ? submissions[submissionKey] : undefined;
-  const mark = hasRequiredData ? marks[submissionKey] : undefined;
-
-  // Auto-redirect to dashboard with floating error if grading context is missing
+  // ── Hooks (all unconditional — before any derived values that could throw) ──
   const navigate = useNavigate();
-  useEffect(() => {
-    if (!assessment || !student || !course || !submissions || !marks) {
-      toastError(
-        'Unable to load grading data. This may happen if you refreshed the page or navigated directly to this screen.\n\nImportant: Do NOT reload or refresh the page while evaluating student submissions. Reloading will cause loss of grading context and unsaved marks.',
-      );
-      setTimeout(() => {
-        navigate('/dashboard', { replace: true });
-      }, 500);
-    }
-    // eslint-disable-next-line
-  }, [assessment, student, course, submissions, marks]);
+  const { user, updateSubmissions, isLoading } = useAppContext();
+  const deviceType = useDeviceType();
+
+  const [currentIndex, setCurrentIndex] = useState(initialStudentIndex);
   const [localMarks, setLocalMarks] = useState<Record<string, number>>({});
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [localQuestions, setLocalQuestions] = useState<Question[]>(questions || []);
@@ -87,22 +74,58 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [reportText, setReportText] = useState('');
-  const { user, updateSubmissions } = useAppContext();
-  const [typedPdfDriveId, setTypedPdfDriveId] = useState<string | null>(
-    submission?.driveFileId || null,
-  );
+  // typedPdfDriveId / notesScore / useNotesScore are reset by the student-init useEffect on mount
+  const [typedPdfDriveId, setTypedPdfDriveId] = useState<string | null>(null);
   const [isGeneratingTypedPdf, setIsGeneratingTypedPdf] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-
   // Notes Score Feature
-  const [notesScore, setNotesScore] = useState<number>(mark?.notesScore || 0);
-  const [useNotesScore, setUseNotesScore] = useState<boolean>(mark?.useNotesScore || false);
-
-  const deviceType = useDeviceType();
-  const isMobile = deviceType === 'mobile';
-  const isTablet = deviceType === 'tablet';
+  const [notesScore, setNotesScore] = useState<number>(0);
+  const [useNotesScore, setUseNotesScore] = useState<boolean>(false);
 
   const contentRef = useRef<HTMLDivElement>(null);
+  const navScrollRef = useRef<HTMLDivElement>(null);
+  const answerCacheRef = useRef<Map<string, Record<string, any>>>(new Map());
+  const questionCacheRef = useRef<Map<string, Question[]>>(new Map());
+
+  // ── Derived values (safe now that all hooks are declared above) ─────────────
+  const isMobile = deviceType === 'mobile';
+  const isTablet = deviceType === 'tablet';
+  const assessmentLabel = getAssessmentTypeDisplayName(assessment?.title || assessment?.type || '');
+  const student = students?.[currentIndex];
+  const hasRequiredData = !!assessment && !!student && !!course && submissions && marks;
+  // Only attempt to access keys if all required data is present
+  const submissionKey = hasRequiredData ? `${assessment.id}_${student.id}` : '';
+  const submission = hasRequiredData ? submissions[submissionKey] : undefined;
+  const mark = hasRequiredData ? marks[submissionKey] : undefined;
+
+  // Safety guard — render a loading placeholder while Firestore hydrates after a refresh.
+  // Without this, assessment/student/course are undefined and the JSX below throws,
+  // triggering the ErrorBoundary before the redirect useEffect can fire.
+  // (This early-return is placed AFTER all hooks so React's rules-of-hooks are satisfied.)
+
+  // Warn before browser refresh/close — triggers native "Leave page?" dialog
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, []);
+
+  // Guard: once Firestore finishes loading, redirect to faculty home if required context is missing
+  useEffect(() => {
+    if (isLoading) return;
+    if (!assessment || !student || !course || !submissions || !marks) {
+      toastError(
+        'Session context lost. Please select an assessment to evaluate from the faculty dashboard.',
+      );
+      setTimeout(() => {
+        navigate('/faculty', { replace: true });
+      }, 500);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading, assessment, student, course, submissions, marks]);
 
   const sanitizeQuestionMarks = (
     marksToSanitize: Record<string, number> | undefined,
@@ -155,6 +178,8 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
     setTypedPdfDriveId(submission?.driveFileId || null);
     setIsDirty(false);
     setReportText('');
+    setLoadingContent(false); // always clear spinner when switching students
+    setFetchError(null);
     setNotesScore(mark?.notesScore || 0);
     // Respect explicit submissionMethod — NEVER infer from empty answers
     // (answers are stripped after Drive PDF upload — see AppContext attemptExam)
@@ -167,7 +192,8 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
       setUseNotesScore(mark?.useNotesScore ?? false);
     }
 
-    // Fetch content if needed
+    // Fetch content if needed — cancelled flag prevents stale responses from overwriting newer student data
+    let cancelled = false;
     const fetchData = async () => {
       if (!settings?.googleAppsScriptUrl) return;
 
@@ -176,45 +202,77 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
       const answersIdToFetch =
         submission?.answersJsonDriveId ||
         (submission?.submissionMethod !== 'typed' ? submission?.driveFileId : undefined);
+      const questionFileId = assessment?.driveFileId;
+      const cachedAnswers = answersIdToFetch
+        ? answerCacheRef.current.get(answersIdToFetch)
+        : undefined;
+      const cachedQuestions = questionFileId
+        ? questionCacheRef.current.get(questionFileId)
+        : undefined;
+
+      if (cachedAnswers && (!submission?.answers || Object.keys(submission.answers).length === 0)) {
+        setAnswers(cachedAnswers);
+      }
+      if (cachedQuestions && questions.length === 0) {
+        setLocalQuestions(cachedQuestions);
+      }
 
       const shouldFetchAnswers =
         submission &&
         (!submission.answers || Object.keys(submission.answers).length === 0) &&
-        answersIdToFetch;
-      const shouldFetchQuestions = questions.length === 0 && assessment.driveFileId;
+        answersIdToFetch &&
+        !cachedAnswers;
+      const shouldFetchQuestions = questions.length === 0 && questionFileId && !cachedQuestions;
 
       if (shouldFetchAnswers || shouldFetchQuestions) {
         setLoadingContent(true);
         try {
-          if (shouldFetchAnswers) {
-            const fetchedAnswers = await getFileContent(
-              answersIdToFetch!,
-              settings.googleAppsScriptUrl!,
-            );
-            if (fetchedAnswers) setAnswers(fetchedAnswers);
+          const [fetchedAnswers, fetchedQs] = await Promise.all([
+            shouldFetchAnswers
+              ? getFileContent(answersIdToFetch, settings.googleAppsScriptUrl!)
+              : Promise.resolve(null),
+            shouldFetchQuestions
+              ? getFileContent(questionFileId, settings.googleAppsScriptUrl!)
+              : Promise.resolve(null),
+          ]);
+
+          if (!cancelled && fetchedAnswers) {
+            answerCacheRef.current.set(answersIdToFetch, fetchedAnswers);
+            setAnswers(fetchedAnswers);
           }
-          if (shouldFetchQuestions) {
-            const fetchedQs = await getFileContent(
-              assessment.driveFileId!,
-              settings.googleAppsScriptUrl!,
-            );
-            if (fetchedQs) setLocalQuestions(fetchedQs);
+          if (!cancelled && fetchedQs) {
+            questionCacheRef.current.set(questionFileId, fetchedQs as Question[]);
+            setLocalQuestions(fetchedQs as Question[]);
           }
         } catch {
-          setFetchError('Error fetching content from Drive.');
+          if (!cancelled) setFetchError('Error fetching content from Drive.');
         } finally {
+          // Always clear the spinner — even if cancelled, we already reset it
+          // synchronously at the top of this effect for the new student.
           setLoadingContent(false);
         }
       }
     };
 
     fetchData();
+    return () => {
+      cancelled = true;
+    };
   }, [currentIndex, assessment, questions, settings, submission, mark]);
+
+  // Auto-scroll active student chip into view on nav
+  useEffect(() => {
+    if (!navScrollRef.current) return;
+    const activeChip =
+      navScrollRef.current.querySelector<HTMLButtonElement>('[data-active="true"]');
+    if (activeChip)
+      activeChip.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }, [currentIndex]);
 
   // Auto-grade Quiz
   useEffect(() => {
     if (
-      assessment.type === 'Quiz' &&
+      assessment?.type === 'Quiz' &&
       localQuestions.length > 0 &&
       Object.keys(answers).length > 0
     ) {
@@ -228,7 +286,18 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
       });
       setLocalMarks(newMarks);
     }
-  }, [assessment.type, localQuestions, answers]);
+  }, [assessment?.type, localQuestions, answers]);
+
+  // ── Early return: render placeholder while Firestore loads or after refresh ─
+  // All hooks are declared above; this conditional return is safe.
+  if (isLoading || !hasRequiredData) {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center gap-4 bg-slate-50">
+        <div className="size-10 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+        <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Loading…</p>
+      </div>
+    );
+  }
 
   const totalScore =
     localQuestions.length > 0
@@ -462,7 +531,7 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
 
   return (
     <div className="fixed inset-0 bg-slate-100 z-[100] flex flex-col">
-      <div className="bg-white border-b-2 border-slate-100 shrink-0 px-4 md:px-6 py-4 flex flex-wrap lg:flex-nowrap justify-between items-center gap-4 shadow-md z-[110]">
+      <div className="bg-white border-b-2 border-slate-100 shrink-0 px-4 md:px-6 py-4 landscape:py-1.5 flex flex-wrap lg:flex-nowrap justify-between items-center gap-4 landscape:gap-2 shadow-md z-[110]">
         <div className="flex items-center gap-2 md:gap-4 w-full lg:w-auto">
           <button
             onClick={onExit}
@@ -472,104 +541,99 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
           </button>
           <div className="flex flex-col min-w-0 flex-1">
             <h2 className="font-black text-sm md:text-lg text-slate-800 tracking-tight truncate">
-              {assessment.title}
+              {assessmentLabel}
             </h2>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide landscape:hidden">
               {course.code}
             </p>
           </div>
         </div>
 
-        {/* Mobile Student Navigator inline */}
+        {/* Mobile / Tablet — horizontal scroll chip strip */}
         {(isMobile || isTablet) && (
-          <div className="flex items-center gap-1 w-full sm:w-auto shrink-0 order-last sm:order-none">
-            <div className="flex-1 flex items-center bg-slate-100 px-1 py-1 rounded-full border border-slate-300 shadow-sm relative">
-              <button
-                onClick={() => {
-                  if (isDirty && !window.confirm('You have unsaved changes. Discard them?')) return;
-                  setCurrentIndex(Math.max(0, currentIndex - 1));
-                }}
-                disabled={currentIndex === 0}
-                className="size-8 flex items-center justify-center disabled:opacity-30 text-slate-800 hover:bg-slate-200 rounded-full transition-colors shrink-0"
-              >
-                <span className="material-symbols-outlined text-lg">chevron_left</span>
-              </button>
-
-              <div className="relative flex-1 min-w-[120px] flex items-center justify-center">
-                {submissions[`${assessment.id}_${students[currentIndex].id}`] && (
-                  <span className="absolute left-2 top-1/2 -translate-y-1/2 z-10 size-2.5 rounded-full bg-green-500 border border-white"></span>
-                )}
-                <select
-                  value={currentIndex}
-                  onChange={(e) => {
-                    if (isDirty && !window.confirm('You have unsaved changes. Discard them?'))
-                      return;
-                    setCurrentIndex(Number(e.target.value));
-                  }}
-                  className="appearance-none bg-transparent font-bold text-xs text-center w-full px-6 outline-none truncate text-slate-800"
-                >
-                  {students.map((s, i) => {
-                    const isGraded = !!marks[`${assessment.id}_${s.id}`]?.isFinalized;
-                    const thisSub = submissions[`${assessment.id}_${s.id}`];
-                    const submitted = thisSub ? '• ' : '';
-                    return (
-                      <option key={s.id} value={i}>
-                        {i + 1}. {submitted}
-                        {s.name} {isGraded ? '(Graded)' : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-                <span className="material-symbols-outlined text-[14px] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-slate-600 font-bold">
-                  unfold_more
-                </span>
-              </div>
-
-              <button
-                onClick={() => {
-                  if (isDirty && !window.confirm('You have unsaved changes. Discard them?')) return;
-                  setCurrentIndex(Math.min(students.length - 1, currentIndex + 1));
-                }}
-                disabled={currentIndex === students.length - 1}
-                className="size-8 flex items-center justify-center disabled:opacity-30 text-slate-800 hover:bg-slate-200 rounded-full transition-colors shrink-0"
-              >
-                <span className="material-symbols-outlined text-lg">chevron_right</span>
-              </button>
+          <div className="flex items-center gap-2 w-full landscape:gap-1">
+            {/* Chip strip */}
+            <div
+              ref={navScrollRef}
+              className="flex-1 overflow-x-auto no-scrollbar flex gap-2 snap-x py-1 px-0.5"
+            >
+              {students.map((s, i) => {
+                const isActive = currentIndex === i;
+                const isGraded = !!marks[`${assessment.id}_${s.id}`]?.isFinalized;
+                const hasSub = !!submissions[`${assessment.id}_${s.id}`];
+                return (
+                  <button
+                    key={s.id}
+                    data-active={isActive ? 'true' : 'false'}
+                    onClick={() => {
+                      if (isDirty && !window.confirm('You have unsaved changes. Discard them?'))
+                        return;
+                      setCurrentIndex(i);
+                    }}
+                    className={`snap-start shrink-0 flex flex-col items-center justify-center px-3 py-1.5 rounded-full transition-all border font-bold text-center ${
+                      isActive
+                        ? 'bg-primary/15 text-primary border-primary/30 shadow-sm'
+                        : 'bg-slate-100 text-slate-600 border-transparent hover:bg-slate-200'
+                    }`}
+                  >
+                    <span className="text-[11px] font-black leading-tight whitespace-nowrap flex items-center gap-1">
+                      {hasSub && (
+                        <span
+                          className={`size-1.5 rounded-full shrink-0 ${isGraded ? 'bg-primary' : 'bg-amber-400'}`}
+                        ></span>
+                      )}
+                      {i + 1}. {s.name.split(' ')[0]}
+                    </span>
+                    <span
+                      className={`text-[8px] font-bold uppercase tracking-wide leading-none mt-0.5 ${isActive ? 'text-primary/70' : 'text-slate-400'}`}
+                    >
+                      {s.prfId}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
+            {/* Reopen action buttons */}
             {(() => {
               const sub = submissions[`${assessment.id}_${students[currentIndex].id}`];
-              const canReopen =
+              const canReopenSubmission =
                 !!sub &&
                 ((sub.attempts ?? 0) >= 1 || sub.status === 'submitted' || sub.status === 'graded');
-              if (!canReopen) return null;
+              if (!canReopenSubmission) return null;
               return (
-                <button
-                  type="button"
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    if (
-                      !window.confirm(
-                        `Reopen ${students[currentIndex].name}'s ${assessment.type} attempt?\n\nThis will permanently delete their current submission and move associated Drive files to the Trash. They will be able to re-submit from scratch.`,
-                      )
-                    )
-                      return;
-                    try {
-                      await onReopenAttempt(
-                        assessment.id,
-                        students[currentIndex].id,
-                        'Offline reopen request approved by evaluator.',
-                      );
-                      toastSuccess('Reopened successfully.');
-                    } catch (error: any) {
-                      toastError(error?.message || 'Failed to reopen attempt.');
-                    }
-                  }}
-                  className="ml-1 size-10 rounded-full border border-amber-400 bg-amber-100 text-amber-700 hover:bg-amber-200 flex items-center justify-center shadow-sm shrink-0"
-                  title="Reopen Attempt"
-                >
-                  <span className="material-symbols-outlined text-sm font-bold">restart_alt</span>
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {canReopenSubmission && (
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        if (
+                          !window.confirm(
+                            `Reopen ${students[currentIndex].name}'s ${assessmentLabel} attempt?\n\nThis will permanently delete their current submission and move associated Drive files to the Trash. They will be able to re-submit from scratch.`,
+                          )
+                        )
+                          return;
+                        try {
+                          await onReopenAttempt(
+                            assessment.id,
+                            students[currentIndex].id,
+                            'Offline reopen request approved by evaluator.',
+                          );
+                          toastSuccess('Submission reopened successfully.');
+                        } catch (error: any) {
+                          toastError(error?.message || 'Failed to reopen submission.');
+                        }
+                      }}
+                      className="size-9 rounded-full border border-amber-400 bg-amber-100 text-amber-700 hover:bg-amber-200 flex items-center justify-center shadow-sm shrink-0"
+                      title="Reopen Submission"
+                    >
+                      <span className="material-symbols-outlined text-sm font-bold">
+                        restart_alt
+                      </span>
+                    </button>
+                  )}
+                </div>
               );
             })()}
           </div>
@@ -578,7 +642,7 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
         {/* Notes Score Panel — shown when allowNotesUpload or any explicit submission method */}
         {(assessment.allowNotesUpload || submission?.submissionMethod) && (
           <div
-            className={`flex items-center gap-3 px-4 py-2 rounded-2xl border w-full lg:w-auto overflow-x-auto transition-colors ${
+            className={`flex items-center gap-3 px-4 py-2 landscape:py-1 rounded-2xl border w-full lg:w-auto overflow-x-auto transition-colors ${
               submission?.submissionMethod === 'handwritten'
                 ? 'bg-amber-50 border-amber-200'
                 : 'bg-blue-50 border-blue-200'
@@ -677,9 +741,9 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
           </div>
         )}
 
-        <div className="flex gap-2 md:gap-4 items-center w-full lg:w-auto justify-between lg:justify-end">
+        <div className="flex gap-2 md:gap-4 items-center w-full lg:w-auto justify-between lg:justify-end landscape:py-0">
           <div
-            className={`px-3 md:px-4 py-2 rounded-xl text-[10px] font-semibold uppercase tracking-wide border flex-1 lg:flex-none text-center transition-colors ${
+            className={`px-3 md:px-4 py-2 rounded-xl text-[10px] font-semibold uppercase tracking-wide border shrink-0 lg:flex-none text-center transition-colors ${
               effectiveScore > assessment.maxScore
                 ? 'bg-red-50 border-red-300 text-red-700'
                 : 'bg-slate-100 border-slate-200'
@@ -687,11 +751,11 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
           >
             Score:{' '}
             <span
-              className={`text-lg ml-1 md:ml-2 ${effectiveScore > assessment.maxScore ? 'text-red-600 font-black' : 'text-primary'}`}
+              className={`text-lg ml-1 md:ml-2 font-black ${effectiveScore > assessment.maxScore ? 'text-red-600' : 'text-primary'}`}
             >
               {effectiveScore}
             </span>{' '}
-            <span className="text-slate-300">/ {assessment.maxScore}</span>
+            <span className="text-slate-400 font-black">/ {assessment.maxScore}</span>
             {effectiveScore > assessment.maxScore && (
               <span className="ml-2 text-[8px] text-red-600 font-black uppercase tracking-wider">
                 ⚠ Exceeds Max
@@ -703,18 +767,40 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
               </span>
             )}
           </div>
-          <div className="flex gap-2 shrink-0">
-            <button
-              onClick={() => handleSave(true)}
-              disabled={isSaving || (!!fetchError && !useNotesScore)}
-              className={`px-4 md:px-6 py-2 rounded-xl font-semibold text-[10px] md:text-xs uppercase tracking-wide shadow-lg transition-all ${
-                isSaving || (!!fetchError && !useNotesScore)
-                  ? 'bg-slate-400 text-white cursor-not-allowed'
-                  : 'bg-slate-900 text-white hover:scale-105'
-              }`}
-            >
-              {isSaving ? 'Saving…' : 'Save'}
-            </button>
+          <div className="flex gap-2 flex-1 lg:flex-none">
+            {isFinalized ? (
+              <button
+                onClick={async () => {
+                  try {
+                    await onReopenMarks(
+                      assessment.id,
+                      student.id,
+                      submission
+                        ? 'Grading reopened by faculty for re-evaluation.'
+                        : 'Grading reopened for student without a submission record.',
+                    );
+                    toastSuccess('Grading unlocked. You can now re-evaluate this student.');
+                  } catch (err: any) {
+                    toastError(err?.message || 'Failed to reopen grading.');
+                  }
+                }}
+                className="flex-1 lg:flex-none inline-flex items-center justify-center px-4 md:px-6 py-2 rounded-xl font-semibold text-[10px] md:text-xs uppercase tracking-wide shadow-lg transition-all border border-slate-900 bg-slate-900 text-white hover:bg-slate-800 hover:scale-105"
+              >
+                Reopen Grade
+              </button>
+            ) : (
+              <button
+                onClick={() => handleSave(true)}
+                disabled={isSaving || (!!fetchError && !useNotesScore)}
+                className={`flex-1 lg:flex-none inline-flex items-center justify-center px-4 md:px-6 py-2 rounded-xl font-black text-xs uppercase tracking-wide shadow-lg transition-all border ${
+                  isSaving || (!!fetchError && !useNotesScore)
+                    ? 'bg-slate-300 border-slate-300 text-white/90 cursor-not-allowed'
+                    : 'bg-slate-900 border-slate-900 text-white hover:bg-slate-800 hover:scale-105'
+                }`}
+              >
+                {isSaving ? 'Saving…' : 'Save'}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -738,12 +824,11 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                 const hasSub = !!sub;
                 const isGraded = !!marks[`${assessment.id}_${s.id}`]?.isFinalized;
                 const isActive = currentIndex === i;
-                const canReopen =
+                const canReopenSubmission =
                   !!sub &&
                   ((sub.attempts ?? 0) >= 1 ||
                     sub.status === 'submitted' ||
                     sub.status === 'graded');
-
                 return (
                   <button
                     key={s.id}
@@ -783,33 +868,37 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                         verified
                       </span>
                     )}
-                    {canReopen && (
-                      <button
-                        type="button"
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          if (
-                            !window.confirm(
-                              `Reopen ${s.name}'s ${assessment.type} attempt?\n\nThis will permanently delete their current submission and move associated Drive files to the Trash. They will be able to re-submit from scratch.`,
-                            )
-                          )
-                            return;
-                          try {
-                            await onReopenAttempt(
-                              assessment.id,
-                              s.id,
-                              'Offline reopen request approved by evaluator.',
-                            );
-                            toastSuccess('Reopened successfully.');
-                          } catch (error: any) {
-                            toastError(error?.message || 'Failed to reopen attempt.');
-                          }
-                        }}
-                        className="ml-auto size-8 rounded-full border border-amber-300/60 bg-amber-100 text-amber-700 hover:bg-amber-200 flex items-center justify-center"
-                        title="Reopen Attempt"
-                      >
-                        <span className="material-symbols-outlined text-sm">restart_alt</span>
-                      </button>
+                    {canReopenSubmission && (
+                      <div className="ml-auto flex items-center gap-1.5">
+                        {canReopenSubmission && (
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              if (
+                                !window.confirm(
+                                  `Reopen ${s.name}'s ${assessmentLabel} attempt?\n\nThis will permanently delete their current submission and move associated Drive files to the Trash. They will be able to re-submit from scratch.`,
+                                )
+                              )
+                                return;
+                              try {
+                                await onReopenAttempt(
+                                  assessment.id,
+                                  s.id,
+                                  'Offline reopen request approved by evaluator.',
+                                );
+                                toastSuccess('Submission reopened successfully.');
+                              } catch (error: any) {
+                                toastError(error?.message || 'Failed to reopen submission.');
+                              }
+                            }}
+                            className="size-8 rounded-full border border-amber-300/60 bg-amber-100 text-amber-700 hover:bg-amber-200 flex items-center justify-center"
+                            title="Reopen Submission"
+                          >
+                            <span className="material-symbols-outlined text-sm">restart_alt</span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </button>
                 );
@@ -847,7 +936,7 @@ const DocumentGrader: React.FC<DocumentGraderProps> = ({
                 <h2 className="text-[16pt] font-bold m-0 mt-2 text-slate-800">
                   {settings.school || 'School'}
                 </h2>
-                <h3 className="text-[14pt] font-bold uppercase m-0 mt-4">{assessment.type}</h3>
+                <h3 className="text-[14pt] font-bold uppercase m-0 mt-4">{assessmentLabel}</h3>
               </div>
             </header>
 

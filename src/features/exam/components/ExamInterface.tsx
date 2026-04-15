@@ -21,6 +21,10 @@ import {
   pdfDocumentVariants,
   renderPdfHtmlToBlob,
 } from '../../../shared/utils/pdfDocument';
+import {
+  assessmentTypeMatches,
+  getAssessmentTypeDisplayName,
+} from '../../../shared/utils/assessmentType';
 
 interface ExamInterfaceProps {
   isDarkMode: boolean;
@@ -260,14 +264,15 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
   }, [attemptMethod]);
 
   const isReportComponent = (type: string) => {
-    const reportTypes = [
+    return assessmentTypeMatches(type, [
       'field visit',
+      'study tour',
+      'group activity',
       'student driven',
       'literature review',
       'book review',
       'student activities',
-    ];
-    return reportTypes.some((t) => type.toLowerCase().includes(t));
+    ]);
   };
 
   const renderTextWithLinks = (text: string) => {
@@ -1040,11 +1045,13 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
         <div className={`w-full px-4 py-3 md:mx-auto md:max-w-6xl md:px-6 ${isMobile ? '' : ''}`}>
           <div className="flex items-start justify-between gap-3 md:hidden">
             <div className="min-w-0 flex-1">
-              <h1 className="truncate text-base font-bold">{activeAssessment.title}</h1>
+              <h1 className="truncate text-base font-bold">
+                {getAssessmentTypeDisplayName(activeAssessment.title || activeAssessment.type)}
+              </h1>
               <p
                 className={`text-[10px] uppercase tracking-wide ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
               >
-                {activeAssessment.type}
+                {getAssessmentTypeDisplayName(activeAssessment.type)}
               </p>
             </div>
             {timeLeft !== null && (
@@ -1179,11 +1186,13 @@ const ExamInterface: React.FC<ExamInterfaceProps> = ({
 
           <div className="hidden md:flex md:items-center md:justify-between md:gap-4">
             <div className="min-w-0 md:max-w-[26%] lg:max-w-[30%]">
-              <h1 className="truncate text-base font-bold md:text-lg">{activeAssessment.title}</h1>
+              <h1 className="truncate text-base font-bold md:text-lg">
+                {getAssessmentTypeDisplayName(activeAssessment.title || activeAssessment.type)}
+              </h1>
               <p
                 className={`text-[10px] uppercase tracking-wide ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
               >
-                {activeAssessment.type}
+                {getAssessmentTypeDisplayName(activeAssessment.type)}
               </p>
             </div>
             <div className="flex min-w-0 flex-wrap items-center justify-center gap-2 md:flex-nowrap md:flex-1 md:justify-center md:gap-2">

@@ -1,3 +1,5 @@
+import { getAssessmentTypeDisplayName } from '../utils/assessmentType';
+
 // Centralized config for PDF headers for all assessment types
 
 export interface PdfHeaderConfig {
@@ -24,11 +26,14 @@ export const defaultPdfHeaderConfig: PdfHeaderConfig = {
 
 // Mapping per assessment type
 export const pdfHeaderConfigMap: Record<string, Partial<PdfHeaderConfig>> = {
-  'Home Written Assignment': {
-    extraLines: ['HOME WRITTEN ASSIGNMENT'],
+  'Written Home Assignment': {
+    extraLines: ['WRITTEN HOME ASSIGNMENT'],
   },
   Quiz: {
     extraLines: ['QUIZ'],
+  },
+  'Internal Viva Voice': {
+    extraLines: ['INTERNAL VIVA VOICE'],
   },
   'Class Test': {
     extraLines: ['CLASS TEST'],
@@ -48,5 +53,6 @@ export function getPdfHeaderConfig(type: string, adminSettings: any): PdfHeaderC
     base.universityName = adminSettings.name || base.universityName;
     base.schoolName = adminSettings.school || base.schoolName;
   }
-  return { ...base, ...(pdfHeaderConfigMap[type] || {}) };
+  const displayType = getAssessmentTypeDisplayName(type);
+  return { ...base, ...(pdfHeaderConfigMap[displayType] || {}) };
 }

@@ -13,6 +13,7 @@ import { useAppContext } from '../../../shared/context/AppContext';
 import { useDeviceType } from '../../../shared/hooks/useDeviceType';
 import { toastError, toastSuccess, toastInfo } from '../../../shared/utils/toast';
 import { syncQuestionPaper, syncMarksheet } from '../../../shared/utils/syncUtils';
+import { getAssessmentTypeDisplayName } from '../../../shared/utils/assessmentType';
 import {
   generateAcademicSessionRange,
   getConfiguredAcademicSession,
@@ -46,6 +47,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
     deleteSubmission: onDeleteSubmission,
     saveMarks: onSaveMarks,
     unlockExamAttempt: onUnlockExamAttempt,
+    unlockMarks: onUnlockMarks,
     updateCourse: onUpdateCourse,
   } = useAppContext();
 
@@ -53,6 +55,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
   const [activeSubTab, setActiveSubTab] = useState<'assessments' | 'students' | 'reports'>(
     'assessments',
   );
+  const [reportView, setReportView] = useState<'student' | 'component'>('student');
   const [showWizard, setShowWizard] = useState(false);
   const [editingAssessment, setEditingAssessment] = useState<Assessment | null>(null);
   const [gradingState, setGradingState] = useState<{ aId: string; sId: string } | null>(null);
@@ -98,6 +101,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
 
   const deviceType = useDeviceType();
   const isMobile = deviceType === 'mobile' || deviceType === 'tablet';
+  const isPhone = deviceType === 'mobile';
 
   // Only show courses assigned to this faculty member, filtered by session & semester
   const myCourses = courses.filter((c) => {
@@ -156,15 +160,60 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
 
   // Find Program Name
   // Sort students for the report
-  const _sortedStudents = [...enrolledStudents].sort((a, b) => a.prfId.localeCompare(b.prfId));
+  const sortedStudents = [...enrolledStudents].sort((a, b) => {
+    const nameCompare = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+    if (nameCompare !== 0) return nameCompare;
+    return a.prfId.localeCompare(b.prfId, undefined, { sensitivity: 'base' });
+  });
 
   // Calculate component columns for the report
   const componentCols = courseAssessments.map((a) => ({
     id: a.id,
-    header: `${a.type} (${a.maxScore})`,
+    header: `${getAssessmentTypeDisplayName(a.type)} (${a.maxScore})`,
     maxScore: a.maxScore,
   }));
   const totalSubjectMarks = componentCols.reduce((sum, c) => sum + c.maxScore, 0);
+  const getReportAssessmentLabel = (assessment: Assessment) =>
+    assessment.title?.trim() || getAssessmentTypeDisplayName(assessment.type);
+
+  const studentReportCards = sortedStudents.map((student) => {
+    const cieTotal = calculateStudentCieTotal(courseAssessments, student.id, marks, false);
+
+    return {
+      student,
+      cieTotal,
+      components: courseAssessments.map((assessment) => {
+        const mark = marks[`${assessment.id}_${student.id}`];
+        const isOverflow = mark != null && mark.score > assessment.maxScore;
+
+        return {
+          assessment,
+          label: getReportAssessmentLabel(assessment),
+          mark,
+          isOverflow,
+        };
+      }),
+    };
+  });
+
+  const componentReportCards = courseAssessments.map((assessment) => {
+    const studentMarks = sortedStudents.map((student) => {
+      const mark = marks[`${assessment.id}_${student.id}`];
+      const isOverflow = mark != null && mark.score > assessment.maxScore;
+
+      return {
+        student,
+        mark,
+        isOverflow,
+      };
+    });
+
+    return {
+      assessment,
+      label: getReportAssessmentLabel(assessment),
+      studentMarks,
+    };
+  });
 
   const availableTemplates: AssessmentTemplate[] =
     activeCourse?.evaluationScheme && activeCourse.evaluationScheme.length > 0
@@ -189,8 +238,8 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
       );
       toastSuccess(
         nextPublished
-          ? `${assessment.title} is now published for students.`
-          : `${assessment.title} has been unpublished.`,
+          ? `${getAssessmentTypeDisplayName(assessment.title || assessment.type)} is now published for students.`
+          : `${getAssessmentTypeDisplayName(assessment.title || assessment.type)} has been unpublished.`,
       );
 
       // When publishing, auto-sync the question paper PDF to Drive in background
@@ -249,7 +298,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
     }
   };
 
-  const handleSaveAssessment = (a: Assessment, q: Question[]) => {
+  const handleSaveAssessment = async (a: Assessment, q: Question[]) => {
     // Duplicate check: One component type can be generated only once per subject per session
     const isDuplicate = courseAssessments.some(
       (existing) =>
@@ -258,13 +307,31 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
 
     if (isDuplicate) {
       toastError(
-        `A ${a.type} component already exists for this subject. Please edit the existing one or choose a different type.`,
+        `A ${getAssessmentTypeDisplayName(a.type)} component already exists for this subject. Please edit the existing one or choose a different type.`,
+      );
+      return;
+    }
+
+    const maxAllowed = Number(activeCourse?.ciaMaxMarks ?? 40);
+    const siblingTotal = courseAssessments
+      .filter((existing) => existing.id !== a.id && existing.session === a.session)
+      .reduce((sum, existing) => sum + Number(existing.maxScore || 0), 0);
+    const nextTotal = siblingTotal + Number(a.maxScore || 0);
+
+    if (nextTotal > maxAllowed) {
+      toastError(
+        `Component total would become ${nextTotal}, which exceeds the course limit of ${maxAllowed}.`,
       );
       return;
     }
 
     if (editingAssessment) {
-      void onUpdateAssessment(a, q);
+      try {
+        await onUpdateAssessment(a, q);
+      } catch (error: any) {
+        toastError(error?.message || 'Failed to update component.');
+        return;
+      }
 
       // Auto-resync the PDF if the assessment is already published to ensure Drive is up-to-date
       if (a.published && settings?.googleAppsScriptUrl) {
@@ -287,7 +354,12 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
         }
       }
     } else {
-      void onAddAssessment(a, q);
+      try {
+        await onAddAssessment(a, q);
+      } catch (error: any) {
+        toastError(error?.message || 'Failed to create component.');
+        return;
+      }
     }
     setShowWizard(false);
     setEditingAssessment(null);
@@ -401,6 +473,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
         onSaveMarks={onSaveMarks}
         onDeleteSubmission={onDeleteSubmission}
         onReopenAttempt={onUnlockExamAttempt}
+        onReopenMarks={onUnlockMarks}
         onExit={() => navigate(`/faculty/course/${activeCourseId}/assessments`)}
       />
     );
@@ -664,7 +737,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                       key={a.id}
                                       className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider ${btnColorClass}`}
                                     >
-                                      {a.type || a.title}
+                                      {getAssessmentTypeDisplayName(a.type || a.title)}
                                     </span>
                                   );
                                 })}
@@ -692,7 +765,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                           Assessment Components
                         </h3>
                         <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide mt-1">
-                          Configure tests and evaluation units
+                          Build and manage components
                         </p>
                       </div>
                       <button
@@ -718,6 +791,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                               editingAssessment ? questions[editingAssessment.id] : undefined
                             }
                             defaultSubjectMaxScore={activeCourse?.ciaMaxMarks || 40}
+                            siblingAssessments={courseAssessments}
                           />
                         </div>
                       </div>
@@ -824,7 +898,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                       <p
                                         className={`font-black text-sm ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
                                       >
-                                        {a.title}
+                                        {getAssessmentTypeDisplayName(a.type || a.title)}
                                       </p>
                                       {isFullyGraded && (
                                         <span className="material-symbols-outlined text-green-500 text-sm">
@@ -832,9 +906,6 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                         </span>
                                       )}
                                     </div>
-                                    <p className="text-[9px] font-bold text-slate-500 uppercase tracking-wide mt-1">
-                                      {a.type}
-                                    </p>
                                   </div>
                                   <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-black bg-primary/10 text-primary">
                                     {a.maxScore}
@@ -891,9 +962,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                     onClick={() => handleTogglePublishAssessment(a)}
                                     className={`flex-1 h-10 rounded-xl border flex items-center justify-center gap-1.5 font-black text-[9px] uppercase tracking-wide transition-all duration-150 shadow-sm hover:shadow-md ${a.published ? (isDarkMode ? 'bg-rose-500 text-white border-rose-400 hover:bg-rose-400 hover:border-rose-300 shadow-rose-900/50' : 'bg-rose-100 text-slate-900 border-rose-300 hover:bg-rose-200 hover:border-rose-400 shadow-rose-100') : isDarkMode ? 'bg-indigo-500 text-white border-indigo-400 hover:bg-indigo-400 hover:border-indigo-300 shadow-indigo-900/50' : 'bg-indigo-100 text-slate-900 border-indigo-300 hover:bg-indigo-200 hover:border-indigo-400 shadow-indigo-100'}`}
                                     title={
-                                      a.published
-                                        ? 'Unpublish for students'
-                                        : 'Publish for students'
+                                      a.published ? 'Hide from students' : 'Publish for students'
                                     }
                                   >
                                     <span className="material-symbols-outlined text-sm">
@@ -971,7 +1040,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                         <p
                                           className={`font-black text-sm ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
                                         >
-                                          {a.title}
+                                          {getAssessmentTypeDisplayName(a.type || a.title)}
                                         </p>
                                         {isFullyGraded && (
                                           <span className="material-symbols-outlined text-green-500 text-sm">
@@ -979,9 +1048,6 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                           </span>
                                         )}
                                       </div>
-                                      <p className="text-[9px] font-bold text-slate-500 uppercase tracking-wide mt-0.5">
-                                        {a.type}
-                                      </p>
                                     </td>
                                     <td className="px-6 py-5 text-center">
                                       <span className="inline-block px-3 py-1 rounded-lg text-xs font-black bg-primary/10 text-primary">
@@ -1043,7 +1109,7 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                           className={`px-10 h-9 rounded-xl border flex items-center justify-center gap-1.5 font-black text-[9px] uppercase tracking-wide transition-all duration-150 shadow-sm hover:shadow-md ${a.published ? (isDarkMode ? 'bg-rose-500 text-white border-rose-400 hover:bg-rose-400 hover:border-rose-300 shadow-rose-900/50' : 'bg-rose-100 text-slate-900 border-rose-300 hover:bg-rose-200 hover:border-rose-400 shadow-rose-100') : isDarkMode ? 'bg-indigo-500 text-white border-indigo-400 hover:bg-indigo-400 hover:border-indigo-300 shadow-indigo-900/50' : 'bg-indigo-100 text-slate-900 border-indigo-300 hover:bg-indigo-200 hover:border-indigo-400 shadow-indigo-100'}`}
                                           title={
                                             a.published
-                                              ? 'Unpublish for students'
+                                              ? 'Hide from students'
                                               : 'Publish for students'
                                           }
                                         >
@@ -1272,67 +1338,139 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                     className={`rounded-[2.5rem] overflow-hidden border transition-all ${isDarkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-white border-slate-200 shadow-xl'}`}
                   >
                     <div
-                      className={`flex flex-col gap-4 border-b p-6 md:flex-row md:items-center md:justify-between md:p-10 ${isDarkMode ? 'border-slate-800' : 'border-slate-100 bg-white/40'}`}
+                      className={`border-b p-4 lg:p-6 ${isDarkMode ? 'border-slate-800' : 'border-slate-100 bg-white/40'}`}
                     >
-                      <div className="flex flex-col min-w-0">
-                        <h3
-                          className={`font-black text-2xl ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
-                        >
-                          Score Consolidation
-                        </h3>
-                        <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide mt-1">
-                          Cross-unit CIE Performance Summary
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2 self-start md:self-auto">
-                        <button
-                          onClick={handleExportXLSX}
-                          className={`flex items-center justify-center gap-2 rounded-xl transition-colors ${
-                            isMobile
-                              ? 'h-11 w-11 bg-blue-50 text-blue-600 hover:bg-blue-100'
-                              : 'px-4 py-2 bg-blue-50 text-blue-600 hover:bg-blue-100'
-                          }`}
-                          title="Export XLSX"
-                          aria-label="Export XLSX"
-                        >
-                          <span className="material-symbols-outlined text-lg">table_chart</span>
-                          {!isMobile && <span className="text-sm font-bold">Export XLSX</span>}
-                        </button>
-                        <button
-                          onClick={handleExportCSV}
-                          className={`flex items-center justify-center gap-2 rounded-xl transition-colors ${
-                            isMobile
-                              ? 'h-11 w-11 bg-orange-50 text-orange-600 hover:bg-orange-100'
-                              : 'px-4 py-2 bg-orange-50 text-orange-600 hover:bg-orange-100'
-                          }`}
-                          title="Export CSV"
-                          aria-label="Export CSV"
-                        >
-                          <span className="material-symbols-outlined text-lg">description</span>
-                          {!isMobile && <span className="text-sm font-bold">Export CSV</span>}
-                        </button>
+                      <div className="flex items-start justify-between gap-3 sm:items-center">
+                        <div className="min-w-0 flex-1">
+                          <h3
+                            className={`font-black text-lg md:text-xl ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                          >
+                            Scores
+                          </h3>
+                          <p
+                            className={`mt-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500 md:text-[10px] ${isPhone ? 'hidden' : 'block'}`}
+                          >
+                            CIE Performance Summary
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-2.5">
+                          <div
+                            className={`inline-flex w-fit items-center rounded-2xl border p-1 ${isDarkMode ? 'border-slate-700 bg-slate-900/80' : 'border-slate-200 bg-slate-100/90'}`}
+                            role="tablist"
+                            aria-label="Report view switcher"
+                          >
+                            {[
+                              {
+                                id: 'student',
+                                label: 'Student Wise',
+                                icon: 'badge',
+                              },
+                              {
+                                id: 'component',
+                                label: 'Component Wise',
+                                icon: 'dashboard_2',
+                              },
+                            ].map((option) => {
+                              const isActive = reportView === option.id;
+
+                              return (
+                                <button
+                                  key={option.id}
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={isActive}
+                                  aria-label={option.label}
+                                  title={option.label}
+                                  onClick={() =>
+                                    setReportView(option.id as 'student' | 'component')
+                                  }
+                                  className={`rounded-[1rem] font-black uppercase transition-all ${
+                                    isPhone
+                                      ? 'flex size-9 items-center justify-center'
+                                      : 'px-3 py-1.5 text-[10px] tracking-[0.18em] md:px-4 md:py-2 md:text-[11px]'
+                                  } ${
+                                    isActive
+                                      ? isDarkMode
+                                        ? 'bg-white text-slate-900 shadow-lg'
+                                        : 'bg-slate-900 text-white shadow-lg'
+                                      : isDarkMode
+                                        ? 'text-slate-300 hover:bg-slate-800/80'
+                                        : 'text-slate-500 hover:bg-white'
+                                  }`}
+                                >
+                                  {isPhone ? (
+                                    <span className="material-symbols-outlined text-[18px] leading-none">
+                                      {option.icon}
+                                    </span>
+                                  ) : (
+                                    option.label
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              onClick={handleExportXLSX}
+                              className={`flex items-center justify-center rounded-xl transition-colors ${
+                                isMobile
+                                  ? 'gap-1 px-2.5 py-2 bg-blue-50 text-blue-600 hover:bg-blue-100'
+                                  : 'gap-2 px-4 py-2 bg-blue-50 text-blue-600 hover:bg-blue-100'
+                              }`}
+                              title="Download XLSX spreadsheet"
+                              aria-label="Download XLSX"
+                            >
+                              <span className="material-symbols-outlined text-lg leading-none">
+                                table_chart
+                              </span>
+                              {isMobile ? (
+                                <span className="text-[10px] font-black uppercase tracking-wide">
+                                  {isPhone ? '.xlsx' : 'Download .xlsx'}
+                                </span>
+                              ) : (
+                                <span className="text-sm font-bold">Export XLSX</span>
+                              )}
+                            </button>
+                            <button
+                              onClick={handleExportCSV}
+                              className={`flex items-center justify-center rounded-xl transition-colors ${
+                                isMobile
+                                  ? 'gap-1 px-2.5 py-2 bg-orange-50 text-orange-600 hover:bg-orange-100'
+                                  : 'gap-2 px-4 py-2 bg-orange-50 text-orange-600 hover:bg-orange-100'
+                              }`}
+                              title="Download CSV spreadsheet"
+                              aria-label="Download CSV"
+                            >
+                              <span className="material-symbols-outlined text-lg leading-none">
+                                description
+                              </span>
+                              {isMobile ? (
+                                <span className="text-[10px] font-black uppercase tracking-wide">
+                                  {isPhone ? '.csv' : 'Download .csv'}
+                                </span>
+                              ) : (
+                                <span className="text-sm font-bold">Export CSV</span>
+                              )}
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     </div>
                     {isMobile ? (
                       <div
                         className={`flex flex-col p-4 space-y-4 ${isDarkMode ? 'bg-slate-900/50' : 'bg-slate-50'}`}
                       >
-                        {enrolledStudents.length === 0 ? (
+                        {sortedStudents.length === 0 ? (
                           <div className="text-center text-slate-500 italic p-6">
                             No records found.
                           </div>
-                        ) : (
-                          enrolledStudents.map((s, idx) => {
-                            const cieTotal = calculateStudentCieTotal(
-                              courseAssessments,
-                              s.id,
-                              marks,
-                              false,
-                            );
+                        ) : reportView === 'student' ? (
+                          studentReportCards.map(({ student, cieTotal, components }, idx) => {
                             const totalDisplay = `${cieTotal.toFixed(1)}/${totalSubjectMarks.toFixed(1)}`;
+
                             return (
                               <div
-                                key={s.id}
+                                key={student.id}
                                 className={`p-4 rounded-xl border ${isDarkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-white'} shadow-sm`}
                               >
                                 <div className="flex justify-between items-start mb-3 border-b pb-3 border-slate-200 dark:border-slate-800">
@@ -1340,10 +1478,10 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                     <span
                                       className={`text-sm font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
                                     >
-                                      {idx + 1}. {s.name}
+                                      {idx + 1}. {student.name}
                                     </span>
                                     <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">
-                                      {s.prfId}
+                                      {student.prfId}
                                     </p>
                                   </div>
                                   <div className="text-right shrink-0 ml-2">
@@ -1356,168 +1494,249 @@ const FacultyPortal: React.FC<FacultyPortalProps> = ({ isDarkMode, onToggleTheme
                                   </div>
                                 </div>
                                 <div className="grid grid-cols-2 gap-2">
-                                  {courseAssessments.map((a) => {
-                                    const mark = marks[`${a.id}_${s.id}`];
-                                    const isOverflow = mark != null && mark.score > a.maxScore;
-                                    return (
-                                      <div
-                                        key={a.id}
-                                        className={`p-2 rounded-lg border flex justify-between items-center ${
-                                          isOverflow
-                                            ? 'bg-red-50 border-red-300'
-                                            : isDarkMode
-                                              ? 'bg-slate-900 border-slate-800'
-                                              : 'bg-slate-50 border-slate-100'
-                                        }`}
-                                        title={
-                                          isOverflow
-                                            ? `Warning: score ${mark.score} exceeds max ${a.maxScore}`
-                                            : undefined
-                                        }
+                                  {components.map(({ assessment, label, mark, isOverflow }) => (
+                                    <div
+                                      key={assessment.id}
+                                      className={`p-2 rounded-lg border flex justify-between items-center ${
+                                        isOverflow
+                                          ? 'bg-red-50 border-red-300'
+                                          : isDarkMode
+                                            ? 'bg-slate-900 border-slate-800'
+                                            : 'bg-slate-50 border-slate-100'
+                                      }`}
+                                      title={
+                                        isOverflow
+                                          ? `Warning: score ${mark.score} exceeds max ${assessment.maxScore}`
+                                          : undefined
+                                      }
+                                    >
+                                      <span
+                                        className="text-[9px] font-bold text-slate-500 uppercase truncate pr-2 flex-1"
+                                        title={label}
                                       >
-                                        <span
-                                          className="text-[9px] font-bold text-slate-500 uppercase truncate pr-2 flex-1"
-                                          title={a.title}
-                                        >
-                                          {a.type}
-                                        </span>
-                                        <span
-                                          className={`text-xs font-black ${
-                                            isOverflow
-                                              ? 'text-red-600'
-                                              : isDarkMode
-                                                ? 'text-slate-200'
-                                                : 'text-slate-700'
-                                          }`}
-                                        >
-                                          {mark ? `${mark.score}/${a.maxScore}` : `-/${a.maxScore}`}
-                                          {isOverflow && (
-                                            <span className="ml-1 text-red-500 text-[8px]">⚠</span>
-                                          )}
-                                        </span>
-                                      </div>
-                                    );
-                                  })}
+                                        {label}
+                                      </span>
+                                      <span
+                                        className={`text-xs font-black ${
+                                          isOverflow
+                                            ? 'text-red-600'
+                                            : isDarkMode
+                                              ? 'text-slate-200'
+                                              : 'text-slate-700'
+                                        }`}
+                                      >
+                                        {mark
+                                          ? `${mark.score}/${assessment.maxScore}`
+                                          : `-/${assessment.maxScore}`}
+                                        {isOverflow && (
+                                          <span className="ml-1 text-red-500 text-[8px]">!</span>
+                                        )}
+                                      </span>
+                                    </div>
+                                  ))}
                                 </div>
                               </div>
                             );
                           })
+                        ) : (
+                          componentReportCards.map(({ assessment, label, studentMarks }) => (
+                            <div
+                              key={assessment.id}
+                              className={`rounded-xl border p-3 ${isDarkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-white'} shadow-sm`}
+                            >
+                              <div className="mb-3 border-b border-slate-200 pb-2 dark:border-slate-800">
+                                <h4
+                                  className={`text-sm font-black leading-tight ${isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}`}
+                                  title={label}
+                                >
+                                  {label}
+                                </h4>
+                              </div>
+                              <div className="grid grid-cols-1 gap-1.5">
+                                {studentMarks.map(({ student, mark, isOverflow }, idx) => (
+                                  <div
+                                    key={student.id}
+                                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                                      isOverflow
+                                        ? 'border-red-300 bg-red-50'
+                                        : isDarkMode
+                                          ? 'border-slate-800 bg-slate-900'
+                                          : 'border-slate-200 bg-slate-50'
+                                    }`}
+                                    title={
+                                      isOverflow
+                                        ? `Warning: score ${mark.score} exceeds max ${assessment.maxScore}`
+                                        : undefined
+                                    }
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <p
+                                        className={`truncate text-[11px] font-bold leading-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                                        title={`${student.name} (${student.prfId})`}
+                                      >
+                                        {idx + 1}. {student.name}
+                                      </p>
+                                    </div>
+                                    <span
+                                      className={`shrink-0 text-[11px] font-black ${
+                                        isOverflow
+                                          ? 'text-red-600'
+                                          : isDarkMode
+                                            ? 'text-slate-100'
+                                            : 'text-slate-800'
+                                      }`}
+                                    >
+                                      {mark
+                                        ? `${mark.score}/${assessment.maxScore}`
+                                        : `-/${assessment.maxScore}`}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))
                         )}
                       </div>
                     ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left">
-                          <thead>
-                            <tr
-                              className={`text-[10px] font-black uppercase tracking-[0.3em] border-b ${isDarkMode ? 'bg-slate-950/60 text-slate-500 border-slate-800' : 'bg-slate-50 text-slate-400 border-slate-100'}`}
-                            >
-                              <th className="px-6 py-8 w-16">Sr. No.</th>
-                              <th className="px-10 py-8">Candidate Profile</th>
-                              {courseAssessments.map((a) => (
-                                <th key={a.id} className="px-6 py-8">
-                                  {a.title} ({a.weightage}%)
-                                </th>
-                              ))}
-                              <th className="px-10 py-8 text-right">Internal Score</th>
-                            </tr>
-                          </thead>
-                          <tbody
-                            className={`divide-y ${isDarkMode ? 'divide-slate-800' : 'divide-slate-100'}`}
-                          >
-                            {enrolledStudents.map((s, idx) => {
-                              const cieTotal = calculateStudentCieTotal(
-                                courseAssessments,
-                                s.id,
-                                marks,
-                                false,
-                              );
-                              const totalDisplay = `${cieTotal.toFixed(1)}/${totalSubjectMarks.toFixed(1)}`;
-                              return (
-                                <tr
-                                  key={s.id}
-                                  className={`transition-colors ${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50'}`}
-                                >
-                                  <td className="px-6 py-8 font-bold text-slate-500">{idx + 1}</td>
-                                  <td className="px-10 py-8">
-                                    <div className="flex items-center gap-4">
-                                      <div
-                                        className="size-10 rounded-xl bg-slate-800 shrink-0"
-                                        style={{
-                                          backgroundImage: `url('https://api.dicebear.com/7.x/initials/svg?seed=${s.name}')`,
-                                          backgroundSize: 'cover',
-                                        }}
-                                      ></div>
-                                      <div>
-                                        <p
-                                          className={`text-sm font-black whitespace-nowrap ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
-                                        >
-                                          {s.name}
-                                        </p>
-                                        <p className="text-[10px] font-bold text-slate-500 uppercase whitespace-nowrap mt-0.5">
-                                          {s.prfId}
-                                        </p>
-                                      </div>
-                                    </div>
-                                  </td>
-                                  {courseAssessments.map((a) => {
-                                    const mark = marks[`${a.id}_${s.id}`];
-                                    const isOverflow = mark != null && mark.score > a.maxScore;
-                                    return (
-                                      <td
-                                        key={a.id}
-                                        className={`px-6 py-8 ${isOverflow ? 'bg-red-50/60' : ''}`}
-                                        title={
-                                          isOverflow
-                                            ? `Warning: score ${mark.score} exceeds max ${a.maxScore}`
-                                            : undefined
-                                        }
+                      <div
+                        className={`grid grid-cols-1 gap-4 p-6 ${reportView === 'component' ? 'md:grid-cols-2 xl:grid-cols-3' : 'md:grid-cols-2 lg:grid-cols-3'} ${isDarkMode ? 'bg-slate-900/50' : 'bg-slate-50'}`}
+                      >
+                        {sortedStudents.length === 0 ? (
+                          <div className="col-span-full text-center text-slate-500 italic p-6">
+                            No records found.
+                          </div>
+                        ) : reportView === 'student' ? (
+                          studentReportCards.map(({ student, cieTotal, components }, idx) => {
+                            const totalDisplay = `${cieTotal.toFixed(1)}/${totalSubjectMarks.toFixed(1)}`;
+
+                            return (
+                              <div
+                                key={student.id}
+                                className={`p-4 rounded-xl border ${isDarkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-white'} shadow-sm`}
+                              >
+                                <div className="flex justify-between items-start mb-3 border-b pb-3 border-slate-200 dark:border-slate-800">
+                                  <div className="flex flex-col">
+                                    <span
+                                      className={`text-sm font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                                    >
+                                      {idx + 1}. {student.name}
+                                    </span>
+                                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">
+                                      {student.prfId}
+                                    </p>
+                                  </div>
+                                  <div className="text-right shrink-0 ml-2">
+                                    <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">
+                                      Internal Score
+                                    </p>
+                                    <p className="text-lg font-black text-primary leading-none mt-1">
+                                      {totalDisplay}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {components.map(({ assessment, label, mark, isOverflow }) => (
+                                    <div
+                                      key={assessment.id}
+                                      className={`p-2 rounded-lg border flex justify-between items-center ${
+                                        isOverflow
+                                          ? 'bg-red-50 border-red-300'
+                                          : isDarkMode
+                                            ? 'bg-slate-900 border-slate-800'
+                                            : 'bg-slate-50 border-slate-100'
+                                      }`}
+                                      title={
+                                        isOverflow
+                                          ? `Warning: score ${mark.score} exceeds max ${assessment.maxScore}`
+                                          : undefined
+                                      }
+                                    >
+                                      <span
+                                        className="text-[9px] font-bold text-slate-500 uppercase truncate pr-2 flex-1"
+                                        title={label}
                                       >
-                                        <div className="flex flex-col">
-                                          <span
-                                            className={`text-sm font-black ${
-                                              isOverflow
-                                                ? 'text-red-600'
-                                                : isDarkMode
-                                                  ? 'text-slate-200'
-                                                  : 'text-slate-700'
-                                            }`}
-                                          >
-                                            {mark
-                                              ? `${mark.score}/${a.maxScore}`
-                                              : `-/${a.maxScore}`}
-                                            {isOverflow && (
-                                              <span
-                                                className="ml-1 text-[10px] text-red-500"
-                                                title={`Exceeds max (${a.maxScore})`}
-                                              >
-                                                ⚠
-                                              </span>
-                                            )}
-                                          </span>
-                                          {isOverflow && (
-                                            <span className="text-[8px] font-bold text-red-500 uppercase tracking-wide mt-0.5">
-                                              Max: {a.maxScore}
-                                            </span>
-                                          )}
-                                        </div>
-                                      </td>
-                                    );
-                                  })}
-                                  <td className="px-10 py-8 text-right">
-                                    <div className="flex flex-col items-end">
-                                      <span className="text-2xl font-black text-primary">
-                                        {totalDisplay}
+                                        {label}
                                       </span>
-                                      <span className="mt-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                                        Graded / Subject Total
+                                      <span
+                                        className={`text-xs font-black ${
+                                          isOverflow
+                                            ? 'text-red-600'
+                                            : isDarkMode
+                                              ? 'text-slate-200'
+                                              : 'text-slate-700'
+                                        }`}
+                                      >
+                                        {mark
+                                          ? `${mark.score}/${assessment.maxScore}`
+                                          : `-/${assessment.maxScore}`}
+                                        {isOverflow && (
+                                          <span className="ml-1 text-red-500 text-[8px]">!</span>
+                                        )}
                                       </span>
                                     </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          componentReportCards.map(({ assessment, label, studentMarks }) => (
+                            <div
+                              key={assessment.id}
+                              className={`rounded-xl border p-3 ${isDarkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-white'} shadow-sm`}
+                            >
+                              <div className="mb-3 border-b border-slate-200 pb-2 dark:border-slate-800">
+                                <h4
+                                  className={`truncate text-sm font-black leading-tight ${isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}`}
+                                  title={label}
+                                >
+                                  {label}
+                                </h4>
+                              </div>
+                              <div className="grid grid-cols-1 gap-1.5 xl:grid-cols-2">
+                                {studentMarks.map(({ student, mark, isOverflow }, idx) => (
+                                  <div
+                                    key={student.id}
+                                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                                      isOverflow
+                                        ? 'bg-red-50 border-red-300'
+                                        : isDarkMode
+                                          ? 'bg-slate-900 border-slate-800'
+                                          : 'bg-slate-50 border-slate-100'
+                                    }`}
+                                    title={
+                                      isOverflow
+                                        ? `Warning: score ${mark.score} exceeds max ${assessment.maxScore}`
+                                        : undefined
+                                    }
+                                  >
+                                    <div className="min-w-0 flex-1 pr-2">
+                                      <p
+                                        className={`truncate text-[11px] font-bold leading-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}
+                                        title={`${student.name} (${student.prfId})`}
+                                      >
+                                        {idx + 1}. {student.name}
+                                      </p>
+                                    </div>
+                                    <span
+                                      className={`shrink-0 text-[11px] font-black ${
+                                        isOverflow
+                                          ? 'text-red-600'
+                                          : isDarkMode
+                                            ? 'text-slate-100'
+                                            : 'text-slate-800'
+                                      }`}
+                                    >
+                                      {mark
+                                        ? `${mark.score}/${assessment.maxScore}`
+                                        : `-/${assessment.maxScore}`}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))
+                        )}
                       </div>
                     )}
                   </div>

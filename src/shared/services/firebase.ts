@@ -80,7 +80,6 @@ try {
       tabManager: persistentMultipleTabManager(),
     }),
     experimentalAutoDetectLongPolling: true,
-    useFetchStreams: false,
   });
   if (import.meta.env.DEV) console.info('[Firestore] Persistent cache enabled (multi-tab).');
 } catch (err) {
@@ -88,7 +87,6 @@ try {
   db = initializeFirestore(app, {
     localCache: memoryLocalCache(),
     experimentalAutoDetectLongPolling: true,
-    useFetchStreams: false,
   });
   if (import.meta.env.DEV)
     console.warn('[Firestore] Persistent cache unavailable. Using memory cache.', err);

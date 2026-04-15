@@ -90,7 +90,7 @@ export const buildStudentEvaluationWorkbook = (
   const componentMap = [
     { label: 'Quiz\n(4 Marks)', keywords: ['quiz'], colIndex: 6 },
     { label: 'Open Book Test\n(4 Marks)', keywords: ['open book'], colIndex: 7 },
-    { label: 'Internal Viva-voce\n(4 Marks)', keywords: ['viva'], colIndex: 8 },
+    { label: 'Internal Viva Voice\n(4 Marks)', keywords: ['viva'], colIndex: 8 },
     { label: 'Class Test\n(4 Marks)', keywords: ['class test'], colIndex: 9 },
     {
       label: 'Written Home Assignment\n(4 Marks)',
@@ -98,13 +98,13 @@ export const buildStudentEvaluationWorkbook = (
       colIndex: 10,
     },
     {
-      label: 'Field Visit / Study tour\n(4 Marks)',
-      keywords: ['field visit', 'study tour'],
+      label: 'Field Visit Study Tour/ Group Activity\n(4 Marks)',
+      keywords: ['field visit', 'study tour', 'group activity'],
       colIndex: 11,
     },
     { label: 'Student Driven Activities\n(4 Marks)', keywords: ['student driven'], colIndex: 12 },
     {
-      label: 'Literature Review\n(4 Marks)',
+      label: 'Literature/ Book Review\n(4 Marks)',
       keywords: ['literature review', 'book review'],
       colIndex: 13,
     },

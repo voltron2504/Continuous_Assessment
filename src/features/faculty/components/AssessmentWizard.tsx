@@ -1,27 +1,36 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Assessment, Question } from '../../../shared/types/types';
+import { Assessment, Question, AssessmentTemplate } from '../../../shared/types/types';
 import { useAppContext } from '../../../shared/context/AppContext';
+import { getAssessmentTypeDisplayName } from '../../../shared/utils/assessmentType';
 import { toastError, toastInfo, toastSuccess } from '../../../shared/utils/toast';
 
 interface AssessmentWizardProps {
+  assessmentTemplates?: AssessmentTemplate[];
   courseId: string;
   onCancel: () => void;
   onSave?: (a: Assessment, q: Question[]) => void;
   assessmentToEdit?: Assessment | null;
   questionsForAssessment?: Question[];
   defaultSubjectMaxScore?: number;
+  siblingAssessments?: Assessment[];
 }
 
 const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
+  assessmentTemplates: propAssessmentTemplates,
   courseId,
   onCancel,
   onSave,
   assessmentToEdit,
   questionsForAssessment,
   defaultSubjectMaxScore = 40,
+  siblingAssessments = [],
 }) => {
   const { assessmentTemplates, settings } = useAppContext();
-  const initialTemplate = assessmentTemplates[0] || {
+  const templateOptions =
+    propAssessmentTemplates && propAssessmentTemplates.length > 0
+      ? propAssessmentTemplates
+      : assessmentTemplates;
+  const initialTemplate = templateOptions[0] || {
     id: 'custom',
     name: 'Custom',
     defaultMaxScore: 4,
@@ -32,6 +41,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [showSmartFillInfo, setShowSmartFillInfo] = useState(false);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const isPublished = Boolean(assessmentToEdit?.published);
 
   // Helper to determine group
   const getGroup = (type: string) => {
@@ -56,6 +66,11 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
   });
 
   const group = getGroup(meta.type);
+  const siblingTotal = siblingAssessments
+    .filter((item) => item.id !== assessmentToEdit?.id)
+    .reduce((sum, item) => sum + Number(item.maxScore || 0), 0);
+  const projectedTotal = siblingTotal + Number(meta.maxScore || 0);
+  const remainingScore = defaultSubjectMaxScore - projectedTotal;
 
   // Calculate scores whenever subjectMaxScore changes
   useEffect(() => {
@@ -404,8 +419,17 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
   const validateQuestions = (): boolean => {
     const errors: string[] = [];
 
+    if (projectedTotal > defaultSubjectMaxScore) {
+      errors.push(
+        `Component total would become ${projectedTotal}, which exceeds the subject limit of ${defaultSubjectMaxScore}.`,
+      );
+    }
+
     // Group B: No validation needed for questions
-    if (group === 'B') return true;
+    if (group === 'B') {
+      setValidationErrors(errors);
+      return errors.length === 0;
+    }
 
     // Check if at least one question has text
     const questionsWithText = questions.filter((q) => q.text.trim().length > 0);
@@ -483,7 +507,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
           </span>
         </button>
         <h3 className="text-xl lg:text-2xl font-black text-slate-800 dark:text-white uppercase tracking-tight flex-1 truncate">
-          {assessmentToEdit ? 'Edit Assessment Unit' : 'Configure New Assessment'}
+          {assessmentToEdit ? 'Edit Component' : 'New Component'}
         </h3>
         <button
           onClick={onCancel}
@@ -499,7 +523,7 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
             <span className="material-symbols-outlined text-red-500 mt-0.5">warning</span>
             <div className="flex-1">
               <h4 className="font-semibold text-red-800 dark:text-red-300 text-sm uppercase tracking-wider mb-2">
-                Attention Required
+                Fix Before Saving
               </h4>
               <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1">
                 {validationErrors.map((error, idx) => (
@@ -554,9 +578,9 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
                   onChange={(e) => handleTypeChange(e.target.value)}
                   autoComplete="off"
                 >
-                  {assessmentTemplates.map((t) => (
+                  {templateOptions.map((t) => (
                     <option key={t.id} value={t.name}>
-                      {t.name}
+                      {getAssessmentTypeDisplayName(t.name)}
                     </option>
                   ))}
                 </select>
@@ -566,16 +590,38 @@ const AssessmentWizard: React.FC<AssessmentWizardProps> = ({
                 <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-2">
                   Unit Max Score
                 </label>
-                <div className="relative">
+                <div className="relative space-y-2">
                   <input
                     type="number"
-                    className="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3.5 font-bold text-slate-500 dark:text-slate-400 outline-none cursor-not-allowed text-sm"
+                    min={0}
+                    step="0.5"
+                    className={`w-full border rounded-xl px-4 py-3.5 font-bold outline-none text-sm transition-all ${isPublished ? 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed pr-11' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-white focus:border-primary'}`}
                     value={meta.maxScore}
-                    readOnly
+                    readOnly={isPublished}
+                    onChange={(e) =>
+                      setMeta((prev) => ({
+                        ...prev,
+                        maxScore: Math.max(0, Number.parseFloat(e.target.value) || 0),
+                      }))
+                    }
                   />
-                  <div className="absolute right-4 top-1/2 -translate-y-1/2">
-                    <span className="material-symbols-outlined text-slate-300 text-sm">lock</span>
-                  </div>
+                  {isPublished && (
+                    <div className="absolute right-4 top-[18px]">
+                      <span className="material-symbols-outlined text-slate-300 text-sm">lock</span>
+                    </div>
+                  )}
+                  <p
+                    className={`text-[10px] font-semibold ${projectedTotal > defaultSubjectMaxScore ? 'text-red-500' : remainingScore === 0 ? 'text-emerald-600' : 'text-slate-500'}`}
+                  >
+                    Total after save: {projectedTotal} / {defaultSubjectMaxScore}
+                    {remainingScore > 0 ? ` • ${remainingScore} left` : ''}
+                    {remainingScore < 0 ? ` • ${Math.abs(remainingScore)} over` : ''}
+                  </p>
+                  {isPublished && (
+                    <p className="text-[10px] font-semibold text-amber-600">
+                      Published components are locked.
+                    </p>
+                  )}
                 </div>
               </div>
 

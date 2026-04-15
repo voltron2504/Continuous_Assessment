@@ -7,6 +7,7 @@ import { generateStudentEvaluationReport } from '../../../shared/utils/excelGene
 import { syncMarksheet } from '../../../shared/utils/syncUtils';
 import { toastError, toastInfo, toastSuccess } from '../../../shared/utils/toast';
 import { downloadFileAsBlob } from '../../../shared/services/googleDriveService';
+import { getAssessmentTypeDisplayName } from '../../../shared/utils/assessmentType';
 import {
   buildPdfDocumentHtml,
   buildPdfQuestionBlocksHtml,
@@ -508,7 +509,7 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                                         }}
                                         className={`w-full py-3 rounded-xl text-[9px] font-black uppercase transition-all ${subsCount > 0 ? 'bg-glass-violet/10 text-glass-violet border border-glass-violet/20 hover:scale-105' : 'bg-slate-500/5 text-slate-500 opacity-20 cursor-not-allowed'}`}
                                       >
-                                        {a.type}
+                                        {getAssessmentTypeDisplayName(a.type)}
                                       </button>
                                       {subsCount > 0 && (
                                         <span className="absolute -top-1 -right-1 size-3.5 bg-glass-violet text-white text-[7px] flex items-center justify-center rounded-full font-black border border-white">
@@ -688,14 +689,15 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                                           <span
                                             className={`text-[8px] ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}
                                           >
-                                            {item.ass.type} • Attempts: {item.sub.attempts ?? 1}
+                                            {getAssessmentTypeDisplayName(item.ass.type)} •
+                                            Attempts: {item.sub.attempts ?? 1}
                                           </span>
                                         </div>
                                         <button
                                           onClick={async () => {
                                             if (
                                               !window.confirm(
-                                                `Reopen ${item.student.name}'s ${item.ass.type} attempt?`,
+                                                `Reopen ${item.student.name}'s ${getAssessmentTypeDisplayName(item.ass.type)} attempt?`,
                                               )
                                             )
                                               return;
@@ -825,7 +827,7 @@ const DataDownloadsTab: React.FC<DataDownloadsTabProps> = ({
                     <option value="">All Components</option>
                     {assessmentTemplates.map((t) => (
                       <option key={t.id} value={t.name}>
-                        {t.name}
+                        {getAssessmentTypeDisplayName(t.name)}
                       </option>
                     ))}
                   </select>

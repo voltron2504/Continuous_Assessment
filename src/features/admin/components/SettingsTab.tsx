@@ -259,12 +259,12 @@ const SettingsTab: React.FC<SettingsTabProps> = ({ isDarkMode }) => {
           <label
             className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-300' : 'text-slate-500'}`}
           >
-            Admin Security PIN
+            Admin PIN
           </label>
           <div className="p-6 rounded-2xl border bg-glass-rose/5 border-glass-rose/10">
             <input
               type="password"
-              placeholder="Set New Administrative PIN"
+              placeholder="Set new admin PIN"
               className={`w-full border-b bg-transparent py-2 outline-none font-bold placeholder:text-slate-500 ${isDarkMode ? 'border-white/10 text-white' : 'border-slate-200 text-slate-900'}`}
               value={newAdminPin}
               onChange={(e) => setNewAdminPin(e.target.value)}
@@ -277,7 +277,7 @@ const SettingsTab: React.FC<SettingsTabProps> = ({ isDarkMode }) => {
           <label
             className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-300' : 'text-slate-500'}`}
           >
-            University Name
+            Institution Name
           </label>
           <input
             className={`w-full border rounded-xl px-4 py-3 font-bold ${isDarkMode ? 'bg-slate-950/80 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
@@ -291,7 +291,7 @@ const SettingsTab: React.FC<SettingsTabProps> = ({ isDarkMode }) => {
           <label
             className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-300' : 'text-slate-500'}`}
           >
-            School / Department Name
+            School / Department
           </label>
           <input
             className={`w-full border rounded-xl px-4 py-3 font-bold ${isDarkMode ? 'bg-slate-950/80 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
@@ -306,7 +306,7 @@ const SettingsTab: React.FC<SettingsTabProps> = ({ isDarkMode }) => {
           <label
             className={`text-[10px] font-bold uppercase tracking-wide ${isDarkMode ? 'text-slate-300' : 'text-slate-500'}`}
           >
-            Current Academic Session
+            Academic Session
           </label>
           <select
             className={`w-full border rounded-xl px-4 py-3 font-bold focus:outline-none focus:ring-2 focus:ring-glass-teal/60 ${isDarkMode ? 'bg-slate-900 border-white/20 text-white placeholder-white/70' : 'bg-slate-50 border-slate-200 text-slate-900'}`}

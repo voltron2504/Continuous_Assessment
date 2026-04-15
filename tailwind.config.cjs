@@ -3,6 +3,14 @@ module.exports = {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   darkMode: 'class',
   theme: {
+    screens: {
+      sm: '640px',
+      md: '768px',
+      lg: '1024px',
+      xl: '1280px',
+      '2xl': '1536px',
+      landscape: { raw: '(orientation: landscape) and (max-width: 1023px)' },
+    },
     extend: {
       colors: {
         charcoal: '#12181b',
